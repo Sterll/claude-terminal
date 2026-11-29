@@ -196,6 +196,40 @@ describe('loadSettings', () => {
     expect(order.indexOf('tickets')).toBe(order.indexOf('git') + 1);
   });
 
+  test('moves a saved comfortable width left by the old default to full width, once', async () => {
+    window.electron_nodeModules.fs.promises.access.mockResolvedValue(undefined);
+    window.electron_nodeModules.fs.promises.readFile.mockResolvedValue(
+      JSON.stringify({ chatWidth: 'comfortable' })
+    );
+
+    await loadSettings();
+
+    expect(getSetting('chatWidth')).toBe('full');
+    expect(getSetting('chatWidthFullDefault')).toBe(true);
+  });
+
+  test('keeps a column width chosen after the migration', async () => {
+    window.electron_nodeModules.fs.promises.access.mockResolvedValue(undefined);
+    window.electron_nodeModules.fs.promises.readFile.mockResolvedValue(
+      JSON.stringify({ chatWidth: 'comfortable', chatWidthFullDefault: true })
+    );
+
+    await loadSettings();
+
+    expect(getSetting('chatWidth')).toBe('comfortable');
+  });
+
+  test('leaves a saved narrow width alone', async () => {
+    window.electron_nodeModules.fs.promises.access.mockResolvedValue(undefined);
+    window.electron_nodeModules.fs.promises.readFile.mockResolvedValue(
+      JSON.stringify({ chatWidth: 'narrow' })
+    );
+
+    await loadSettings();
+
+    expect(getSetting('chatWidth')).toBe('narrow');
+  });
+
   test('handles missing file gracefully', async () => {
     const enoent = Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
     window.electron_nodeModules.fs.promises.access.mockRejectedValue(enoent);

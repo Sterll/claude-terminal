@@ -171,6 +171,7 @@ const defaultSettings = {
   layoutMode: 'standard', // 'standard' | 'focus' (one header, sidebar and tab rows hidden, Cmd/Ctrl+K for everything; src/renderer/ui/focusLayout.js)
   uiFont: 'system', // 'system' | 'rounded' | 'serif' | 'mono'
   chatWidth: 'full', // 'full' (edge to edge) | 'comfortable' (880px, centred, the scene shows on both sides) | 'narrow' (720px)
+  chatWidthFullDefault: true, // Latch for the one-time move off the old 'comfortable' default (_migrateSettings); true from the first save on
   uiRadius: 'normal', // 'sharp' | 'normal' | 'round'
   uiBorders: 'subtle', // 'normal' | 'subtle' (faint borders, no structural separators) | 'none' (only form fields keep one)
   zenMode: false, // Hide the sidebar, project bar and titlebar stats: the conversation over the scene
@@ -278,6 +279,15 @@ function _migrateSettings(saved) {
   if (Array.isArray(saved.tabsOrder) && saved.tabsOrder.length && !saved.tabsOrder.includes('tickets')) {
     const after = saved.tabsOrder.indexOf('git');
     saved.tabsOrder.splice(after === -1 ? saved.tabsOrder.length : after + 1, 0, 'tickets');
+  }
+
+  // The centred 880px column was the default until full width replaced it,
+  // and the whole settings object is saved, so that old default sits in every
+  // settings.json written meanwhile as if it had been chosen. Move it to full
+  // width once; the latch keeps a column picked after this from being undone.
+  if (saved.chatWidthFullDefault !== true) {
+    if (saved.chatWidth === 'comfortable') saved.chatWidth = 'full';
+    saved.chatWidthFullDefault = true;
   }
 }
 
