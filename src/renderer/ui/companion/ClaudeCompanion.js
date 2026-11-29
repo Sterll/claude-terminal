@@ -21,7 +21,8 @@
  *    clicking it then opens that tab.
  *  - A small celebration, with the project's name, when a turn ends.
  *
- * Driven by settings.companionEnabled (the ambience popover toggles it).
+ * Driven by settings.companionEnabled (the ambience popover toggles it), and
+ * shown only once the user said yes to it (prompt.js, or the setup wizard).
  * Position, looks, sound and counters live in localStorage: they change far
  * too often to be settings. Nothing runs per frame unless something moves:
  * the rAF loop stops itself once the companion and its props are at rest.
@@ -34,6 +35,7 @@ const {
   HEART_SVG, SPARK_SVG, CRUMB_SVG, BALL_SVG, BALL_SIZE, COOKIE_SVG, COOKIE_SIZE,
 } = require('./sprite');
 const sound = require('./sound');
+const { isCompanionShown } = require('./prompt');
 
 // ── Tuning ──────────────────────────────────────────────────────────────────
 
@@ -1199,7 +1201,8 @@ function createCompanion(deps = {}) {
 }
 
 /**
- * Mount the companion and keep it in sync with settings.companionEnabled.
+ * Mount the companion and keep it in sync with settings.companionEnabled,
+ * once the user has been asked (settings.companionPromptDone, see prompt.js).
  * @param {object} deps
  * @param {object} deps.settingsState
  * @param {(key: string, value: any) => void} deps.setSetting
@@ -1208,7 +1211,7 @@ function createCompanion(deps = {}) {
 function initCompanion({ settingsState, setSetting, focusTerminal }) {
   let companion = null;
   const sync = (s) => {
-    const on = s.companionEnabled !== false;
+    const on = isCompanionShown(s);
     if (on && !companion) {
       companion = createCompanion({ focusTerminal });
       companion.onHide = () => setSetting('companionEnabled', false);

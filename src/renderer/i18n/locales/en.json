@@ -5660,6 +5660,11 @@
     "needProject": "Add a project first to cite a note in a conversation."
   },
   "companion": {
+    "promptTitle": "A little companion?",
+    "promptIntro": "A pixel Claude can live along the bottom of the window: it reacts to your sessions, tells you when one needs you, and you can stroke it, throw it or breathe with it.",
+    "promptHint": "You can change your mind anytime from the ambience button in the title bar.",
+    "promptYes": "Yes, I want it",
+    "promptNo": "No thanks",
     "toggle": "Claude companion",
     "label": "Claude, your companion. Stroke it, grab and throw it, double-click to breathe, right-click for more.",
     "hello": "Hi, I'm your companion! Stroke me, throw me, double-click to breathe, right-click for everything else.",

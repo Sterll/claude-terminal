@@ -5660,6 +5660,11 @@
     "needProject": "Ajoutez d'abord un projet pour citer une note dans une conversation."
   },
   "companion": {
+    "promptTitle": "Un petit compagnon ?",
+    "promptIntro": "Un Claude en pixel art peut vivre en bas de la fenêtre : il réagit à tes sessions, te prévient quand l'une d'elles a besoin de toi, et tu peux le caresser, le lancer ou respirer avec lui.",
+    "promptHint": "Tu peux changer d'avis à tout moment depuis le bouton d'ambiance de la barre de titre.",
+    "promptYes": "Oui, je le veux",
+    "promptNo": "Non merci",
     "toggle": "Compagnon Claude",
     "label": "Claude, ton compagnon. Caresse-le, attrape-le et lance-le, double-clic pour respirer, clic droit pour plus.",
     "hello": "Coucou, je suis ton compagnon ! Caresse-moi, lance-moi, double-clique pour respirer, clic droit pour tout le reste.",

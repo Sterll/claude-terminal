@@ -431,3 +431,31 @@
 .ctc-hat:hover { background: var(--accent-dim, rgba(217, 119, 6, 0.15)); }
 .ctc-hat.active,
 .ctc-hat:focus-visible { border-color: var(--accent, #d97706); outline: none; }
+
+/* First-launch question (src/renderer/ui/companion/prompt.js) */
+.ctc-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.ctc-prompt-sprite {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}
+.ctc-prompt-sprite svg {
+  image-rendering: pixelated;
+}
+.ctc-prompt-intro {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+.ctc-prompt-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+}

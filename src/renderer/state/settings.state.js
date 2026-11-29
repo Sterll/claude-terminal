@@ -176,6 +176,7 @@ const defaultSettings = {
   uiBorders: 'subtle', // 'normal' | 'subtle' (faint borders, no structural separators) | 'none' (only form fields keep one)
   zenMode: false, // Hide the sidebar, project bar and titlebar stats: the conversation over the scene
   companionEnabled: true, // The pixel Claude along the bottom of the window (src/renderer/ui/companion/ClaudeCompanion.js)
+  companionPromptDone: false, // Asked once whether they want it (setup wizard or src/renderer/ui/companion/prompt.js); hidden until then
 };
 
 const settingsState = new State({ ...defaultSettings });

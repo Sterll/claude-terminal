@@ -10,6 +10,7 @@ const ThemeEngine = require('../../ambience/ThemeEngine');
 const { paintThumbnail } = require('../panels/ThemeStudio');
 const { escapeHtml } = require('../../utils/dom');
 const { t } = require('../../i18n');
+const { isCompanionShown } = require('../companion/prompt');
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18c2.5-2 5-2 7.5 0s5 2 7.5 0"/><path d="M3 13.5c2.5-2 5-2 7.5 0s5 2 7.5 0"/><path d="M16 4.5a3.5 3.5 0 1 0 3.5 3.5A2.8 2.8 0 0 1 16 4.5z"/></svg>';
 
@@ -79,7 +80,7 @@ function mountAmbiencePopover({ anchor, settingsState, setSetting }) {
         <label class="amb-pop-switch"><input type="checkbox" data-key="zenMode" ${s.zenMode ? 'checked' : ''}><span>${t('ambience.quickZen')}</span></label>
       </div>
       <div class="amb-pop-row">
-        <label class="amb-pop-switch"><input type="checkbox" data-key="companionEnabled" ${s.companionEnabled !== false ? 'checked' : ''}><span>${t('companion.toggle')}</span></label>
+        <label class="amb-pop-switch"><input type="checkbox" data-key="companionEnabled" ${isCompanionShown(s) ? 'checked' : ''}><span>${t('companion.toggle')}</span></label>
       </div>
       <button type="button" class="amb-pop-more">${t('ambience.quickMore')} →</button>`;
 
@@ -108,7 +109,11 @@ function mountAmbiencePopover({ anchor, settingsState, setSetting }) {
       };
     });
     pop.querySelectorAll('input[type="checkbox"][data-key]').forEach((el) => {
-      el.onchange = () => setSetting(el.dataset.key, el.checked);
+      el.onchange = () => {
+        setSetting(el.dataset.key, el.checked);
+        // Turning the companion on or off here answers the first-launch question.
+        if (el.dataset.key === 'companionEnabled') setSetting('companionPromptDone', true);
+      };
     });
     pop.querySelector('.amb-pop-volume:not(.amb-pop-brightness)').oninput = (e) => setSetting('ambientSoundVolume', Number(e.target.value));
     pop.querySelector('.amb-pop-brightness').oninput = (e) => setSetting('ambientBrightness', Number(e.target.value));

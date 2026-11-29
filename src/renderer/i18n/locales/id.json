@@ -5660,6 +5660,11 @@
     "needProject": "Tambahkan proyek terlebih dahulu untuk mengutip catatan dalam percakapan."
   },
   "companion": {
+    "promptTitle": "Mau teman kecil?",
+    "promptIntro": "Claude piksel bisa tinggal di bagian bawah jendela: ia bereaksi pada sesimu, memberi tahu saat salah satunya butuh kamu, dan kamu bisa mengelus, melempar, atau bernapas bersamanya.",
+    "promptHint": "Kamu bisa berubah pikiran kapan saja dari tombol suasana di bilah judul.",
+    "promptYes": "Ya, aku mau",
+    "promptNo": "Tidak, terima kasih",
     "toggle": "Teman Claude",
     "label": "Claude, temanmu. Elus, tangkap dan lempar, klik dua kali untuk bernapas, klik kanan untuk lainnya.",
     "hello": "Hai, aku temanmu! Elus aku, lempar aku, klik dua kali untuk bernapas, klik kanan untuk yang lainnya.",

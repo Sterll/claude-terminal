@@ -281,8 +281,21 @@ describe('companion', () => {
     c.destroy();
   });
 
+  test('initCompanion stays hidden until the user was asked', async () => {
+    const settingsState = new State({ companionEnabled: true, companionPromptDone: false });
+    const setSetting = jest.fn((k, v) => settingsState.setProp(k, v));
+    initCompanion({ settingsState, setSetting });
+    expect(document.querySelector('.ct-companion')).toBeNull();
+
+    settingsState.setProp('companionPromptDone', true);
+    await flush();
+    expect(document.querySelector('.ct-companion')).not.toBeNull();
+    settingsState.setProp('companionEnabled', false);
+    await flush();
+  });
+
   test('initCompanion follows settings.companionEnabled', async () => {
-    const settingsState = new State({ companionEnabled: true });
+    const settingsState = new State({ companionEnabled: true, companionPromptDone: true });
     const setSetting = jest.fn((k, v) => settingsState.setProp(k, v));
     initCompanion({ settingsState, setSetting });
     expect(document.querySelector('.ct-companion')).not.toBeNull();

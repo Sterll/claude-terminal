@@ -625,6 +625,10 @@
       background: var(--bg-elevated);
     }
 
+    .mode-icon.companion-icon img {
+      image-rendering: pixelated;
+    }
+
     .mode-card.selected {
       border-color: var(--accent);
       background: rgba(var(--accent-rgb), 0.08);
@@ -1135,8 +1139,36 @@
         </div>
       </div>
 
-      <!-- Step 8: Hooks -->
-      <div class="step step-compact" data-step="7">
+      <!-- Step 8: Companion -->
+      <!-- Answering here sets companionPromptDone, so the app does not ask
+           again. Skipping the wizard leaves it unset and the app asks once
+           (src/renderer/ui/companion/prompt.js). -->
+      <div class="step" data-step="7">
+        <div class="step-icon">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+        </div>
+        <div class="step-title" data-i18n="setup.companion.title">A little companion?</div>
+        <div class="step-subtitle" data-i18n="setup.companion.subtitle">A pixel Claude that lives along the bottom of the window</div>
+        <div class="mode-options" id="companion-options">
+          <div class="mode-card selected" data-mode="yes">
+            <div class="mode-icon companion-icon">
+              <img src="assets/claude-mascot.svg" alt="" width="34" height="34">
+            </div>
+            <div class="mode-name" data-i18n="setup.companion.yes">Yes, I want it</div>
+            <div class="mode-desc" data-i18n="setup.companion.yesDesc">It reacts to your sessions, tells you when one needs you, and you can play with it</div>
+          </div>
+          <div class="mode-card" data-mode="no">
+            <div class="mode-icon">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+            </div>
+            <div class="mode-name" data-i18n="setup.companion.no">No thanks</div>
+            <div class="mode-desc" data-i18n="setup.companion.noDesc">A clean window. You can bring it back from the ambience button in the title bar</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 9: Hooks -->
+      <div class="step step-compact" data-step="8">
         <div class="step-icon">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
         </div>
@@ -1187,8 +1219,8 @@
         </div>
       </div>
 
-      <!-- Step 9: Telemetry -->
-      <div class="step step-compact" data-step="8">
+      <!-- Step 10: Telemetry -->
+      <div class="step step-compact" data-step="9">
         <div class="step-icon">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/></svg>
         </div>
@@ -1227,8 +1259,8 @@
         </div>
       </div>
 
-      <!-- Step 10: Done -->
-      <div class="step" data-step="9">
+      <!-- Step 11: Done -->
+      <div class="step" data-step="10">
         <div class="done-checkmark">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
         </div>
@@ -1309,6 +1341,12 @@
         'setup.navigation.tabsDesc': 'One tab per open project across the top, browser-style',
         'setup.navigation.sidebar': 'Projects sidebar',
         'setup.navigation.sidebarDesc': 'A permanent projects column on the left, always in view',
+        'setup.companion.title': 'A little companion?',
+        'setup.companion.subtitle': 'A pixel Claude that lives along the bottom of the window',
+        'setup.companion.yes': 'Yes, I want it',
+        'setup.companion.yesDesc': 'It reacts to your sessions, tells you when one needs you, and you can play with it',
+        'setup.companion.no': 'No thanks',
+        'setup.companion.noDesc': 'A clean window. You can bring it back from the ambience button in the title bar',
         'setup.done.title': "You're all set!",
         'setup.done.subtitle': 'Claude Terminal is ready to use',
         'setup.done.summary': 'Your settings',
@@ -1355,6 +1393,7 @@
         'setup.telemetry.enable': 'Enable anonymous telemetry',
         'setup.telemetry.enableDesc': 'Can be changed later in settings',
         'setup.done.telemetryLabel': 'Telemetry',
+        'setup.done.companionLabel': 'Companion',
         'setup.claudeCode.title': "Claude Code",
         'setup.claudeCode.subtitle': "Claude Terminal is built on Claude Code, Anthropic's command-line tool",
         'setup.claudeCode.checking': "Looking for Claude Code...",
@@ -1409,6 +1448,12 @@
         'setup.navigation.tabsDesc': 'Un onglet par projet ouvert en haut, comme un navigateur',
         'setup.navigation.sidebar': 'Colonne projets',
         'setup.navigation.sidebarDesc': 'Une colonne projets permanente a gauche, toujours visible',
+        'setup.companion.title': 'Un petit compagnon ?',
+        'setup.companion.subtitle': 'Un Claude en pixel art qui vit en bas de la fenetre',
+        'setup.companion.yes': 'Oui, je le veux',
+        'setup.companion.yesDesc': "Il reagit a tes sessions, te previent quand l'une d'elles a besoin de toi, et tu peux jouer avec lui",
+        'setup.companion.no': 'Non merci',
+        'setup.companion.noDesc': "Une fenetre epuree. Tu peux le faire revenir depuis le bouton d'ambiance de la barre de titre",
         'setup.done.title': "C'est pret !",
         'setup.done.subtitle': 'Claude Terminal est pret a etre utilise',
         'setup.done.summary': 'Vos parametres',
@@ -1455,6 +1500,7 @@
         'setup.telemetry.enable': 'Activer la telemetrie anonyme',
         'setup.telemetry.enableDesc': 'Modifiable plus tard dans les parametres',
         'setup.done.telemetryLabel': 'Telemetrie',
+        'setup.done.companionLabel': 'Compagnon',
         'setup.claudeCode.title': "Claude Code",
         'setup.claudeCode.subtitle': "Claude Terminal s'appuie sur Claude Code, l'outil en ligne de commande d'Anthropic",
         'setup.claudeCode.checking': "Recherche de Claude Code...",
@@ -1509,6 +1555,12 @@
         'setup.navigation.tabsDesc': 'Una pestana por proyecto abierto en la parte superior, como un navegador',
         'setup.navigation.sidebar': 'Columna de proyectos',
         'setup.navigation.sidebarDesc': 'Una columna de proyectos permanente a la izquierda, siempre a la vista',
+        'setup.companion.title': 'Un pequeno companero?',
+        'setup.companion.subtitle': 'Un Claude en pixel art que vive en la parte inferior de la ventana',
+        'setup.companion.yes': 'Si, lo quiero',
+        'setup.companion.yesDesc': 'Reacciona a tus sesiones, te avisa cuando una te necesita, y puedes jugar con el',
+        'setup.companion.no': 'No, gracias',
+        'setup.companion.noDesc': 'Una ventana limpia. Puedes traerlo de vuelta desde el boton de ambiente de la barra de titulo',
         'setup.done.title': 'Todo listo!',
         'setup.done.subtitle': 'Claude Terminal esta listo para usar',
         'setup.done.summary': 'Tus ajustes',
@@ -1555,6 +1607,7 @@
         'setup.telemetry.enable': 'Activar telemetria anonima',
         'setup.telemetry.enableDesc': 'Se puede cambiar mas tarde en ajustes',
         'setup.done.telemetryLabel': 'Telemetria',
+        'setup.done.companionLabel': 'Companero',
         'setup.claudeCode.title': "Claude Code",
         'setup.claudeCode.subtitle': "Claude Terminal se basa en Claude Code, la herramienta de linea de comandos de Anthropic",
         'setup.claudeCode.checking': "Buscando Claude Code...",
@@ -1609,6 +1662,12 @@
         'setup.navigation.tabsDesc': 'Satu tab per proyek yang terbuka di bagian atas, seperti peramban',
         'setup.navigation.sidebar': 'Kolom proyek',
         'setup.navigation.sidebarDesc': 'Kolom proyek permanen di sebelah kiri, selalu terlihat',
+        'setup.companion.title': 'Mau teman kecil?',
+        'setup.companion.subtitle': 'Claude piksel yang tinggal di bagian bawah jendela',
+        'setup.companion.yes': 'Ya, aku mau',
+        'setup.companion.yesDesc': 'Ia bereaksi pada sesimu, memberi tahu saat salah satunya butuh kamu, dan kamu bisa bermain dengannya',
+        'setup.companion.no': 'Tidak, terima kasih',
+        'setup.companion.noDesc': 'Jendela yang bersih. Kamu bisa memunculkannya lagi dari tombol suasana di bilah judul',
         'setup.done.title': 'Semua siap!',
         'setup.done.subtitle': 'Claude Terminal siap digunakan',
         'setup.done.summary': 'Pengaturan Anda',
@@ -1655,6 +1714,7 @@
         'setup.telemetry.enable': 'Aktifkan telemetri anonim',
         'setup.telemetry.enableDesc': 'Dapat diubah nanti di pengaturan',
         'setup.done.telemetryLabel': 'Telemetri',
+        'setup.done.companionLabel': 'Teman',
         'setup.claudeCode.title': "Claude Code",
         'setup.claudeCode.subtitle': "Claude Terminal dibangun di atas Claude Code, alat baris perintah dari Anthropic",
         'setup.claudeCode.checking': "Mencari Claude Code...",
@@ -1709,6 +1769,12 @@
         'setup.navigation.tabsDesc': 'Uma aba por projeto aberto no topo, estilo navegador',
         'setup.navigation.sidebar': 'Barra lateral de projetos',
         'setup.navigation.sidebarDesc': 'Uma coluna fixa de projetos à esquerda, sempre visível',
+        'setup.companion.title': 'Um pequeno companheiro?',
+        'setup.companion.subtitle': 'Um Claude em pixel art que mora na parte de baixo da janela',
+        'setup.companion.yes': 'Sim, eu quero',
+        'setup.companion.yesDesc': 'Ele reage às suas sessões, avisa quando uma delas precisa de você, e você pode brincar com ele',
+        'setup.companion.no': 'Não, obrigado',
+        'setup.companion.noDesc': 'Uma janela limpa. Você pode trazê-lo de volta pelo botão de ambiente na barra de título',
         'setup.done.title': 'Tudo pronto!',
         'setup.done.subtitle': 'O Claude Terminal está pronto para uso',
         'setup.done.summary': 'Suas configurações',
@@ -1755,6 +1821,7 @@
         'setup.telemetry.enable': 'Ativar telemetria anônima',
         'setup.telemetry.enableDesc': 'Pode ser alterado depois nas configurações',
         'setup.done.telemetryLabel': 'Telemetria',
+        'setup.done.companionLabel': 'Companheiro',
         'setup.claudeCode.title': "Claude Code",
         'setup.claudeCode.subtitle': "O Claude Terminal usa o Claude Code, a ferramenta de linha de comando da Anthropic",
         'setup.claudeCode.checking': "Procurando o Claude Code...",
@@ -1819,7 +1886,7 @@
     // ============================================
     // STATE
     // ============================================
-    const TOTAL_STEPS = 10;
+    const TOTAL_STEPS = 11;
     let currentStep = 0;
     let selectedLang = matchWizardLang(navigator.language) || 'en';
     let selectedColor = '#d97706';
@@ -2192,6 +2259,7 @@
         tabs: t('setup.navigation.tabs'),
         sidebar: t('setup.navigation.sidebar')
       };
+      const companionEnabled = selectedMode('companion-options', 'yes') === 'yes';
 
       const langName = { fr: 'Français', en: 'English', es: 'Español', id: 'Bahasa Indonesia' }[selectedLang] || 'English';
 
@@ -2222,6 +2290,10 @@
         <div class="done-summary-row">
           <span class="done-summary-label">${t('setup.done.navigationLabel')}</span>
           <span class="done-summary-value">${navigationModeNames[navigationMode]}</span>
+        </div>
+        <div class="done-summary-row">
+          <span class="done-summary-label">${t('setup.done.companionLabel')}</span>
+          <span class="done-summary-value">${companionEnabled ? t('setup.done.enabled') : t('setup.done.disabled')}</span>
         </div>
         <div class="done-summary-row">
           <span class="done-summary-label">${t('setup.done.startupLabel')}</span>
@@ -2255,6 +2327,9 @@
         // chooser: it only runs while navigationMode is unset. Skipping the
         // wizard writes nothing, so the chooser still gets its turn.
         navigationMode: selectedMode('navigation-mode-options', 'tabs'),
+        // Answered here, so the app does not ask again (companion/prompt.js).
+        companionEnabled: selectedMode('companion-options', 'yes') === 'yes',
+        companionPromptDone: true,
         launchAtStartup: document.getElementById('pref-startup').checked,
         notificationsEnabled: document.getElementById('pref-notifications').checked,
         hooksEnabled: document.getElementById('pref-hooks').checked,

@@ -570,6 +570,15 @@ const { loadSessionData, clearProjectSessions, saveTerminalSessions } = require(
     } catch (err) {
       console.warn('[renderer] project import failed:', err?.message);
     }
+    // Last, the companion: hidden until the user says they want it. Left
+    // until the navigation chooser and the telemetry consent have had their
+    // turn (both on timers), then it waits for any modal still open.
+    try {
+      await new Promise((r) => setTimeout(r, 5000));
+      await require('./src/renderer/ui/companion/prompt').maybeAskForCompanion({ getSetting, setSetting });
+    } catch (err) {
+      console.warn('[renderer] companion prompt failed:', err?.message);
+    }
   })();
 
   // Two things that break silently until they are needed: git missing from
