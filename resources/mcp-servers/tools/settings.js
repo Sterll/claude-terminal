@@ -332,16 +332,21 @@ async function handle(name, args) {
     }
 
     if (name === 'app_info') {
-      // Read version from package.json
-      let version = 'unknown';
-      try {
-        const pkgPath = path.join(__dirname, '..', '..', 'package.json');
-        if (fs.existsSync(pkgPath)) {
-          const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-          version = pkg.version || 'unknown';
+      // The app passes its version in the server's env (DatabaseService.provisionGlobalMcp):
+      // in a packaged build package.json is inside app.asar, which this plain node
+      // process cannot read. From a clone, the repository's package.json is three
+      // levels up (resources/mcp-servers/tools).
+      let version = process.env.CT_APP_VERSION || 'unknown';
+      if (version === 'unknown') {
+        try {
+          const pkgPath = path.join(__dirname, '..', '..', '..', 'package.json');
+          if (fs.existsSync(pkgPath)) {
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+            version = pkg.version || 'unknown';
+          }
+        } catch (e) {
+          log('Error reading package.json:', e.message);
         }
-      } catch (e) {
-        log('Error reading package.json:', e.message);
       }
 
       // Count projects

@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 360 test files)
+npm test                 # Run Jest tests (jsdom, 361 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -823,7 +823,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 360 unit test files (jsdom environment)
+npm test                    # Run all 361 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -832,7 +832,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 360 test files
+- **Framework:** Jest with jsdom, 361 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**
@@ -1025,7 +1025,7 @@ Files prefixed with `_` are shared helpers, not tool modules — the loader igno
 | `tabs.js` | Tab orchestration with permission control |
 | `sidebar.js` | `ui_navigate` (switch the displayed panel, live via the `tabs/triggers` pipeline), `ui_state` (read back which panel is showing), `sidebar_get_pinned`, `sidebar_set_pinned` |
 | `marketplace.js` | Skill marketplace tools |
-| `plugins.js` | Plugin install / list / catalog |
+| `plugins.js` | Plugin install / list / catalog. `plugin_list` and `plugin_catalog` read the files as the CLI writes them: `installed_plugins.json` v2 is an object keyed by `<name>@<marketplace>` holding an array of installs (the first is active), `known_marketplaces.json` an object keyed by marketplace name |
 | `settings.js` | `settings_get`, `settings_set` |
 | `usage.js` | `usage_get`, `usage_refresh` — reads the `usage.json` `UsageService` mirrors after each fetch, and asks for a re-fetch through `usage/triggers/`, which the same service sweeps on a short interval (`fs.watch` drops a file created just after the watch is armed, which is precisely this case). Both halves were missing: nothing wrote the file and nothing read the directory, so one tool always answered "no data" and the other reported a refresh that never happened |
 | `artifacts.js` | `artifact_list`, `artifact_get`, `artifact_search`, `artifact_versions`, `artifact_stats`, `artifact_delete` — reads the same `src/shared/artifact-store.js` the app uses, hence the poll-for-out-of-process-writes in `ArtifactService` |

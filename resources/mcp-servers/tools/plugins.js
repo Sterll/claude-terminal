@@ -45,6 +45,77 @@ function loadKnownMarketplaces() {
   return null;
 }
 
+/**
+ * The installed plugins in installed_plugins.json, one per plugin key.
+ *
+ * Claude Code writes `{ version: 2, plugins: { "<name>@<marketplace>": [entry, ...] } }`,
+ * one array per key whose first entry is the active install (PluginService reads it
+ * the same way). A bare entry object instead of an array, and a top-level array of
+ * entries, are accepted so a different shape lists rather than reads as empty.
+ */
+function listInstalledPlugins(data) {
+  if (!data || typeof data !== 'object') return [];
+  if (Array.isArray(data)) return data.filter(p => p && typeof p === 'object');
+  const plugins = data.plugins;
+  if (Array.isArray(plugins)) return plugins.filter(p => p && typeof p === 'object');
+  if (!plugins || typeof plugins !== 'object') return [];
+
+  const list = [];
+  for (const [key, value] of Object.entries(plugins)) {
+    const entry = Array.isArray(value) ? value[0] : value;
+    if (!entry || typeof entry !== 'object') continue;
+    const at = key.lastIndexOf('@');
+    list.push({
+      ...entry,
+      key,
+      name: entry.name || (at > 0 ? key.slice(0, at) : key),
+      marketplace: entry.marketplace || (at > 0 ? key.slice(at + 1) : ''),
+    });
+  }
+  return list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+
+/** The plugin's own manifest, for its description. Missing or unreadable is not an error. */
+function readPluginManifest(installPath) {
+  if (typeof installPath !== 'string' || !installPath) return null;
+  try {
+    return JSON.parse(fs.readFileSync(path.join(installPath, '.claude-plugin', 'plugin.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The registered marketplaces in known_marketplaces.json, an object keyed by
+ * marketplace name (`{ "<name>": { source, installLocation, lastUpdated } }`).
+ * An array of `{ name, url }` is accepted too.
+ */
+function listKnownMarketplaces(data) {
+  if (!data || typeof data !== 'object') return [];
+  const raw = Array.isArray(data) ? data : (Array.isArray(data.marketplaces) ? data.marketplaces : null);
+  if (raw) return raw.filter(m => m && typeof m === 'object');
+
+  return Object.entries(data)
+    .filter(([, m]) => m && typeof m === 'object')
+    .map(([name, m]) => {
+      const source = m.source && typeof m.source === 'object' ? m.source : {};
+      const url = m.url
+        || source.url
+        || (source.repo ? `https://github.com/${source.repo}` : '')
+        || source.path
+        || '';
+      let pluginCount = null;
+      if (typeof m.installLocation === 'string' && m.installLocation) {
+        try {
+          const catalog = JSON.parse(fs.readFileSync(
+            path.join(m.installLocation, '.claude-plugin', 'marketplace.json'), 'utf8'));
+          if (Array.isArray(catalog.plugins)) pluginCount = catalog.plugins.length;
+        } catch { /* catalog not cloned yet */ }
+      }
+      return { ...m, name: m.name || name, url, pluginCount };
+    });
+}
+
 // -- Tool definitions ---------------------------------------------------------
 
 const tools = [
@@ -99,18 +170,18 @@ async function handle(name, args) {
 
   try {
     if (name === 'plugin_list') {
-      const data = loadInstalledPlugins();
-      if (!data) return ok('No plugins installed.');
-
-      const plugins = Array.isArray(data) ? data : (data.plugins || []);
+      const plugins = listInstalledPlugins(loadInstalledPlugins());
       if (!plugins.length) return ok('No plugins installed.');
 
       const lines = plugins.map(p => {
+        const manifest = readPluginManifest(p.installPath);
+        const description = p.description || (manifest && manifest.description) || '';
         const parts = [`${p.name || '(unnamed)'}`];
         if (p.version) parts[0] += ` v${p.version}`;
-        if (p.description) parts.push(`  Description: ${p.description}`);
+        if (description) parts.push(`  Description: ${description}`);
         if (p.marketplace) parts.push(`  Marketplace: ${p.marketplace}`);
-        if (p.source) parts.push(`  Source: ${p.source}`);
+        if (p.scope) parts.push(`  Scope: ${p.scope}`);
+        if (p.source) parts.push(`  Source: ${typeof p.source === 'string' ? p.source : JSON.stringify(p.source)}`);
         return parts.join('\n');
       });
 
@@ -159,7 +230,7 @@ async function handle(name, args) {
       const data = loadKnownMarketplaces();
       if (!data) return ok('No marketplaces registered. Add marketplaces in Claude Terminal settings.');
 
-      const marketplaces = Array.isArray(data) ? data : (data.marketplaces || []);
+      const marketplaces = listKnownMarketplaces(data);
       if (!marketplaces.length) return ok('No marketplaces registered. Add marketplaces in Claude Terminal settings.');
 
       if (args.marketplace) {
@@ -175,6 +246,25 @@ async function handle(name, args) {
         output += `URL: ${found.url || '?'}\n`;
         if (found.description) output += `Description: ${found.description}\n`;
         if (found.pluginCount != null) output += `Plugins: ${found.pluginCount}\n`;
+
+        // The marketplace's own catalog, so "browse" actually lists what it offers
+        const installed = new Set(listInstalledPlugins(loadInstalledPlugins()).map(p => p.key));
+        let catalog = null;
+        if (typeof found.installLocation === 'string' && found.installLocation) {
+          try {
+            catalog = JSON.parse(fs.readFileSync(
+              path.join(found.installLocation, '.claude-plugin', 'marketplace.json'), 'utf8'));
+          } catch { /* not cloned yet */ }
+        }
+        const entries = catalog && Array.isArray(catalog.plugins) ? catalog.plugins : [];
+        const rows = entries
+          .filter(p => p && typeof p.name === 'string')
+          .map(p => {
+            const flag = installed.has(`${p.name}@${found.name}`) ? ' [installed]' : '';
+            const head = `- ${p.name}${p.version ? ` v${p.version}` : ''}${flag}`;
+            return p.description ? `${head}\n  ${p.description}` : head;
+          });
+        if (rows.length) output += `\n${rows.join('\n')}\n`;
         return ok(output);
       }
 
@@ -202,4 +292,4 @@ async function cleanup() {}
 
 // -- Exports ------------------------------------------------------------------
 
-module.exports = { tools, handle, cleanup };
+module.exports = { tools, handle, cleanup, listInstalledPlugins, listKnownMarketplaces };

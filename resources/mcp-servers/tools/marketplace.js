@@ -28,6 +28,20 @@ function getSkillsDir() {
   return path.join(home, '.claude', 'skills');
 }
 
+/**
+ * The skills recorded in marketplace.json. MarketplaceService writes
+ * `installed` as an object keyed by skill id; an array is accepted too so an
+ * older or hand-edited manifest still lists. Anything else lists nothing.
+ */
+function listMarketplaceSkills(manifest) {
+  const installed = (manifest && (manifest.installed || manifest.skills)) || [];
+  if (Array.isArray(installed)) return installed.filter(skill => skill && typeof skill === 'object');
+  if (typeof installed !== 'object') return [];
+  return Object.entries(installed)
+    .filter(([, skill]) => skill && typeof skill === 'object')
+    .map(([id, skill]) => ({ ...skill, name: skill.name || skill.skillId || id }));
+}
+
 // -- HTTP helper --------------------------------------------------------------
 
 function httpGet(url) {
@@ -285,18 +299,22 @@ async function handle(name, args) {
         log('Error reading marketplace.json:', e.message);
       }
 
-      const marketplaceSkills = marketplaceData.installed || marketplaceData.skills || [];
+      const marketplaceSkills = listMarketplaceSkills(marketplaceData);
       const seenNames = new Set();
 
       for (const skill of marketplaceSkills) {
         const skillName = skill.name || skill.slug || '(unknown)';
         seenNames.add(skillName.toLowerCase());
+        if (skill.skillId) seenNames.add(String(skill.skillId).toLowerCase());
+        if (typeof skill.path === 'string') seenNames.add(path.basename(skill.path).toLowerCase());
         const parts = [skillName];
         if (skill.description) parts.push(`  ${skill.description}`);
         if (skill.installedAt || skill.installedDate) {
           parts.push(`  Installed: ${skill.installedAt || skill.installedDate}`);
         }
-        parts.push('  Source: marketplace');
+        parts.push(typeof skill.source === 'string' && skill.source
+          ? `  Source: marketplace (${skill.source})`
+          : '  Source: marketplace');
         installedSkills.push(parts.join('\n'));
       }
 
@@ -440,4 +458,4 @@ async function cleanup() {}
 
 // -- Exports ------------------------------------------------------------------
 
-module.exports = { tools, handle, cleanup };
+module.exports = { tools, handle, cleanup, listMarketplaceSkills };

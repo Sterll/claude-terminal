@@ -656,7 +656,13 @@ class DatabaseService {
         }
       }
       await this.secureLegacyBackups();
+      // CT_APP_VERSION: the server runs as a plain node process outside app.asar,
+      // so it cannot read the app's package.json for app_info in a packaged build.
       const env = { CT_DATA_DIR: dataDir, NODE_PATH: this._getNodeModulesPath(), ELECTRON_RUN_AS_NODE: '1' };
+      try {
+        const version = typeof app.getVersion === 'function' ? app.getVersion() : '';
+        if (version) env.CT_APP_VERSION = version;
+      } catch { /* app_info falls back to "unknown"; never a reason not to provision */ }
       await updateClaudeConfig(config => {
       if (!config.mcpServers) config.mcpServers = {};
       config.mcpServers['claude-terminal'] = {
