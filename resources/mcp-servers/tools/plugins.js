@@ -8,6 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { runInstallRequest } = require('./_installRequests');
 
 // -- Logging ------------------------------------------------------------------
 
@@ -16,10 +17,6 @@ function log(...args) {
 }
 
 // -- Data access --------------------------------------------------------------
-
-function getDataDir() {
-  return process.env.CT_DATA_DIR || '';
-}
 
 function getClaudeDir() {
   return path.join(process.env.HOME || process.env.USERPROFILE || '', '.claude');
@@ -104,16 +101,107 @@ function listKnownMarketplaces(data) {
         || (source.repo ? `https://github.com/${source.repo}` : '')
         || source.path
         || '';
-      let pluginCount = null;
-      if (typeof m.installLocation === 'string' && m.installLocation) {
-        try {
-          const catalog = JSON.parse(fs.readFileSync(
-            path.join(m.installLocation, '.claude-plugin', 'marketplace.json'), 'utf8'));
-          if (Array.isArray(catalog.plugins)) pluginCount = catalog.plugins.length;
-        } catch { /* catalog not cloned yet */ }
-      }
+      const catalog = readMarketplaceCatalog(m);
+      const pluginCount = catalog ? catalog.plugins.length : null;
       return { ...m, name: m.name || name, url, pluginCount };
     });
+}
+
+/** A marketplace's own catalog (`.claude-plugin/marketplace.json`), or null when not cloned. */
+function readMarketplaceCatalog(marketplace) {
+  if (!marketplace || typeof marketplace.installLocation !== 'string' || !marketplace.installLocation) return null;
+  try {
+    const catalog = JSON.parse(fs.readFileSync(
+      path.join(marketplace.installLocation, '.claude-plugin', 'marketplace.json'), 'utf8'));
+    return catalog && Array.isArray(catalog.plugins) ? catalog : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Which plugin of which registered marketplace a plugin_install call means.
+ * `plugin` may be `name` or `name@marketplace`; `marketplace` a name or a URL.
+ * Without a marketplace, every registered catalog is searched and the name must
+ * be unique among them.
+ *
+ * @returns {{ plugin: string, marketplace: string } | { error: string }}
+ */
+function resolvePluginInstall(pluginArg, marketplaceArg, marketplaces) {
+  let pluginName = String(pluginArg).trim();
+  let wanted = marketplaceArg ? String(marketplaceArg).trim() : '';
+  const at = pluginName.lastIndexOf('@');
+  if (at > 0) {
+    const fromKey = pluginName.slice(at + 1);
+    pluginName = pluginName.slice(0, at);
+    if (wanted && wanted.toLowerCase() !== fromKey.toLowerCase()) {
+      return { error: `"${pluginArg}" names marketplace "${fromKey}" but marketplace "${wanted}" was given.` };
+    }
+    wanted = fromKey;
+  }
+  if (!pluginName) return { error: 'Missing plugin name.' };
+  if (!marketplaces.length) {
+    return { error: 'No marketplaces registered. Add one in Claude Terminal (Plugins, Marketplaces) first.' };
+  }
+
+  let candidates = marketplaces;
+  if (wanted) {
+    const target = wanted.toLowerCase();
+    candidates = marketplaces.filter(m =>
+      (m.name || '').toLowerCase() === target || (m.url || '').toLowerCase() === target);
+    if (!candidates.length) {
+      return { error: `Marketplace "${wanted}" is not registered. Use plugin_catalog to see the registered ones.` };
+    }
+  }
+
+  const matches = [];
+  for (const m of candidates) {
+    const catalog = readMarketplaceCatalog(m);
+    const entry = catalog && catalog.plugins.find(p => p && typeof p.name === 'string'
+      && p.name.toLowerCase() === pluginName.toLowerCase());
+    if (entry) matches.push({ plugin: entry.name, marketplace: m.name });
+  }
+
+  if (!matches.length) {
+    return {
+      error: wanted
+        ? `Plugin "${pluginName}" is not in the catalog of "${candidates[0].name}". Use plugin_catalog with that marketplace to see what it offers.`
+        : `Plugin "${pluginName}" is in none of the registered marketplaces. Use plugin_catalog to browse them.`,
+    };
+  }
+  if (matches.length > 1) {
+    return {
+      error: `Plugin "${pluginName}" is offered by several marketplaces: ${matches.map(m => m.marketplace).join(', ')}. `
+        + 'Pass marketplace, or the plugin as name@marketplace.',
+    };
+  }
+  return matches[0];
+}
+
+/**
+ * Which installed plugin a plugin_uninstall call means: `name@marketplace`
+ * exactly, or a bare name that only one installed plugin carries.
+ *
+ * @returns {{ pluginKey: string } | { error: string }}
+ */
+function resolvePluginUninstall(pluginArg, installed) {
+  const wanted = String(pluginArg).trim().toLowerCase();
+  const byKey = installed.find(p => String(p.key || '').toLowerCase() === wanted);
+  if (byKey) return { pluginKey: byKey.key };
+  const byName = installed.filter(p => String(p.name || '').toLowerCase() === wanted && p.key);
+  if (byName.length === 1) return { pluginKey: byName[0].key };
+  if (byName.length > 1) {
+    return { error: `Several installed plugins are named "${pluginArg}": ${byName.map(p => p.key).join(', ')}. Pass the full name@marketplace.` };
+  }
+  return { error: `No installed plugin named "${pluginArg}". Use plugin_list to see what is installed.` };
+}
+
+/** What a request that came back without an answer means for the caller. */
+function unansweredMessage(state, what) {
+  if (state === 'not-picked-up') {
+    return `Claude Terminal did not pick up the request to ${what}. Is the app running? Nothing was changed.`;
+  }
+  return `Claude Terminal is still working on the request to ${what}. Check with plugin_list in a moment.`;
 }
 
 // -- Tool definitions ---------------------------------------------------------
@@ -129,23 +217,23 @@ const tools = [
   },
   {
     name: 'plugin_install',
-    description: 'Install a Claude Code plugin. The installation runs asynchronously in Claude Terminal.',
+    description: 'Install a Claude Code plugin from one of the registered marketplaces (see plugin_catalog). Claude Terminal runs the install and this call waits for the result.',
     inputSchema: {
       type: 'object',
       properties: {
-        plugin: { type: 'string', description: 'Plugin name or URL to install' },
-        marketplace: { type: 'string', description: 'Optional marketplace URL to install from' },
+        plugin: { type: 'string', description: 'Plugin name, or name@marketplace' },
+        marketplace: { type: 'string', description: 'Marketplace name or URL. Needed only when several registered marketplaces offer a plugin of that name.' },
       },
       required: ['plugin'],
     },
   },
   {
     name: 'plugin_uninstall',
-    description: 'Uninstall a Claude Code plugin.',
+    description: 'Uninstall a Claude Code plugin. Claude Terminal removes it and this call waits for the result.',
     inputSchema: {
       type: 'object',
       properties: {
-        plugin: { type: 'string', description: 'Plugin name to uninstall' },
+        plugin: { type: 'string', description: 'Installed plugin name, or name@marketplace (see plugin_list)' },
       },
       required: ['plugin'],
     },
@@ -163,6 +251,9 @@ const tools = [
 ];
 
 // -- Tool handler -------------------------------------------------------------
+
+/** How long an install or uninstall waits for the app. Shortened by the tests. */
+let installTimeoutMs = 60000;
 
 async function handle(name, args) {
   const ok = (text) => ({ content: [{ type: 'text', text }] });
@@ -190,40 +281,29 @@ async function handle(name, args) {
 
     if (name === 'plugin_install') {
       if (!args.plugin) return fail('Missing required parameter: plugin');
+      const target = resolvePluginInstall(args.plugin, args.marketplace, listKnownMarketplaces(loadKnownMarketplaces()));
+      if (target.error) return fail(target.error);
 
-      const triggerDir = path.join(getDataDir(), 'plugins', 'triggers');
-      if (!fs.existsSync(triggerDir)) fs.mkdirSync(triggerDir, { recursive: true });
-
-      const triggerFile = path.join(triggerDir, `install_${Date.now()}.json`);
-      fs.writeFileSync(triggerFile, JSON.stringify({
-        action: 'install',
-        plugin: args.plugin,
-        marketplace: args.marketplace || null,
-        source: 'mcp',
-        timestamp: new Date().toISOString(),
-      }), 'utf8');
-
-      let msg = `Plugin install triggered for "${args.plugin}".`;
-      if (args.marketplace) msg += ` Marketplace: ${args.marketplace}`;
-      msg += ' The installation will run asynchronously in Claude Terminal.';
-      return ok(msg);
+      const label = `${target.plugin}@${target.marketplace}`;
+      const result = await runInstallRequest('plugins', {
+        action: 'install', plugin: target.plugin, marketplace: target.marketplace,
+      }, { timeoutMs: installTimeoutMs });
+      if (result.state !== 'done') return fail(unansweredMessage(result.state, `install ${label}`));
+      if (!result.success) return fail(`Could not install ${label}: ${result.error || 'unknown error'}`);
+      return ok(`Installed ${label}. New Claude sessions load it; a running session needs a restart to see it.`);
     }
 
     if (name === 'plugin_uninstall') {
       if (!args.plugin) return fail('Missing required parameter: plugin');
+      const target = resolvePluginUninstall(args.plugin, listInstalledPlugins(loadInstalledPlugins()));
+      if (target.error) return fail(target.error);
 
-      const triggerDir = path.join(getDataDir(), 'plugins', 'triggers');
-      if (!fs.existsSync(triggerDir)) fs.mkdirSync(triggerDir, { recursive: true });
-
-      const triggerFile = path.join(triggerDir, `uninstall_${Date.now()}.json`);
-      fs.writeFileSync(triggerFile, JSON.stringify({
-        action: 'uninstall',
-        plugin: args.plugin,
-        source: 'mcp',
-        timestamp: new Date().toISOString(),
-      }), 'utf8');
-
-      return ok(`Plugin uninstall triggered for "${args.plugin}". The removal will run asynchronously in Claude Terminal.`);
+      const result = await runInstallRequest('plugins', {
+        action: 'uninstall', pluginKey: target.pluginKey,
+      }, { timeoutMs: installTimeoutMs });
+      if (result.state !== 'done') return fail(unansweredMessage(result.state, `uninstall ${target.pluginKey}`));
+      if (!result.success) return fail(`Could not uninstall ${target.pluginKey}: ${result.error || 'unknown error'}`);
+      return ok(`Uninstalled ${target.pluginKey}.`);
     }
 
     if (name === 'plugin_catalog') {
@@ -249,14 +329,8 @@ async function handle(name, args) {
 
         // The marketplace's own catalog, so "browse" actually lists what it offers
         const installed = new Set(listInstalledPlugins(loadInstalledPlugins()).map(p => p.key));
-        let catalog = null;
-        if (typeof found.installLocation === 'string' && found.installLocation) {
-          try {
-            catalog = JSON.parse(fs.readFileSync(
-              path.join(found.installLocation, '.claude-plugin', 'marketplace.json'), 'utf8'));
-          } catch { /* not cloned yet */ }
-        }
-        const entries = catalog && Array.isArray(catalog.plugins) ? catalog.plugins : [];
+        const catalog = readMarketplaceCatalog(found);
+        const entries = catalog ? catalog.plugins : [];
         const rows = entries
           .filter(p => p && typeof p.name === 'string')
           .map(p => {
@@ -292,4 +366,8 @@ async function cleanup() {}
 
 // -- Exports ------------------------------------------------------------------
 
-module.exports = { tools, handle, cleanup, listInstalledPlugins, listKnownMarketplaces };
+module.exports = {
+  tools, handle, cleanup,
+  listInstalledPlugins, listKnownMarketplaces, resolvePluginInstall, resolvePluginUninstall,
+  _setInstallTimeout(ms) { installTimeoutMs = ms; },
+};

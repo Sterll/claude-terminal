@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
+const { runInstallRequest } = require('./_installRequests');
 
 // -- Logging ------------------------------------------------------------------
 
@@ -26,6 +27,17 @@ function getDataDir() {
 function getSkillsDir() {
   const home = process.env.HOME || process.env.USERPROFILE || '';
   return path.join(home, '.claude', 'skills');
+}
+
+/** marketplace.json from the CT data directory; empty when absent or unreadable (read only). */
+function loadMarketplaceManifest() {
+  const file = path.join(getDataDir(), 'marketplace.json');
+  try {
+    if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    log('Error reading marketplace.json:', e.message);
+  }
+  return {};
 }
 
 /**
@@ -109,22 +121,23 @@ const tools = [
   },
   {
     name: 'marketplace_install',
-    description: 'Install a skill from the skills.sh marketplace into Claude Terminal.',
+    description: 'Install a skill from the skills.sh marketplace into ~/.claude/skills. Claude Terminal clones and registers it, and this call waits for the result.',
     inputSchema: {
       type: 'object',
       properties: {
-        skill: { type: 'string', description: 'Skill name or slug to install' },
+        skill: { type: 'string', description: 'The skill\'s Install id from marketplace_search (owner/repo/skill), or a bare skill id when only one repository publishes it' },
+        source: { type: 'string', description: 'Optional GitHub repository (owner/repo) publishing the skill, when skill is a bare id' },
       },
       required: ['skill'],
     },
   },
   {
     name: 'marketplace_uninstall',
-    description: 'Uninstall a skill from Claude Terminal.',
+    description: 'Uninstall a skill that was installed from the marketplace (see marketplace_installed). Skills written by hand are never removed.',
     inputSchema: {
       type: 'object',
       properties: {
-        skill: { type: 'string', description: 'Skill name or slug to uninstall' },
+        skill: { type: 'string', description: 'Skill id or name to uninstall' },
       },
       required: ['skill'],
     },
@@ -168,10 +181,106 @@ function formatSkillResult(skill) {
   const parts = [skill.name || skill.slug || '(unknown)'];
   if (skill.description) parts.push(`  ${skill.description}`);
   if (skill.author) parts.push(`  Author: ${skill.author}`);
+  if (skill.source) parts.push(`  Repository: ${skill.source}`);
+  if (skill.installs != null) parts.push(`  Installs: ${skill.installs}`);
   if (skill.downloads != null) parts.push(`  Downloads: ${skill.downloads}`);
   if (skill.slug) parts.push(`  Slug: ${skill.slug}`);
+  // What marketplace_install takes
+  if (skill.source && skill.skillId) parts.push(`  Install id: ${skill.source}/${skill.skillId}`);
   return parts.join('\n');
 }
+
+/** `owner/repo` on GitHub, as skills.sh reports a skill's source; no `.` or `..` part. */
+const GITHUB_SOURCE = /^(?!\.{1,2}\/)[A-Za-z0-9_.-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/;
+const SKILL_ID = /^[\w.-]+$/;
+
+/**
+ * Which skill of which repository a marketplace_install call means.
+ * `owner/repo/skill` and `skill` + `source` are taken as given; a bare id is
+ * looked up on skills.sh and must be published by exactly one repository.
+ *
+ * @param {(skillId: string) => Promise<object[]>} search - skills.sh results for a query
+ * @returns {Promise<{ source: string, skillId: string, name: string, installs: number } | { error: string }>}
+ */
+async function resolveSkillInstall(skillArg, sourceArg, search) {
+  const raw = String(skillArg).trim();
+  let source = sourceArg ? String(sourceArg).trim() : '';
+  let skillId = raw;
+
+  const slash = raw.lastIndexOf('/');
+  if (slash > 0) {
+    if (source && source !== raw.slice(0, slash)) {
+      return { error: `"${raw}" names repository "${raw.slice(0, slash)}" but source "${source}" was given.` };
+    }
+    source = raw.slice(0, slash);
+    skillId = raw.slice(slash + 1);
+  }
+  if (!SKILL_ID.test(skillId) || skillId.includes('..')) return { error: `Invalid skill id: "${skillId}".` };
+  if (source && !GITHUB_SOURCE.test(source)) return { error: `Invalid repository: "${source}" (expected owner/repo).` };
+
+  let results;
+  try {
+    results = await search(skillId);
+  } catch (err) {
+    if (source) return { source, skillId, name: skillId, installs: 0 };
+    return { error: `Could not look the skill up on skills.sh: ${err.message}` };
+  }
+  const exact = (results || []).filter(r => r && typeof r.skillId === 'string'
+    && r.skillId.toLowerCase() === skillId.toLowerCase()
+    && typeof r.source === 'string' && GITHUB_SOURCE.test(r.source));
+
+  if (source) {
+    const listed = exact.find(r => r.source.toLowerCase() === source.toLowerCase());
+    return listed
+      ? { source: listed.source, skillId: listed.skillId, name: listed.name || listed.skillId, installs: listed.installs || 0 }
+      : { source, skillId, name: skillId, installs: 0 };
+  }
+  if (!exact.length) {
+    return { error: `No skill with the id "${skillId}" on skills.sh. Use marketplace_search and pass the Install id it shows.` };
+  }
+  if (exact.length > 1) {
+    const ids = exact
+      .sort((a, b) => (b.installs || 0) - (a.installs || 0))
+      .map(r => `${r.source}/${r.skillId} (${r.installs || 0} installs)`);
+    return { error: `Several repositories publish "${skillId}": ${ids.join(', ')}. Pass the one you want as skill.` };
+  }
+  const [only] = exact;
+  return { source: only.source, skillId: only.skillId, name: only.name || only.skillId, installs: only.installs || 0 };
+}
+
+/**
+ * Which marketplace-installed skill a marketplace_uninstall call means, by id
+ * or name. Only skills marketplace.json records: anything else under
+ * ~/.claude/skills was put there by hand and is not this tool's to delete.
+ *
+ * @returns {{ skillId: string } | { error: string }}
+ */
+function resolveSkillUninstall(skillArg, installedSkills) {
+  const wanted = String(skillArg).trim().toLowerCase();
+  const match = installedSkills.find(s => String(s.skillId || '').toLowerCase() === wanted)
+    || installedSkills.find(s => String(s.name || '').toLowerCase() === wanted);
+  if (!match) {
+    return { error: `"${skillArg}" was not installed from the marketplace, so it is not removed. marketplace_installed lists the skills this tool can uninstall.` };
+  }
+  return { skillId: match.skillId || match.name };
+}
+
+/** What a request that came back without an answer means for the caller. */
+function unansweredMessage(state, what) {
+  if (state === 'not-picked-up') {
+    return `Claude Terminal did not pick up the request to ${what}. Is the app running? Nothing was changed.`;
+  }
+  return `Claude Terminal is still working on the request to ${what}. Check with marketplace_installed in a moment.`;
+}
+
+async function searchSkillsSh(query) {
+  const data = await httpGet(`https://skills.sh/api/search?q=${encodeURIComponent(query)}&limit=30`);
+  return Array.isArray(data) ? data : (data.results || data.skills || []);
+}
+
+/** How long an install waits for the app: a skill is a git clone. Shortened by the tests. */
+let installTimeoutMs = 150000;
+let searchImpl = searchSkillsSh;
 
 function formatRegistryResult(server) {
   const parts = [server.name || server.id || '(unknown)'];
@@ -251,37 +360,30 @@ async function handle(name, args) {
     // -- marketplace_install --------------------------------------------------
     if (name === 'marketplace_install') {
       if (!args.skill) return fail('Missing required parameter: skill');
+      const target = await resolveSkillInstall(args.skill, args.source, searchImpl);
+      if (target.error) return fail(target.error);
 
-      const triggerDir = path.join(getDataDir(), 'marketplace', 'triggers');
-      if (!fs.existsSync(triggerDir)) fs.mkdirSync(triggerDir, { recursive: true });
-
-      const triggerFile = path.join(triggerDir, `install_${Date.now()}.json`);
-      fs.writeFileSync(triggerFile, JSON.stringify({
-        action: 'install',
-        skill: args.skill,
-        source: 'mcp',
-        timestamp: new Date().toISOString(),
-      }), 'utf8');
-
-      return ok(`Install triggered for skill "${args.skill}". Claude Terminal will handle the installation (git clone + registration).`);
+      const label = `${target.source}/${target.skillId}`;
+      const result = await runInstallRequest('marketplace', {
+        action: 'install', ...target,
+      }, { timeoutMs: installTimeoutMs });
+      if (result.state !== 'done') return fail(unansweredMessage(result.state, `install ${label}`));
+      if (!result.success) return fail(`Could not install ${label}: ${result.error || 'unknown error'}`);
+      return ok(`Installed skill ${label}${result.path ? ` into ${result.path}` : ''}. New Claude sessions load it.`);
     }
 
     // -- marketplace_uninstall ------------------------------------------------
     if (name === 'marketplace_uninstall') {
       if (!args.skill) return fail('Missing required parameter: skill');
+      const target = resolveSkillUninstall(args.skill, listMarketplaceSkills(loadMarketplaceManifest()));
+      if (target.error) return fail(target.error);
 
-      const triggerDir = path.join(getDataDir(), 'marketplace', 'triggers');
-      if (!fs.existsSync(triggerDir)) fs.mkdirSync(triggerDir, { recursive: true });
-
-      const triggerFile = path.join(triggerDir, `uninstall_${Date.now()}.json`);
-      fs.writeFileSync(triggerFile, JSON.stringify({
-        action: 'uninstall',
-        skill: args.skill,
-        source: 'mcp',
-        timestamp: new Date().toISOString(),
-      }), 'utf8');
-
-      return ok(`Uninstall triggered for skill "${args.skill}". Claude Terminal will handle the removal.`);
+      const result = await runInstallRequest('marketplace', {
+        action: 'uninstall', skillId: target.skillId,
+      }, { timeoutMs: installTimeoutMs });
+      if (result.state !== 'done') return fail(unansweredMessage(result.state, `uninstall ${target.skillId}`));
+      if (!result.success) return fail(`Could not uninstall ${target.skillId}: ${result.error || 'unknown error'}`);
+      return ok(`Uninstalled skill ${target.skillId}.`);
     }
 
     // -- marketplace_installed ------------------------------------------------
@@ -289,17 +391,7 @@ async function handle(name, args) {
       const installedSkills = [];
 
       // Source 1: marketplace.json from CT data directory
-      const marketplaceFile = path.join(getDataDir(), 'marketplace.json');
-      let marketplaceData = {};
-      try {
-        if (fs.existsSync(marketplaceFile)) {
-          marketplaceData = JSON.parse(fs.readFileSync(marketplaceFile, 'utf8'));
-        }
-      } catch (e) {
-        log('Error reading marketplace.json:', e.message);
-      }
-
-      const marketplaceSkills = listMarketplaceSkills(marketplaceData);
+      const marketplaceSkills = listMarketplaceSkills(loadMarketplaceManifest());
       const seenNames = new Set();
 
       for (const skill of marketplaceSkills) {
@@ -458,4 +550,9 @@ async function cleanup() {}
 
 // -- Exports ------------------------------------------------------------------
 
-module.exports = { tools, handle, cleanup, listMarketplaceSkills };
+module.exports = {
+  tools, handle, cleanup,
+  listMarketplaceSkills, resolveSkillInstall, resolveSkillUninstall,
+  _setInstallTimeout(ms) { installTimeoutMs = ms; },
+  _setSearch(fn) { searchImpl = fn; },
+};

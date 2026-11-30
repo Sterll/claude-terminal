@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 361 test files)
+npm test                 # Run Jest tests (jsdom, 362 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -87,7 +87,7 @@ Electron Main Process (Node.js)
 ├── src/main/preload.js              # IPC bridge (window.electron_api)
 ├── src/main/preload-quickpicker.js  # Preload for Quick Picker window
 ├── src/main/ipc/                    # 40 IPC files, 395 handlers total
-├── src/main/services/               # 46 services
+├── src/main/services/               # 47 services
 ├── src/main/windows/                # 5 window managers
 ├── src/main/utils/                  # 36 utilities
 ├── src/main/issue-trackers/         # Ticket provider adapters (*.tracker.js) + contract
@@ -124,7 +124,7 @@ MCP Servers (shipped with the app)
 └── resources/mcp-servers/
     ├── claude-terminal-mcp.js       # Unified MCP server
     ├── database-mcp-server.js       # Specialized DB server
-    └── tools/                       # 24 tool modules (auto-registered) + 3 shared helpers
+    └── tools/                       # 24 tool modules (auto-registered) + 4 shared helpers
 
 Remote UI (PWA for mobile)
 └── remote-ui/                       # Web interface bundled as extraResources
@@ -208,6 +208,7 @@ Remote UI (PWA for mobile)
 | `MarketplaceService.js` | Skill marketplace (`skills.sh/api/search`), git clone install, caching (5-30 min TTL) |
 | `McpRegistryService.js` | MCP server registry browsing (`registry.modelcontextprotocol.io/v0.1`), pagination, caching |
 | `PluginService.js` | Read plugin metadata, PTY-based `/plugin install` |
+| `InstallRequestService.js` | Runs the plugin and skill installs the MCP tools ask for (`plugin_install`, `plugin_uninstall`, `marketplace_install`, `marketplace_uninstall`) through `PluginService` / `MarketplaceService`, and answers each in `<plugins\|marketplace>/responses/<requestId>.json`, which the tool waits on. Fed by the generic MCP trigger poller in `services/index.js`. A request without a `requestId` (the old fire-and-forget format, possibly weeks old) or older than 5 minutes is dropped, never run: nobody is waiting for it. Before it existed nothing read those trigger directories, so all four tools reported installs that never happened |
 | `UpdaterService.js` | electron-updater, 30 min periodic checks, stale cache cleanup. `quitAndInstall(true, true)`, never the bare call: electron-updater defaults `isSilent` to false, which drops the `/S` and pops the NSIS wizard after the app has already quit — and the installer only relaunches the app on `${isForceRun} && ${Silent}`. See the note under `build-assets/installer-custom.nsh` |
 | `ChromeBridgeService.js` | Claude in Chrome: detects the browser extension, installs the native messaging host (adopting Claude Code's rather than clobbering it), and turns on the CLI's own `--chrome` integration in chat sessions |
 | `HooksService.js` | 15 Claude hook types, non-destructive install, auto-backup/repair. On Windows every hook is written in the exec form (`command` + `args`, no shell): `node` + the handler, or the launcher through `cmd.exe /d /c` (PowerShell only for a launcher path cmd would split). Without Git for Windows the CLI runs a shell-form hook through PowerShell, where the old `"<launcher>" Key` is a parse error, and since CLI 2.1.298 a failing PreToolUse/PermissionRequest hook blocks the tool call. The startup verify rewrites hooks left in the old form; with hooks off, `pruneDeadHooks` rewrites live ones in place, keeping their own script |
@@ -823,7 +824,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 361 unit test files (jsdom environment)
+npm test                    # Run all 362 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -832,7 +833,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 361 test files
+- **Framework:** Jest with jsdom, 362 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**
@@ -1003,7 +1004,7 @@ module.exports = {
 
 **Available tool modules (23):**
 
-Files prefixed with `_` are shared helpers, not tool modules — the loader ignores them because they export no `tools`/`handle`. `_workflowStore.js` owns the single definitions.json writer protocol (cross-process lock, atomic write, reload signal) used by both `workflow.js` and `automation.js`.
+Files prefixed with `_` are shared helpers, not tool modules — the loader ignores them because they export no `tools`/`handle`. `_workflowStore.js` owns the single definitions.json writer protocol (cross-process lock, atomic write, reload signal) used by both `workflow.js` and `automation.js`. `_installRequests.js` is the request/response with the app that `plugins.js` and `marketplace.js` install through (see `InstallRequestService`): on timeout it takes a request back that the app has not picked up, so a closed app never runs it at its next start.
 
 | Module | Key tools |
 |--------|-----------|
@@ -1024,8 +1025,8 @@ Files prefixed with `_` are shared helpers, not tool modules — the loader igno
 | `terminal.js` | `terminal_create`, `terminal_list`, `terminal_send_command`, `terminal_read_output`, `terminal_close` |
 | `tabs.js` | Tab orchestration with permission control |
 | `sidebar.js` | `ui_navigate` (switch the displayed panel, live via the `tabs/triggers` pipeline), `ui_state` (read back which panel is showing), `sidebar_get_pinned`, `sidebar_set_pinned` |
-| `marketplace.js` | Skill marketplace tools |
-| `plugins.js` | Plugin install / list / catalog. `plugin_list` and `plugin_catalog` read the files as the CLI writes them: `installed_plugins.json` v2 is an object keyed by `<name>@<marketplace>` holding an array of installs (the first is active), `known_marketplaces.json` an object keyed by marketplace name |
+| `marketplace.js` | Skill marketplace tools. `marketplace_install` takes the `owner/repo/skill` Install id `marketplace_search` prints (a bare id only when one repository publishes it) and waits for the app to clone it; `marketplace_uninstall` only removes a skill `marketplace.json` records, never one written by hand |
+| `plugins.js` | Plugin install / list / catalog. `plugin_list` and `plugin_catalog` read the files as the CLI writes them: `installed_plugins.json` v2 is an object keyed by `<name>@<marketplace>` holding an array of installs (the first is active), `known_marketplaces.json` an object keyed by marketplace name. `plugin_install` / `plugin_uninstall` resolve `name@marketplace` against those files first, then wait for the app's answer |
 | `settings.js` | `settings_get`, `settings_set` |
 | `usage.js` | `usage_get`, `usage_refresh` — reads the `usage.json` `UsageService` mirrors after each fetch, and asks for a re-fetch through `usage/triggers/`, which the same service sweeps on a short interval (`fs.watch` drops a file created just after the watch is armed, which is precisely this case). Both halves were missing: nothing wrote the file and nothing read the directory, so one tool always answered "no data" and the other reported a refresh that never happened |
 | `artifacts.js` | `artifact_list`, `artifact_get`, `artifact_search`, `artifact_versions`, `artifact_stats`, `artifact_delete` — reads the same `src/shared/artifact-store.js` the app uses, hence the poll-for-out-of-process-writes in `ArtifactService` |

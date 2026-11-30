@@ -75,7 +75,7 @@ function initializeServices(mainWindow) {
 //
 // WHY A WATCHER *AND* A POLL
 // --------------------------
-// These 7 directories are empty >99.99% of the time, so a flat 2s poll meant
+// These directories are empty >99.99% of the time, so a flat 2s poll meant
 // ~302k readdir() calls a day for nothing. But the cadence sits on the critical
 // path of the `tabs` MCP pipeline: `tab_send` / `tab_close` drop a trigger here
 // and then wait for the renderer's reply file with a hard 10s timeout
@@ -343,6 +343,18 @@ function _startMcpTriggerPolling(mainWindow) {
         console.log(`[Services] MCP terminal close: ${data.projectName}`);
         mainWindow.webContents.send('mcp-terminal:close', data);
       }
+    } },
+
+    // Plugin and skill installs (plugin_install / plugin_uninstall,
+    // marketplace_install / marketplace_uninstall). Request/response like the
+    // tabs below: the tool waits for `<kind>/responses/<requestId>.json`.
+    { dir: path.join(dataDir, 'plugins', 'triggers'), handler: (data) => {
+      require('./InstallRequestService').handleRequest('plugins', data)
+        .catch(e => console.error('[Services] MCP plugin request failed:', e.message));
+    } },
+    { dir: path.join(dataDir, 'marketplace', 'triggers'), handler: (data) => {
+      require('./InstallRequestService').handleRequest('marketplace', data)
+        .catch(e => console.error('[Services] MCP skill request failed:', e.message));
     } },
 
     // Tabs MCP tools (orchestration with stable tabIds + request/response).
