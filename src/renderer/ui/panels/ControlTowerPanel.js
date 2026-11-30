@@ -1,15 +1,26 @@
 /**
  * ControlTowerPanel
- * Real-time overview of all running Claude chats across all projects and worktrees.
- * Wires into eventBus (terminal hooks) + chat IPC events + terminalsState.
+ * One screen answering one question: which Claude session needs me right now?
+ *
+ * Sessions are grouped by what they need from the user — waiting, working,
+ * resting — never by project, because "who is blocked" is the only ordering
+ * that makes a board of twelve sessions readable at a glance. The project is
+ * a label on the row, not a container.
+ *
+ * Only what cannot be done from the row itself sends the user elsewhere:
+ * answering a permission or a question, interrupting a turn and replying to a
+ * resting session all happen here. Everything else is one click into the tab.
+ *
+ * Drawn in the dashboard's vocabulary (`sectionHeadHtml`, `icon`) so the two
+ * screens that summarise the user's work cannot drift apart.
+ *
+ * Data in: eventBus (terminal hooks) + chat IPC events + terminalsState.
  */
 
 const { t } = require('../../i18n');
 const { mountEmptyState } = require('../components/EmptyState');
 const { escapeHtml } = require('../../utils');
-// Shared modal primitives — role="dialog", aria-modal, labelled close button,
-// Escape-to-close, Tab focus trap and body scroll locking.
-const { createModal, showModal, closeModal } = require('../components/Modal');
+const { icon, sectionHeadHtml } = require('../../services/dashboard/briefing');
 
 // ── Internal state ──────────────────────────────────────────────────────────
 
@@ -37,28 +48,9 @@ let _sessionCosts = new Map(); // agentKey -> cost
 // Pending permission requests per chat session: sessionId -> permission data
 const _pendingPermissions = new Map();
 
-// Last assistant response per session (for "show last response")
+// Last assistant response per session, used as the one-line "what came out of
+// it" on a finished row.
 const _lastResponses = new Map();
-
-// Expanded "last response" state per agent card
-const _expandedResponses = new Set();
-
-// Collapsed agent cards (show only header)
-const _collapsedAgents = new Set();
-
-// ── Grid view & filters ──
-const VIEW_MODE_STORAGE_KEY = 'ct-view-mode';
-let _viewMode = (() => {
-  try { return localStorage.getItem(VIEW_MODE_STORAGE_KEY) === 'grid' ? 'grid' : 'list'; }
-  catch { return 'list'; }
-})();
-let _filterProject = 'all';
-let _filterStatus = 'all';
-let _filterText = '';
-let _sortMode = 'recent';
-
-// Overlay state: the terminal wrapper currently reparented into the expand modal
-let _overlayRestore = null;
 
 /**
  * @typedef {Object} AgentInfo
@@ -79,15 +71,6 @@ let _overlayRestore = null;
  */
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
-
-function _formatDuration(ms) {
-  const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${s % 60}s`;
-  const h = Math.floor(m / 60);
-  return `${h}h ${m % 60}m`;
-}
 
 function _formatCost(usd) {
   if (!usd || usd < 0.0001) return '$0.00';
@@ -533,7 +516,6 @@ function _wireChatEvents() {
         if (!tabAlive) {
           _agents.delete(key);
           _lastResponses.delete(sessionId);
-          _expandedResponses.delete(key);
         }
         _render();
       }, 5000);
@@ -760,7 +742,6 @@ async function _scanTerminals() {
         if (k.startsWith('chat:') && a.terminalId === id) {
           _agents.delete(k);
           if (a.chatSessionId) _lastResponses.delete(a.chatSessionId);
-          _expandedResponses.delete(k);
           changed = true;
         }
       }
@@ -926,7 +907,6 @@ async function _scanTerminals() {
       } else if (key.startsWith('chat:') && a.terminalId != null && !terminals.has(a.terminalId)) {
         _agents.delete(key);
         if (a.chatSessionId) _lastResponses.delete(a.chatSessionId);
-        _expandedResponses.delete(key);
         changed = true;
       }
     }
@@ -1002,17 +982,6 @@ async function _spawnTerminalForProject(project) {
   }
 }
 
-// ── Rendering ────────────────────────────────────────────────────────────────
-
-const STATUS_COLORS = {
-  THINKING:     '#818cf8',
-  RUNNING_TOOL: 'var(--accent)',
-  WAITING:      '#f59e0b',
-  IDLE:         'var(--text-muted)',
-  DONE:         'var(--success)',
-  ERROR:        'var(--danger)'
-};
-
 const STATUS_LABELS = {
   THINKING:     () => t('controlTower.statusThinking'),
   RUNNING_TOOL: () => t('controlTower.statusRunningTool'),
@@ -1022,209 +991,177 @@ const STATUS_LABELS = {
   ERROR:        () => t('controlTower.statusError')
 };
 
+
+// ── Rendering ────────────────────────────────────────────────────────────────
+
+/**
+ * The three questions the board answers, in the order they matter. A session
+ * belongs to exactly one, and a section with nothing in it is not drawn — an
+ * empty "Waiting on you" heading is a row of noise asking to be read.
+ *
+ * `expanded` sections carry their inline actions open: the whole point of that
+ * section is that the user settles it without going anywhere.
+ */
+const SECTIONS = [
+  { id: 'waiting', statuses: ['WAITING', 'ERROR'],         glyph: 'attention', expanded: true,
+    label: () => t('controlTower.sectionWaiting') },
+  { id: 'working', statuses: ['RUNNING_TOOL', 'THINKING'], glyph: 'activity',
+    label: () => t('controlTower.sectionWorking') },
+  { id: 'resting', statuses: ['DONE', 'IDLE'],             glyph: 'check',
+    label: () => t('controlTower.sectionResting') },
+];
+
+/**
+ * What the session is doing, in words. This replaces the status badge: the dot
+ * carries the colour and the section carries the grouping, so the row only has
+ * to say the one thing neither of those can — what it is actually on.
+ */
+function _activityLine(agent) {
+  if (agent.currentTool) {
+    return `${agent.currentTool}${agent.currentFile ? ` → ${agent.currentFile}` : ''}`;
+  }
+  switch (agent.status) {
+    case 'THINKING':
+    case 'RUNNING_TOOL': return t('controlTower.activityThinking');
+    case 'WAITING':      return t('controlTower.activityWaiting');
+    case 'ERROR':        return t('controlTower.activityError');
+    case 'DONE': {
+      const last = agent.chatSessionId ? _lastResponses.get(agent.chatSessionId) : null;
+      const line = last ? last.replace(/\s+/g, ' ').trim() : '';
+      return line || t('controlTower.activityDone');
+    }
+    default: return t('controlTower.activityIdle');
+  }
+}
+
+/** Inline actions for a session waiting on a permission, a question or a plan. */
 function _buildInlineActions(agent) {
-  // Only chat sessions can have inline actions (permission requests)
+  // Only chat sessions surface their prompt over IPC. A CLI terminal's prompt is
+  // on its own screen, so its row leads there instead of faking the choice here.
   if (agent.type !== 'chat' || agent.status !== 'WAITING' || !agent.chatSessionId) return '';
 
   const perm = _pendingPermissions.get(agent.chatSessionId);
   if (!perm) return '';
 
   const { toolName, input } = perm;
+  const id = escapeHtml(agent.id);
 
-  // AskUserQuestion: show question + option buttons + free text input
+  // AskUserQuestion: the question, its options, and a free-text answer
   if (toolName === 'AskUserQuestion') {
-    // SDK structure: input.questions[0].question + input.questions[0].options[].label
     const firstQ = Array.isArray(input?.questions) ? input.questions[0] : null;
-    const question = firstQ?.question ? escapeHtml(firstQ.question) : '';
     const options = Array.isArray(firstQ?.options) ? firstQ.options : [];
-    const optionsHtml = options.length > 0
-      ? `<div class="ct-question-options">${options.map(opt => {
+    const optionsHtml = options.length
+      ? `<div class="ct-ask-options">${options.map(opt => {
           const label = typeof opt === 'object' ? (opt.label || '') : String(opt);
-          const desc  = typeof opt === 'object' ? (opt.description || '') : '';
-          return `<button class="ct-btn ct-btn-option" data-agent-id="${escapeHtml(agent.id)}" data-value="${escapeHtml(label)}">
-            <span class="ct-option-label">${escapeHtml(label)}</span>
-            ${desc ? `<span class="ct-option-desc">${escapeHtml(desc)}</span>` : ''}
+          const desc = typeof opt === 'object' ? (opt.description || '') : '';
+          return `<button type="button" class="ct-ask-option" data-agent-id="${id}" data-value="${escapeHtml(label)}">
+            <span class="ct-ask-option-label">${escapeHtml(label)}</span>
+            ${desc ? `<span class="ct-ask-option-desc">${escapeHtml(desc)}</span>` : ''}
           </button>`;
         }).join('')}</div>`
       : '';
     return `
-      <div class="ct-inline-action" data-agent-id="${escapeHtml(agent.id)}">
-        ${question ? `<div class="ct-inline-question">${question}</div>` : ''}
+      <div class="ct-ask" data-agent-id="${id}">
+        ${firstQ?.question ? `<p class="ct-ask-question">${escapeHtml(firstQ.question)}</p>` : ''}
         ${optionsHtml}
-        <div class="ct-inline-reply-row">
-          <input type="text" class="ct-reply-input" placeholder="${escapeHtml(t('controlTower.replyPlaceholder'))}" data-agent-id="${escapeHtml(agent.id)}" />
-          <button class="ct-btn ct-btn-approve ct-btn-reply" data-agent-id="${escapeHtml(agent.id)}">
-            ${escapeHtml(t('controlTower.sendReply'))}
-          </button>
+        <div class="ct-ask-reply">
+          <input type="text" class="ct-reply-input" data-agent-id="${id}"
+                 placeholder="${escapeHtml(t('controlTower.replyPlaceholder'))}" />
+          <button type="button" class="ct-ask-send ct-btn-reply" data-agent-id="${id}">${escapeHtml(t('controlTower.sendReply'))}</button>
         </div>
-      </div>
-    `;
+      </div>`;
   }
 
-  // ExitPlanMode: accept plan button
+  // ExitPlanMode: accept or refuse the plan
   if (toolName === 'ExitPlanMode') {
     return `
-      <div class="ct-inline-action" data-agent-id="${escapeHtml(agent.id)}">
-        <div class="ct-inline-hint">${escapeHtml(t('controlTower.statusWaiting'))}: ${escapeHtml(toolName)}</div>
-        <div class="ct-inline-btn-row">
-          <button class="ct-btn ct-btn-approve ct-btn-accept-plan" data-agent-id="${escapeHtml(agent.id)}">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="20 6 9 17 4 12"/>
-            </svg>
-            ${escapeHtml(t('controlTower.acceptPlan'))}
-          </button>
-          <button class="ct-btn ct-btn-deny ct-btn-deny-plan" data-agent-id="${escapeHtml(agent.id)}">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-            ${escapeHtml(t('controlTower.deny'))}
-          </button>
+      <div class="ct-ask" data-agent-id="${id}">
+        <p class="ct-ask-question">${escapeHtml(t('controlTower.askPlan'))}</p>
+        <div class="ct-ask-choice">
+          <button type="button" class="ct-ask-allow ct-btn-accept-plan" data-agent-id="${id}">${escapeHtml(t('controlTower.acceptPlan'))}</button>
+          <button type="button" class="ct-ask-reject ct-btn-deny-plan" data-agent-id="${id}">${escapeHtml(t('controlTower.deny'))}</button>
         </div>
-      </div>
-    `;
+      </div>`;
   }
 
-  // Default permission request: show tool detail + Approve / Deny buttons
+  // Everything else is a tool asking for permission: name it, show what it
+  // would run, and let the user settle it.
   const detail = _getPermDetail(toolName, input);
   return `
-    <div class="ct-inline-action" data-agent-id="${escapeHtml(agent.id)}">
-      <div class="ct-inline-hint">${escapeHtml(toolName)}</div>
-      ${detail ? `<div class="ct-inline-question ct-perm-detail"><code>${escapeHtml(detail)}</code></div>` : ''}
-      <div class="ct-inline-btn-row">
-        <button class="ct-btn ct-btn-approve ct-btn-perm-approve" data-agent-id="${escapeHtml(agent.id)}">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="20 6 9 17 4 12"/>
-          </svg>
-          ${escapeHtml(t('controlTower.approve'))}
-        </button>
-        <button class="ct-btn ct-btn-deny ct-btn-perm-deny" data-agent-id="${escapeHtml(agent.id)}">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-          </svg>
-          ${escapeHtml(t('controlTower.deny'))}
-        </button>
+    <div class="ct-ask" data-agent-id="${id}">
+      <p class="ct-ask-question">${escapeHtml(t('controlTower.askPermission', { tool: toolName }))}</p>
+      ${detail ? `<code class="ct-ask-detail">${escapeHtml(detail)}</code>` : ''}
+      <div class="ct-ask-choice">
+        <button type="button" class="ct-ask-allow ct-btn-perm-approve" data-agent-id="${id}">${escapeHtml(t('controlTower.approve'))}</button>
+        <button type="button" class="ct-ask-reject ct-btn-perm-deny" data-agent-id="${id}">${escapeHtml(t('controlTower.deny'))}</button>
       </div>
-    </div>
-  `;
+    </div>`;
 }
 
-function _buildLastResponseSection(agent) {
+/** A one-line composer on a resting chat session, so it restarts from here. */
+function _buildReplyRow(agent) {
   if (agent.type !== 'chat' || !agent.chatSessionId) return '';
-  const lastResponse = _lastResponses.get(agent.chatSessionId);
-  if (!lastResponse) return '';
-  return `<div class="ct-response-preview">${escapeHtml(lastResponse)}${lastResponse.length >= 800 ? '…' : ''}</div>`;
-}
-
-function _buildReplyInput(agent) {
-  if (agent.type !== 'chat' || !agent.chatSessionId) return '';
-  if (agent.status !== 'IDLE') return '';
+  if (agent.status !== 'IDLE' && agent.status !== 'DONE') return '';
+  const id = escapeHtml(agent.id);
   return `
-    <div class="ct-inline-reply-row" style="margin-top:2px">
-      <input type="text" class="ct-reply-input ct-reply-idle" placeholder="${escapeHtml(t('controlTower.replyPlaceholder'))}" data-agent-id="${escapeHtml(agent.id)}" />
-      <button class="ct-btn ct-btn-approve ct-btn-send-idle" data-agent-id="${escapeHtml(agent.id)}">
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <div class="ct-reply" data-agent-id="${id}">
+      <input type="text" class="ct-reply-input ct-reply-idle" data-agent-id="${id}"
+             placeholder="${escapeHtml(t('controlTower.replyPlaceholder'))}" />
+      <button type="button" class="ct-reply-send ct-btn-send-idle" data-agent-id="${id}"
+              title="${escapeHtml(t('controlTower.sendReply'))}" aria-label="${escapeHtml(t('controlTower.sendReply'))}">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
         </svg>
       </button>
-    </div>
-  `;
+    </div>`;
 }
 
-function _buildAgentCard(agent) {
-  const elapsed = Date.now() - agent.startTime;
-  const duration = _formatDuration(elapsed);
-  const statusColor = STATUS_COLORS[agent.status] || 'var(--text-muted)';
+/**
+ * One session, one row. The row itself is the click target that opens the tab;
+ * anything that acts in place (buttons, inputs) sits in its own block below it,
+ * outside that target, so a mistyped answer never navigates away.
+ */
+function _buildSessionHtml(agent, section) {
+  const id = escapeHtml(agent.id);
   const statusLabel = (STATUS_LABELS[agent.status] || (() => agent.status))();
-  const cost = _formatCost(agent.cost);
-  const isActive = agent.status !== 'DONE' && agent.status !== 'ERROR';
-  const isCollapsed = _collapsedAgents.has(agent.id);
-
-  const activityLine = agent.currentTool
-    ? `${escapeHtml(agent.currentTool)}${agent.currentFile ? ` → ${escapeHtml(agent.currentFile)}` : ''}`
-    : agent.status === 'THINKING'     ? t('controlTower.activityThinking')
-    : agent.status === 'RUNNING_TOOL' ? t('controlTower.activityThinking')
-    : agent.status === 'WAITING'      ? t('controlTower.activityWaiting')
-    : '—';
-
-  const branchBadge = agent.branch
-    ? `<span class="ct-branch-badge">
-        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
-          <line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>
-          <path d="M18 9a9 9 0 0 1-9 9"/>
-        </svg>
-        ${escapeHtml(agent.branch)}
-      </span>`
-    : '';
-
-  const pulseClass = (agent.status === 'THINKING' || agent.status === 'RUNNING_TOOL') ? ' ct-status-pulse' : '';
-  const waitingClass = agent.status === 'WAITING' ? ' ct-status-waiting' : '';
-
-  // Collapsed compact meta shown inline in header
-  const compactMeta = isCollapsed ? `<span class="ct-compact-meta">${escapeHtml(duration)} · ${escapeHtml(cost)}</span>` : '';
+  // Only a turn that is actually in flight can be stopped. An idle session has
+  // nothing to interrupt, and offering the button there is a dead control.
+  // A waiting one counts: aborting the turn is a legitimate answer to a prompt.
+  const isRunning = agent.status === 'THINKING' || agent.status === 'RUNNING_TOOL' || agent.status === 'WAITING';
+  const lastTs = _getLastActivityTs(agent);
+  // The session's own name leads; the project is context beside it. With no
+  // name of its own the project is the name, and is not repeated.
+  const title = agent.sessionName || agent.projectName;
+  const context = agent.sessionName ? agent.projectName : '';
 
   return `
-    <div class="ct-agent-card${agent.status === 'DONE' ? ' ct-agent-done' : ''}${agent.status === 'ERROR' ? ' ct-agent-error' : ''}${agent.status === 'WAITING' ? ' ct-agent-waiting' : ''}${isCollapsed ? ' ct-agent-collapsed' : ''}" data-agent-id="${escapeHtml(agent.id)}" style="--ct-status-color:${statusColor}">
-      <div class="ct-agent-header">
-        <button class="ct-collapse-toggle" data-agent-id="${escapeHtml(agent.id)}" title="${isCollapsed ? 'Expand' : 'Collapse'}">
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            ${isCollapsed ? '<polyline points="9 18 15 12 9 6"/>' : '<polyline points="6 9 12 15 18 9"/>'}
-          </svg>
-        </button>
-        <div class="ct-agent-project">
-          <span class="ct-project-name">${escapeHtml(agent.projectName)}${agent.sessionName ? `<span class="ct-session-sep"> – </span><span class="ct-session-name">${escapeHtml(agent.sessionName)}</span>` : ''}</span>
-          ${branchBadge}
+    <div class="ct-session" data-agent-id="${id}" data-status="${escapeHtml(agent.status)}">
+      <div class="ct-row" role="button" tabindex="0" data-agent-id="${id}"
+           title="${escapeHtml(t('controlTower.open'))}">
+        <span class="ct-row-dot" role="img" aria-label="${escapeHtml(statusLabel)}" title="${escapeHtml(statusLabel)}"></span>
+        <div class="ct-row-body">
+          <div class="ct-row-head">
+            <span class="ct-row-title">${escapeHtml(title)}</span>
+            ${context ? `<span class="ct-row-context">${escapeHtml(context)}</span>` : ''}
+            ${agent.branch ? `<span class="ct-row-branch">${icon('branch')}${escapeHtml(agent.branch)}</span>` : ''}
+            ${agent.model ? `<span class="ct-row-model">${escapeHtml(agent.model)}</span>` : ''}
+          </div>
+          <div class="ct-row-activity">${escapeHtml(_activityLine(agent))}</div>
         </div>
-        ${compactMeta}
-        <span class="ct-status-badge${pulseClass}${waitingClass}" style="--status-color:${statusColor}">
-          ${escapeHtml(statusLabel)}
-        </span>
+        <div class="ct-row-meta">
+          <span class="ct-row-time" data-agent-last="${lastTs}"
+                title="${escapeHtml(t('controlTower.lastActivity'))}: ${escapeHtml(new Date(lastTs).toLocaleString())}">${escapeHtml(_formatRelative(Date.now() - lastTs))}</span>
+          ${agent.cost > 0 ? `<span class="ct-row-cost" data-agent-id="${id}">${escapeHtml(_formatCost(agent.cost))}</span>` : ''}
+        </div>
+        ${isRunning ? `
+        <button type="button" class="ct-row-stop ct-btn-interrupt" data-agent-id="${id}"
+                title="${escapeHtml(t('controlTower.interrupt'))}" aria-label="${escapeHtml(t('controlTower.interrupt'))}">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+        </button>` : ''}
       </div>
-
-      ${isCollapsed ? '' : `
-      <div class="ct-agent-activity">${activityLine}</div>
-
-      ${_buildLastResponseSection(agent)}
-      ${_buildInlineActions(agent)}
-      ${_buildReplyInput(agent)}
-
-      <div class="ct-agent-footer">
-        <div class="ct-agent-meta">
-          <span class="ct-meta-item ct-meta-timer" data-agent-start="${agent.startTime}">
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" style="flex-shrink:0;opacity:0.5">
-              <path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/>
-            </svg>
-            ${escapeHtml(duration)}
-          </span>
-          <span class="ct-meta-item ct-meta-cost" data-agent-id="${escapeHtml(agent.id)}">
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;opacity:0.5">
-              <line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
-            </svg>
-            ${escapeHtml(cost)}
-          </span>
-          ${agent.totalTokens > 0
-            ? `<span class="ct-meta-item ct-meta-tokens">${(agent.totalTokens / 1000).toFixed(1)}k ${t('controlTower.tokens')}</span>`
-            : ''}
-        </div>
-        <div class="ct-agent-actions">
-          <button class="ct-btn ct-btn-focus" data-agent-id="${escapeHtml(agent.id)}" title="${escapeHtml(t('controlTower.focus'))}">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M15 3h6v6M14 10l6.1-6.1M9 21H3v-6M10 14l-6.1 6.1"/>
-            </svg>
-            ${escapeHtml(t('controlTower.focus'))}
-          </button>
-          ${isActive
-            ? `<button class="ct-btn ct-btn-interrupt" data-agent-id="${escapeHtml(agent.id)}" title="${escapeHtml(t('controlTower.interrupt'))}">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                </svg>
-                ${escapeHtml(t('controlTower.interrupt'))}
-              </button>`
-            : ''}
-        </div>
-      </div>
-      `}
-    </div>
-  `;
+      ${section.expanded ? _buildInlineActions(agent) : ''}
+      ${section.id === 'resting' ? _buildReplyRow(agent) : ''}
+    </div>`;
 }
 
 const CT_EMPTY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
@@ -1250,619 +1187,125 @@ function _mountEmptyState(container) {
   });
 }
 
-// Status filter groups: select value -> agent statuses it matches
-const STATUS_FILTER_GROUPS = {
-  working: ['THINKING', 'RUNNING_TOOL'],
-  waiting: ['WAITING'],
-  idle:    ['IDLE'],
-  done:    ['DONE'],
-  error:   ['ERROR']
-};
-
-// DONE ranks above IDLE: an unseen finished session is waiting for review
-const STATUS_SORT_PRIORITY = { WAITING: 0, ERROR: 1, RUNNING_TOOL: 2, THINKING: 3, DONE: 4, IDLE: 5 };
-
-function _applyFilters(agents) {
-  let out = agents;
-  if (_filterProject !== 'all') {
-    out = out.filter(a => a.projectName === _filterProject);
-  }
-  if (_filterStatus !== 'all') {
-    const statuses = STATUS_FILTER_GROUPS[_filterStatus] || [];
-    out = out.filter(a => statuses.includes(a.status));
-  }
-  if (_filterText) {
-    const q = _filterText.toLowerCase();
-    out = out.filter(a =>
-      (a.projectName || '').toLowerCase().includes(q) ||
-      (a.sessionName || '').toLowerCase().includes(q) ||
-      (a.branch || '').toLowerCase().includes(q)
-    );
-  }
-  return out;
-}
-
-function _sortAgents(agents) {
-  const sorted = [...agents];
-  if (_sortMode === 'recent') {
-    sorted.sort((a, b) => _getLastActivityTs(b) - _getLastActivityTs(a));
-  } else if (_sortMode === 'oldest') {
-    sorted.sort((a, b) => _getLastActivityTs(a) - _getLastActivityTs(b));
-  } else if (_sortMode === 'project') {
-    sorted.sort((a, b) => (a.projectName || '').localeCompare(b.projectName || ''));
-  } else if (_sortMode === 'status') {
-    sorted.sort((a, b) => (STATUS_SORT_PRIORITY[a.status] ?? 9) - (STATUS_SORT_PRIORITY[b.status] ?? 9));
-  }
-  return sorted;
-}
-
-function _buildGridCard(agent) {
-  const statusColor = STATUS_COLORS[agent.status] || 'var(--text-muted)';
-  const statusLabel = (STATUS_LABELS[agent.status] || (() => agent.status))();
-  const lastTs = _getLastActivityTs(agent);
-  const pulseClass = (agent.status === 'THINKING' || agent.status === 'RUNNING_TOOL') ? ' ct-status-pulse' : '';
-
-  const activityLine = agent.currentTool
-    ? `${escapeHtml(agent.currentTool)}${agent.currentFile ? ` → ${escapeHtml(agent.currentFile)}` : ''}`
-    : agent.status === 'THINKING'     ? t('controlTower.activityThinking')
-    : agent.status === 'RUNNING_TOOL' ? t('controlTower.activityThinking')
-    : agent.status === 'WAITING'      ? t('controlTower.activityWaiting')
-    : '—';
-
-  return `
-    <div class="ct-grid-card${agent.status === 'WAITING' ? ' ct-agent-waiting' : ''}${agent.status === 'DONE' ? ' ct-agent-done' : ''}"
-         data-agent-id="${escapeHtml(agent.id)}" style="--ct-status-color:${statusColor}"
-         role="button" tabindex="0" title="${escapeHtml(agent.projectName)}${agent.sessionName ? ` – ${escapeHtml(agent.sessionName)}` : ''}">
-      <div class="ct-grid-card-header">
-        <span class="ct-grid-status-dot${pulseClass}" style="--status-color:${statusColor}"></span>
-        <span class="ct-grid-title">${escapeHtml(agent.sessionName || agent.projectName)}</span>
-      </div>
-      ${agent.branch ? `<div class="ct-grid-branch">${escapeHtml(agent.branch)}</div>` : ''}
-      ${(() => {
-        const preview = _getAgentPreview(agent);
-        return preview ? `<div class="ct-grid-thumb"><pre>${escapeHtml(preview)}</pre></div>` : '';
-      })()}
-      <div class="ct-grid-activity">${activityLine}</div>
-      <div class="ct-grid-footer">
-        <span class="ct-grid-badge" style="--status-color:${statusColor}">${escapeHtml(statusLabel)}</span>
-        ${agent.model ? `<span class="ct-grid-model">${escapeHtml(agent.model)}</span>` : ''}
-        <span class="ct-grid-time" data-agent-last="${lastTs}" title="${escapeHtml(t('controlTower.lastActivity'))}: ${escapeHtml(new Date(lastTs).toLocaleString())}">
-          ${escapeHtml(_formatRelative(Date.now() - lastTs))}
-        </span>
-      </div>
-    </div>
-  `;
-}
-
 /**
- * Short live preview for a grid card thumbnail: last assistant text for chat
- * sessions, tail of the live xterm buffer for terminal sessions.
+ * Draw the board from the agent set as it stands. Deliberately synchronous and
+ * deliberately not scanning: event handlers call this right after mutating one
+ * agent and must not pay for a full terminal sweep, and the sweep is async, so
+ * a render that kicked one off painted the state from *before* it either way.
+ * Anything that needs fresh terminal state calls `refresh()`.
  */
-function _getAgentPreview(agent) {
-  if (agent.type === 'chat' && agent.chatSessionId) {
-    const r = _lastResponses.get(agent.chatSessionId);
-    if (r && r.trim()) return r.slice(0, 260);
-  }
-  if (agent.terminalId != null) {
-    try {
-      const { terminalsState } = require('../../state/terminals.state');
-      const td = terminalsState.get().terminals.get(agent.terminalId);
-      const buf = td?.terminal?.buffer?.active;
-      if (buf) {
-        const lines = [];
-        for (let i = buf.length - 1; i >= 0 && lines.length < 6; i--) {
-          const text = buf.getLine(i)?.translateToString(true) || '';
-          if (lines.length === 0 && !text.trim()) continue; // skip trailing blank rows
-          lines.unshift(text);
-        }
-        const joined = lines.join('\n').trimEnd();
-        if (joined.trim()) return joined.slice(-400);
-      }
-    } catch { /* ignore */ }
-  }
-  return null;
-}
-
-// Simplified status groups for the per-project header counts
-const GROUP_DEFS = [
-  { statuses: ['THINKING', 'RUNNING_TOOL'], color: '#818cf8',          label: () => t('controlTower.filterWorking') },
-  { statuses: ['WAITING'],                  color: '#f59e0b',          label: () => t('controlTower.filterWaiting') },
-  { statuses: ['IDLE'],                     color: 'var(--text-muted)', label: () => t('controlTower.filterIdle') },
-  { statuses: ['DONE'],                     color: 'var(--success)',    label: () => t('controlTower.filterDone') },
-  { statuses: ['ERROR'],                    color: 'var(--danger)',     label: () => t('controlTower.filterError') }
-];
-
-function _statusGroupSummary(list) {
-  return GROUP_DEFS.map(g => {
-    const n = list.filter(a => g.statuses.includes(a.status)).length;
-    if (!n) return '';
-    return `<span class="ct-group-count" style="--status-color:${g.color}">` +
-      `<span class="ct-grid-status-dot"></span>${n} ${escapeHtml(g.label())}</span>`;
-  }).filter(Boolean).join('');
-}
-
-/**
- * Resolve the project registry entry for a group of agents (path match first,
- * then name) so the group header can offer a "new session" spawn button.
- */
-function _resolveProjectForAgents(list) {
-  const projects = _getAllProjects();
-  for (const a of list) {
-    const p = projects.find(p => (a.projectPath && p.path === a.projectPath) || p.name === a.projectName);
-    if (p) return p;
-  }
-  return null;
-}
-
-function _buildNoMatchesState() {
-  return `<div class="ct-empty-state"><p class="ct-empty-title">${escapeHtml(t('controlTower.noMatches'))}</p></div>`;
-}
-
-/**
- * Refresh the project filter dropdown options from the current agent set,
- * preserving the active selection. Only touches the DOM when the set changed.
- */
-function _syncProjectFilterOptions(agents) {
-  const select = document.getElementById('ct-filter-project');
-  if (!select) return;
-  const names = [...new Set(agents.map(a => a.projectName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const signature = names.join('\n');
-  if (select.dataset.signature === signature) return;
-  select.dataset.signature = signature;
-  select.innerHTML = `<option value="all">${escapeHtml(t('controlTower.filterAllProjects'))}</option>` +
-    names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
-  // Restore selection; reset if the project disappeared
-  if (_filterProject !== 'all' && !names.includes(_filterProject)) _filterProject = 'all';
-  select.value = _filterProject;
-}
-
 function _render() {
   const container = document.getElementById('ct-agents-container');
   if (!container) return;
 
-  // Sync terminal state before rendering
-  _scanTerminals();
-
   const agents = Array.from(_agents.values()).filter(a => !a.hidden);
 
-  // Update header counters
   const countEl = document.getElementById('ct-active-count');
   const costEl = document.getElementById('ct-total-cost');
   if (countEl) countEl.textContent = _activeAgentCount();
   if (costEl) costEl.textContent = _formatCost(_totalActiveCost());
-
-  _syncProjectFilterOptions(agents);
-  container.classList.toggle('ct-grid-container', _viewMode === 'grid');
-
-  // Keep the focus-view filmstrip in sync with live statuses
-  if (_overlayRestore) _renderFilmstrip();
 
   if (agents.length === 0) {
     _mountEmptyState(container);
     return;
   }
 
-  const filtered = _applyFilters(agents);
-  if (filtered.length === 0) {
-    container.innerHTML = _buildNoMatchesState();
-    return;
-  }
-
-  if (_viewMode === 'grid') {
-    // Group cards per project; groups keep the active sort order (first agent wins)
-    const groups = new Map();
-    for (const a of _sortAgents(filtered)) {
-      const k = a.projectName || '—';
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(a);
-    }
-    container.innerHTML = [...groups.entries()].map(([name, list]) => {
-      const project = _resolveProjectForAgents(list);
-      return `
-      <div class="ct-grid-group">
-        <div class="ct-grid-group-header">
-          <span class="ct-grid-group-name">${escapeHtml(name)}</span>
-          <span class="ct-grid-group-counts">${_statusGroupSummary(list)}</span>
-          ${project ? `<button class="ct-group-spawn" data-project-id="${escapeHtml(project.id)}" title="${escapeHtml(t('controlTower.newSession'))}">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            ${escapeHtml(t('controlTower.newSession'))}
-          </button>` : ''}
-        </div>
-        <div class="ct-grid-group-cards">${list.map(_buildGridCard).join('')}</div>
-      </div>
-    `;
-    }).join('');
-    container.querySelectorAll('.ct-grid-card').forEach(card => {
-      card.onclick = () => _maximizeAgent(card.dataset.agentId);
-      card.onkeydown = (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          _maximizeAgent(card.dataset.agentId);
-        }
-      };
-    });
-    container.querySelectorAll('.ct-group-spawn').forEach(btn => {
-      btn.onclick = (e) => {
-        e.stopPropagation();
-        // dataset stringifies ids — compare loosely against the registry
-        const project = _getAllProjects().find(p => String(p.id) === btn.dataset.projectId);
-        if (project) _spawnTerminalForProject(project);
-      };
-    });
-    return;
-  }
-
-  // List view: active first, then done/error (original ordering)
-  const active = filtered.filter(a => a.status !== 'DONE' && a.status !== 'ERROR');
-  const done = filtered.filter(a => a.status === 'DONE' || a.status === 'ERROR');
-  const allOrdered = [...active, ...done];
-  container.innerHTML = allOrdered.map(_buildAgentCard).join('');
-
-  // Attach event handlers
-  container.querySelectorAll('.ct-collapse-toggle').forEach(btn => {
-    btn.onclick = (e) => {
-      e.stopPropagation();
-      const id = btn.dataset.agentId;
-      if (_collapsedAgents.has(id)) _collapsedAgents.delete(id);
-      else _collapsedAgents.add(id);
-      _render();
-    };
-  });
-  container.querySelectorAll('.ct-btn-focus').forEach(btn => {
-    btn.onclick = () => _focusAgent(btn.dataset.agentId);
-  });
-  container.querySelectorAll('.ct-btn-interrupt').forEach(btn => {
-    btn.onclick = () => _interruptAgent(btn.dataset.agentId);
-  });
-
-  // Inline action: click an option button (fills the reply and sends it)
-  container.querySelectorAll('.ct-btn-option').forEach(btn => {
-    btn.onclick = () => _sendReply(btn.dataset.agentId, btn.dataset.value);
-  });
-
-  // Inline action: reply to AskUserQuestion
-  container.querySelectorAll('.ct-btn-reply').forEach(btn => {
-    btn.onclick = () => {
-      const agentId = btn.dataset.agentId;
-      const input = container.querySelector(`.ct-reply-input[data-agent-id="${CSS.escape(agentId)}"]`);
-      if (input) _sendReply(agentId, input.value);
-    };
-  });
-  container.querySelectorAll('.ct-reply-input').forEach(input => {
-    input.onkeydown = (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        if (input.classList.contains('ct-reply-idle')) {
-          _sendChatMessage(input.dataset.agentId, input.value);
-        } else {
-          _sendReply(input.dataset.agentId, input.value);
-        }
-      }
-    };
-  });
-
-  // Idle reply: send message to active chat session
-  container.querySelectorAll('.ct-btn-send-idle').forEach(btn => {
-    btn.onclick = () => {
-      const agentId = btn.dataset.agentId;
-      const input = container.querySelector(`.ct-reply-idle[data-agent-id="${CSS.escape(agentId)}"]`);
-      if (input) _sendChatMessage(agentId, input.value);
-    };
-  });
-
-  // Inline action: approve permission
-  container.querySelectorAll('.ct-btn-perm-approve').forEach(btn => {
-    btn.onclick = () => _respondPermission(btn.dataset.agentId, true);
-  });
-  container.querySelectorAll('.ct-btn-perm-deny').forEach(btn => {
-    btn.onclick = () => _respondPermission(btn.dataset.agentId, false);
-  });
-
-  // Inline action: accept / deny plan (ExitPlanMode)
-  container.querySelectorAll('.ct-btn-accept-plan').forEach(btn => {
-    btn.onclick = () => _respondPermission(btn.dataset.agentId, true);
-  });
-  container.querySelectorAll('.ct-btn-deny-plan').forEach(btn => {
-    btn.onclick = () => _respondPermission(btn.dataset.agentId, false);
-  });
-
+  container.innerHTML = SECTIONS.map(section => {
+    // Statuses are listed in the order they should read inside the section, so
+    // a finished session sits above a resting one without a second sort key.
+    const rows = section.statuses.flatMap(status =>
+      agents.filter(a => a.status === status)
+        .sort((a, b) => _getLastActivityTs(b) - _getLastActivityTs(a)));
+    if (rows.length === 0) return '';
+    return `
+      <section class="ct-section" data-section="${section.id}">
+        ${sectionHeadHtml({ icon: section.glyph, title: section.label(), count: rows.length })}
+        <div class="ct-section-rows">${rows.map(a => _buildSessionHtml(a, section)).join('')}</div>
+      </section>`;
+  }).join('');
 }
 
+/**
+ * Wire the board once, from loadPanel. Delegated from the container rather than
+ * bound per row: the board re-renders every two seconds, so per-element
+ * handlers meant thousands of bindings a minute for no gain. The container
+ * element itself survives every render and is replaced only by loadPanel, so
+ * one call per mount is both necessary and enough.
+ */
+function _wireBoard(container) {
+  container.addEventListener('click', (e) => {
+    const at = (selector) => e.target.closest?.(selector);
+
+    const stop = at('.ct-btn-interrupt');
+    if (stop) { e.stopPropagation(); _interruptAgent(stop.dataset.agentId); return; }
+
+    const option = at('.ct-ask-option');
+    if (option) { _sendReply(option.dataset.agentId, option.dataset.value); return; }
+
+    const allow = at('.ct-btn-perm-approve') || at('.ct-btn-accept-plan');
+    if (allow) { _respondPermission(allow.dataset.agentId, true); return; }
+
+    const reject = at('.ct-btn-perm-deny') || at('.ct-btn-deny-plan');
+    if (reject) { _respondPermission(reject.dataset.agentId, false); return; }
+
+    const reply = at('.ct-btn-reply');
+    if (reply) { _sendReply(reply.dataset.agentId, _replyValue(container, reply.dataset.agentId, false)); return; }
+
+    const send = at('.ct-btn-send-idle');
+    if (send) { _sendChatMessage(send.dataset.agentId, _replyValue(container, send.dataset.agentId, true)); return; }
+
+    // Anything else inside an action block stays put; only the row navigates.
+    if (at('.ct-ask') || at('.ct-reply')) return;
+    const row = at('.ct-row');
+    if (row) _focusAgent(row.dataset.agentId);
+  });
+
+  container.addEventListener('keydown', (e) => {
+    const input = e.target.closest?.('.ct-reply-input');
+    if (input) {
+      if (e.key !== 'Enter' || e.shiftKey) return;
+      e.preventDefault();
+      if (input.classList.contains('ct-reply-idle')) _sendChatMessage(input.dataset.agentId, input.value);
+      else _sendReply(input.dataset.agentId, input.value);
+      return;
+    }
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const row = e.target.closest?.('.ct-row');
+    if (!row) return;
+    e.preventDefault();
+    _focusAgent(row.dataset.agentId);
+  });
+}
+
+/** Read the text sitting in a row's reply field. */
+function _replyValue(container, agentId, idle) {
+  const selector = idle ? '.ct-reply-idle' : '.ct-reply-input:not(.ct-reply-idle)';
+  // CSS.escape is missing under jsdom; agent keys are simple, quote-escaping suffices
+  const escaped = (typeof CSS !== 'undefined' && CSS.escape)
+    ? CSS.escape(agentId)
+    : String(agentId).replace(/["\\]/g, '\\$&');
+  return container.querySelector(`${selector}[data-agent-id="${escaped}"]`)?.value || '';
+}
+
+/**
+ * Between renders only the figures move. Rewriting the board every two seconds
+ * would steal focus from a reply field mid-sentence.
+ */
 function _updateTimers() {
-  // Update only timer and cost spans in-place (avoids full re-render)
   const now = Date.now();
-  document.querySelectorAll('.ct-meta-timer[data-agent-start]').forEach(el => {
-    const start = parseInt(el.dataset.agentStart, 10);
-    if (!isNaN(start)) {
-      const svg = el.querySelector('svg');
-      el.textContent = _formatDuration(now - start);
-      if (svg) el.prepend(svg); // restore svg after textContent replace
-    }
-  });
-
-  // Update header cost
-  const costEl = document.getElementById('ct-total-cost');
-  if (costEl) costEl.textContent = _formatCost(_totalActiveCost());
-
-  // Update cost per card
-  document.querySelectorAll('.ct-meta-cost[data-agent-id]').forEach(el => {
-    const agentId = el.dataset.agentId;
-    const agent = _agents.get(agentId);
-    if (agent) {
-      const svg = el.querySelector('svg');
-      el.textContent = _formatCost(agent.cost);
-      if (svg) el.prepend(svg);
-    }
-  });
-
-  // Update grid card "last activity" times
-  document.querySelectorAll('.ct-grid-time[data-agent-last]').forEach(el => {
+  document.querySelectorAll('.ct-row-time[data-agent-last]').forEach(el => {
     const last = parseInt(el.dataset.agentLast, 10);
     if (!isNaN(last)) el.textContent = _formatRelative(now - last);
   });
-
-  // Refresh grid thumbnails in-place; a card without one yet gets it on the
-  // next event-driven full render.
-  document.querySelectorAll('.ct-grid-card[data-agent-id] .ct-grid-thumb pre').forEach(pre => {
-    const card = pre.closest('.ct-grid-card');
-    const agent = card ? _agents.get(card.dataset.agentId) : null;
-    if (!agent) return;
-    const preview = _getAgentPreview(agent);
-    if (preview && preview !== pre.textContent) pre.textContent = preview;
+  document.querySelectorAll('.ct-row-cost[data-agent-id]').forEach(el => {
+    const agent = _agents.get(el.dataset.agentId);
+    if (agent) el.textContent = _formatCost(agent.cost);
   });
+  const costEl = document.getElementById('ct-total-cost');
+  if (costEl) costEl.textContent = _formatCost(_totalActiveCost());
 }
 
 // ── Agent actions ────────────────────────────────────────────────────────────
-
-/**
- * Maximize a session inside the Control Tower area: the live terminal wrapper
- * is reparented into the panel's maximized host (hiding the grid) and moved
- * back on close, so the same xterm/chat instance keeps running — no second
- * instance, no lost scrollback.
- */
-function _findWrapperForAgent(agent) {
-  if (agent.terminalId == null) return null;
-  // CSS.escape is missing under jsdom; terminal ids are simple, quote-escaping suffices
-  const escapeAttr = (v) => (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(v) : String(v).replace(/["\\]/g, '\\$&');
-  return document.querySelector(`.terminal-wrapper[data-id="${escapeAttr(String(agent.terminalId))}"]`);
-}
-
-function _getTermData(terminalId) {
-  try {
-    const { getTerminal } = require('../../state/terminals.state');
-    return getTerminal(terminalId) || null;
-  } catch { return null; }
-}
-
-function _fitHosted(termData) {
-  if (!termData || termData.mode === 'chat') return;
-  try { termData.fitAddon?.fit(); } catch { /* zero-size mid-layout — the retry pass covers it */ }
-  // Re-render after the move so the viewport is crisp at the host's size.
-  try {
-    const term = termData.terminal;
-    if (term && term.rows > 0) term.refresh(0, term.rows - 1);
-  } catch { /* ignore */ }
-}
-
-function _focusHosted(termData) {
-  if (!termData) return;
-  try {
-    if (termData.mode === 'chat') termData.chatView?.focus?.();
-    else termData.terminal?.focus();
-  } catch { /* ignore */ }
-}
-
-function _hostHasFocus() {
-  const host = document.getElementById('ct-maximized-host');
-  return !!(host && host.contains(document.activeElement));
-}
-
-/** Reparent an agent's terminal wrapper into the focus-view host. */
-function _hostAgentWrapper(agent, wrapper) {
-  _markSeen(agent);
-  const host = document.getElementById('ct-maximized-host');
-  const termData = _getTermData(agent.terminalId);
-
-  _overlayRestore = {
-    wrapper,
-    parent: wrapper.parentElement,
-    nextSibling: wrapper.nextSibling,
-    wasActive: wrapper.classList.contains('active'),
-    agentId: agent.id,
-    termData
-  };
-
-  host.appendChild(wrapper);
-  wrapper.classList.add('ct-overlay-hosted');
-
-  const titleEl = document.getElementById('ct-maximized-title');
-  if (titleEl) titleEl.textContent = agent.sessionName || agent.projectName;
-  _updateMaximizedStatus();
-  _renderFilmstrip();
-
-  // Fit and focus are isolated on purpose: a fit() throw on the not-yet-laid-
-  // out host used to swallow the focus call too, leaving the keyboard on the
-  // grid ("can't type until I switch away and back"). Verify focus landed and
-  // retry once after layout settles.
-  requestAnimationFrame(() => {
-    _fitHosted(termData);
-    _focusHosted(termData);
-    setTimeout(() => {
-      if (!_overlayRestore || _overlayRestore.wrapper !== wrapper) return;
-      // Always re-fit once layout has settled — a swallowed fit() failure
-      // leaves stale render dimensions even when focus landed fine.
-      _fitHosted(termData);
-      if (!_hostHasFocus()) _focusHosted(termData);
-    }, 150);
-  });
-}
-
-/** Return the currently hosted wrapper to its home container. */
-function _returnWrapperHome() {
-  const r = _overlayRestore;
-  _overlayRestore = null;
-  if (!r || !r.wrapper.isConnected) return;
-  r.wrapper.classList.remove('ct-overlay-hosted');
-  r.wrapper.classList.toggle('active', r.wasActive);
-  if (r.parent && r.parent.isConnected) {
-    r.parent.insertBefore(r.wrapper, r.nextSibling && r.nextSibling.isConnected ? r.nextSibling : null);
-  }
-  if (r.wasActive && r.termData?.fitAddon) {
-    requestAnimationFrame(() => { try { r.termData.fitAddon.fit(); } catch { /* ignore */ } });
-  }
-}
-
-function _maximizeAgent(agentId) {
-  const agent = _agents.get(agentId);
-  if (!agent) return;
-
-  // Only one maximized session at a time
-  if (_overlayRestore) return;
-
-  const maximized = document.getElementById('ct-maximized');
-  const host = document.getElementById('ct-maximized-host');
-  if (!maximized || !host || !_panelRootEl) return;
-
-  const wrapper = _findWrapperForAgent(agent);
-  // No live wrapper to host (e.g. session ended) — fall back to focusing the tab
-  if (!wrapper) {
-    _focusAgent(agentId);
-    return;
-  }
-
-  _panelRootEl.classList.add('ct-maximize-mode');
-  maximized.hidden = false;
-  _hostAgentWrapper(agent, wrapper);
-  document.addEventListener('keydown', _onMaximizedKeydown);
-}
-
-/** Switch the focus view to another session without leaving it. */
-function _swapMaximized(agentId) {
-  if (!_overlayRestore || _overlayRestore.agentId === agentId) return;
-  const agent = _agents.get(agentId);
-  if (!agent) return;
-  const wrapper = _findWrapperForAgent(agent);
-  if (!wrapper) return;
-  _returnWrapperHome();
-  _hostAgentWrapper(agent, wrapper);
-}
-
-/**
- * Filmstrip: the other sessions of the same project, so you can hop between
- * them without going back to the grid.
- */
-function _renderFilmstrip() {
-  const strip = document.getElementById('ct-filmstrip');
-  if (!strip || !_overlayRestore) return;
-  const current = _agents.get(_overlayRestore.agentId);
-  if (!current) return;
-
-  const siblings = Array.from(_agents.values()).filter(a =>
-    !a.hidden &&
-    ((current.projectPath && a.projectPath === current.projectPath) ||
-     (!current.projectPath && a.projectName === current.projectName)));
-
-  strip.innerHTML = _sortAgents(siblings).map(a => {
-    const color = STATUS_COLORS[a.status] || 'var(--text-muted)';
-    const isCurrent = a.id === current.id;
-    return `
-      <div class="ct-film-card${isCurrent ? ' active' : ''}" data-agent-id="${escapeHtml(a.id)}" role="button" tabindex="0" style="--ct-status-color:${color}">
-        <span class="ct-grid-status-dot" style="--status-color:${color}"></span>
-        <span class="ct-film-title">${escapeHtml(a.sessionName || a.projectName)}</span>
-      </div>
-    `;
-  }).join('');
-
-  strip.querySelectorAll('.ct-film-card').forEach(card => {
-    card.onclick = () => _swapMaximized(card.dataset.agentId);
-    card.onkeydown = (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        _swapMaximized(card.dataset.agentId);
-      }
-    };
-  });
-}
-
-/** Inline rename in the focus-view header; shared with the Claude view tabs. */
-function _startRenameMaximized() {
-  if (!_overlayRestore) return;
-  const agent = _agents.get(_overlayRestore.agentId);
-  const titleEl = document.getElementById('ct-maximized-title');
-  if (!agent || !titleEl || agent.terminalId == null) return;
-  if (titleEl.querySelector('input')) return;
-
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.className = 'ct-maximized-title-input';
-  input.value = agent.sessionName || '';
-  input.placeholder = agent.projectName;
-  titleEl.textContent = '';
-  titleEl.appendChild(input);
-  input.focus();
-  input.select();
-
-  let done = false;
-  const commit = (save) => {
-    if (done) return;
-    done = true;
-    const value = input.value.trim();
-    if (save && value && value !== agent.sessionName) {
-      agent.sessionName = value;
-      // Write the shared terminal state first — the scan re-reads names from
-      // there — then let TerminalManager update the tab label and persist.
-      try {
-        const { updateTerminal } = require('../../state/terminals.state');
-        updateTerminal(agent.terminalId, { name: value });
-      } catch { /* ignore */ }
-      try {
-        const TerminalManager = require('../components/TerminalManager');
-        TerminalManager.updateTerminalTabName(agent.terminalId, value, { custom: true });
-      } catch { /* state-only rename still shows in Control Tower */ }
-    }
-    titleEl.textContent = agent.sessionName || agent.projectName;
-    _renderFilmstrip();
-    _render();
-  };
-  input.onkeydown = (e) => {
-    e.stopPropagation();
-    if (e.key === 'Enter') commit(true);
-    if (e.key === 'Escape') commit(false);
-  };
-  input.onblur = () => commit(true);
-}
-
-function _onMaximizedKeydown(e) {
-  if (e.key === 'Escape') {
-    e.stopPropagation();
-    _closeMaximized();
-  }
-}
-
-/**
- * Return the maximized terminal wrapper to its home container and bring the
- * grid back. Safe to call when nothing is maximized.
- */
-function _closeMaximized() {
-  document.removeEventListener('keydown', _onMaximizedKeydown);
-  _returnWrapperHome();
-  const maximized = document.getElementById('ct-maximized');
-  if (maximized) maximized.hidden = true;
-  _panelRootEl?.classList.remove('ct-maximize-mode');
-  _render();
-}
-
-/** Keep the maximized header status badge in sync with the agent. */
-function _updateMaximizedStatus() {
-  if (!_overlayRestore) return;
-  const badge = document.getElementById('ct-maximized-status');
-  const agent = _agents.get(_overlayRestore.agentId);
-  if (!badge || !agent) return;
-  const color = STATUS_COLORS[agent.status] || 'var(--text-muted)';
-  badge.textContent = (STATUS_LABELS[agent.status] || (() => agent.status))();
-  badge.style.setProperty('--status-color', color);
-}
-
 /** Opening a session from the Control Tower marks its completion as seen. */
 function _markSeen(agent) {
   if (agent && agent.unseenDone) {
@@ -2036,6 +1479,17 @@ function _sendReply(agentId, text) {
   _render();
 }
 
+
+/**
+ * Sweep the terminals, then draw. The one entry point for "the world may have
+ * moved": the board's own poll, the initial mount, and anything that wants the
+ * board current without knowing how it is fed.
+ */
+async function refresh() {
+  await _scanTerminals();
+  _render();
+}
+
 // ── Panel lifecycle ──────────────────────────────────────────────────────────
 
 function init(ctx) {
@@ -2045,91 +1499,31 @@ function init(ctx) {
 function loadPanel(container) {
   if (!container) return;
 
-  // A maximized wrapper would be destroyed by the innerHTML below — send it home first
-  if (_overlayRestore) _closeMaximized();
-
   container.innerHTML = `
     <div class="ct-panel">
-      <!-- Header -->
-      <div class="ct-header">
-        <div class="ct-header-stats">
-          <div class="ct-stat">
-            <span class="ct-stat-value" id="ct-active-count">0</span>
-            <span class="ct-stat-label">${escapeHtml(t('controlTower.activeAgents'))}</span>
-          </div>
-          <div class="ct-stat-divider"></div>
-          <div class="ct-stat">
-            <span class="ct-stat-value" id="ct-total-cost">$0.00</span>
-            <span class="ct-stat-label">${escapeHtml(t('controlTower.costToday'))}</span>
-          </div>
+      <div class="list-header">
+        <div class="ct-header-left">
+          <h2>${escapeHtml(t('ui.tabControlTower'))}</h2>
+          <p class="panel-description">${escapeHtml(t('controlTower.panelDescription'))}</p>
         </div>
-        <button class="ct-spawn-btn" id="ct-spawn-btn" title="${escapeHtml(t('controlTower.spawnTitle'))}">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/>
-          </svg>
-          ${escapeHtml(t('controlTower.spawnAgent'))}
-        </button>
+        <div class="ct-header-right">
+          <span class="ct-head-stat">
+            <strong id="ct-active-count">0</strong>
+            <span>${escapeHtml(t('controlTower.activeAgents'))}</span>
+          </span>
+          <span class="ct-head-stat">
+            <strong id="ct-total-cost">$0.00</strong>
+            <span>${escapeHtml(t('controlTower.costToday'))}</span>
+          </span>
+          <button class="btn-sm btn-accent" id="ct-spawn-btn" title="${escapeHtml(t('controlTower.spawnTitle'))}">
+            ${escapeHtml(t('controlTower.spawnAgent'))}
+          </button>
+        </div>
       </div>
 
-      <!-- Toolbar: view toggle + filters -->
-      <div class="ct-toolbar">
-        <div class="ct-view-toggle" role="group">
-          <button class="ct-view-btn" id="ct-view-list" title="${escapeHtml(t('controlTower.viewList'))}" aria-pressed="${_viewMode === 'list'}">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
-            </svg>
-          </button>
-          <button class="ct-view-btn" id="ct-view-grid" title="${escapeHtml(t('controlTower.viewGrid'))}" aria-pressed="${_viewMode === 'grid'}">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>
-            </svg>
-          </button>
-        </div>
-        <select class="ct-filter-select" id="ct-filter-project" title="${escapeHtml(t('controlTower.filterAllProjects'))}">
-          <option value="all">${escapeHtml(t('controlTower.filterAllProjects'))}</option>
-        </select>
-        <select class="ct-filter-select" id="ct-filter-status" title="${escapeHtml(t('controlTower.filterAllStatuses'))}">
-          <option value="all">${escapeHtml(t('controlTower.filterAllStatuses'))}</option>
-          <option value="working">${escapeHtml(t('controlTower.filterWorking'))}</option>
-          <option value="waiting">${escapeHtml(t('controlTower.filterWaiting'))}</option>
-          <option value="idle">${escapeHtml(t('controlTower.filterIdle'))}</option>
-          <option value="done">${escapeHtml(t('controlTower.filterDone'))}</option>
-          <option value="error">${escapeHtml(t('controlTower.filterError'))}</option>
-        </select>
-        <select class="ct-filter-select" id="ct-sort-mode" title="${escapeHtml(t('controlTower.sortRecent'))}">
-          <option value="recent">${escapeHtml(t('controlTower.sortRecent'))}</option>
-          <option value="oldest">${escapeHtml(t('controlTower.sortOldest'))}</option>
-          <option value="project">${escapeHtml(t('controlTower.sortProject'))}</option>
-          <option value="status">${escapeHtml(t('controlTower.sortStatus'))}</option>
-        </select>
-        <input type="text" class="ct-filter-search" id="ct-filter-search" placeholder="${escapeHtml(t('controlTower.searchPlaceholder'))}" />
-      </div>
-
-      <!-- Agent cards -->
-      <section id="ct-incidents" class="ct-incidents" aria-live="polite" hidden></section>
-      <div class="ct-agents-container" id="ct-agents-container"></div>
-
-      <!-- Maximized session (fills the panel; grid hidden while open) -->
-      <div class="ct-maximized" id="ct-maximized" hidden>
-        <div class="ct-maximized-header">
-          <button class="ct-btn ct-maximize-back" id="ct-maximize-back">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-            ${escapeHtml(t('controlTower.backToGrid'))}
-          </button>
-          <span class="ct-maximized-title" id="ct-maximized-title" title="${escapeHtml(t('controlTower.renameSession'))}"></span>
-          <button class="ct-btn" id="ct-maximized-rename" title="${escapeHtml(t('controlTower.renameSession'))}">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
-          </button>
-          <span class="ct-status-badge" id="ct-maximized-status"></span>
-          <button class="ct-btn" id="ct-maximized-open-claude" title="${escapeHtml(t('controlTower.openInClaude'))}">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M14 10l6.1-6.1M9 21H3v-6M10 14l-6.1 6.1"/></svg>
-            ${escapeHtml(t('controlTower.openInClaude'))}
-          </button>
-        </div>
-        <div class="ct-maximized-body">
-          <div class="ct-filmstrip" id="ct-filmstrip"></div>
-          <div class="ct-overlay-host" id="ct-maximized-host"></div>
-        </div>
+      <div class="ct-body">
+        <section id="ct-incidents" class="ct-incidents" aria-live="polite" hidden></section>
+        <div class="ct-sections" id="ct-agents-container"></div>
       </div>
     </div>
   `;
@@ -2139,52 +1533,13 @@ function loadPanel(container) {
   _incidentCleanup = require('../components/ControlTowerIncidents').mount(container.querySelector('#ct-incidents'));
 
   document.getElementById('ct-spawn-btn').onclick = _openSpawnModal;
-  document.getElementById('ct-maximize-back').onclick = _closeMaximized;
-  document.getElementById('ct-maximized-rename').onclick = _startRenameMaximized;
-  document.getElementById('ct-maximized-title').ondblclick = _startRenameMaximized;
-  document.getElementById('ct-maximized-open-claude').onclick = () => {
-    const agentId = _overlayRestore?.agentId;
-    _closeMaximized();
-    if (agentId) _focusAgent(agentId);
-  };
-  // Safety net: xterm focuses itself when its own area is clicked, but clicks
-  // on host padding/gaps would otherwise strand the keyboard outside the
-  // hosted session.
-  document.getElementById('ct-maximized-host').onmousedown = () => {
-    setTimeout(() => {
-      if (_overlayRestore && !_hostHasFocus()) _focusHosted(_overlayRestore.termData);
-    }, 0);
-  };
+  _wireBoard(document.getElementById('ct-agents-container'));
 
-  // Toolbar wiring — the toolbar lives outside #ct-agents-container so
-  // re-renders never rebuild it (keeps focus in the search input).
-  const listBtn = document.getElementById('ct-view-list');
-  const gridBtn = document.getElementById('ct-view-grid');
-  const setViewMode = (mode) => {
-    _viewMode = mode;
-    try { localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode); } catch { /* ignore */ }
-    listBtn.setAttribute('aria-pressed', String(mode === 'list'));
-    gridBtn.setAttribute('aria-pressed', String(mode === 'grid'));
-    _render();
-  };
-  listBtn.onclick = () => setViewMode('list');
-  gridBtn.onclick = () => setViewMode('grid');
-
-  const projectSelect = document.getElementById('ct-filter-project');
-  projectSelect.onchange = () => { _filterProject = projectSelect.value; _render(); };
-  const statusSelect = document.getElementById('ct-filter-status');
-  statusSelect.value = _filterStatus;
-  statusSelect.onchange = () => { _filterStatus = statusSelect.value; _render(); };
-  const sortSelect = document.getElementById('ct-sort-mode');
-  sortSelect.value = _sortMode;
-  sortSelect.onchange = () => { _sortMode = sortSelect.value; _render(); };
-  const searchInput = document.getElementById('ct-filter-search');
-  searchInput.value = _filterText;
-  searchInput.oninput = () => { _filterText = searchInput.value.trim(); _render(); };
-
-  // Initial render
-  _scanTerminals();
+  // Paint what is already known, then again once the sweep has run: terminal
+  // statuses come from a poll, so the first frame would otherwise be a scan
+  // behind and show every restored tab as idle for two seconds.
   _render();
+  refresh();
 
   // If not already wired, wire events
   if (!_isLoaded) {
@@ -2220,11 +1575,11 @@ function loadPanel(container) {
       cleanup();
       return;
     }
-    // Terminal statuses are polled (no event source) — re-render on change,
-    // otherwise just update timers+cost in place for performance
+    // Terminal statuses are polled (no event source) — redraw on change,
+    // otherwise move the figures in place and leave the board (and the caret
+    // in any reply field) alone.
     _scanTerminals().then(changed => { if (changed) _render(); });
     _updateTimers();
-    _updateMaximizedStatus();
   }, 2000);
 }
 
@@ -2241,8 +1596,6 @@ function _isPanelLive() {
 
 function cleanup() {
   _incidentCleanup?.(); _incidentCleanup = null;
-  // Never leave a live terminal wrapper stranded in the maximized host
-  if (_overlayRestore) _closeMaximized();
   if (_refreshTimer) {
     clearInterval(_refreshTimer);
     _refreshTimer = null;
@@ -2250,4 +1603,4 @@ function cleanup() {
   _panelRootEl = null;
 }
 
-module.exports = { init, loadPanel, cleanup, _getProjectBranch };
+module.exports = { init, loadPanel, cleanup, refresh, _getProjectBranch };
