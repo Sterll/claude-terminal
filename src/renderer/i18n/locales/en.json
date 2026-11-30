@@ -600,7 +600,7 @@
       }
     },
     "insights": {
-      "title": "Project Insights",
+      "title": "Project insights",
       "commitActivity": "Commit activity (30 days)",
       "timeVsCommits": "Time & Commits",
       "thisWeek": "This week",

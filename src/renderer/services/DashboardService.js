@@ -10,6 +10,7 @@ const { projectsState, settingsState, setGitPulling, setGitPushing, setGitMergin
 const { showConfirm, createModal, showModal, closeModal } = require('../ui/components/Modal');
 const { escapeHtml } = require('../utils');
 const { sanitizeColor } = require('../utils/color');
+const { isSafeImage, avatarColor } = require('../utils/projectImage');
 const { formatDuration, redactUrlCredentials } = require('../utils/format');
 const { copyText } = require('../utils/clipboard');
 const { t } = require('../i18n');
@@ -950,15 +951,31 @@ function buildChangedFilesHtml(files) {
  * @param {string} projectId
  * @returns {string}
  */
+const VIEW_TABS = [
+  { view: 'overview', icon: 'projects', labelKey: 'kanban.overview' },
+  { view: 'kanban', icon: 'board', labelKey: 'kanban.tab' },
+  { view: 'timeline', icon: 'timeline', labelKey: 'timeline.tab' },
+];
+
+/** Glyphs for the three views, drawn beside their label in the switch. */
+const VIEW_ICONS = {
+  board: '<path d="M4 4h5v16H4zm6.5 0h5v10h-5zM17 4h3v13h-3z"/>',
+  timeline: '<path d="M4 5h2v14H4zm4.5 2H20v3H8.5zm0 7H16v3H8.5z"/>',
+};
+
 function buildViewTabsHtml(projectId) {
   const view = _dashViews.get(projectId) || 'overview';
-  return `
-    <div class="dashboard-view-tabs">
-      <button class="dashboard-view-tab${view === 'overview' ? ' active' : ''}" data-view="overview">${t('kanban.overview')}</button>
-      <button class="dashboard-view-tab${view === 'kanban' ? ' active' : ''}" data-view="kanban">${t('kanban.tab')}</button>
-      <button class="dashboard-view-tab${view === 'timeline' ? ' active' : ''}" data-view="timeline">${t('timeline.tab')}</button>
-    </div>
-  `;
+  const tabs = VIEW_TABS.map(tab => {
+    const glyph = VIEW_ICONS[tab.icon]
+      ? `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${VIEW_ICONS[tab.icon]}</svg>`
+      : Brief.icon(tab.icon);
+    return `
+      <button class="dashboard-view-tab${view === tab.view ? ' active' : ''}" data-view="${tab.view}"
+              role="tab" aria-selected="${view === tab.view}">
+        ${glyph}<span>${escapeHtml(t(tab.labelKey))}</span>
+      </button>`;
+  }).join('');
+  return `<div class="dashboard-view-tabs dash-view-switch" role="tablist">${tabs}</div>`;
 }
 
 // ── Timeline view ────────────────────────────────────────────────────────────
@@ -1993,6 +2010,31 @@ async function renderTimelineView(container, project, data, options, isRefreshin
 
 const BRANCH_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 2a3 3 0 0 0-3 3c0 1.28.81 2.38 1.94 2.81A4 4 0 0 0 9 12H6a3 3 0 0 0 0 6 3 3 0 0 0 2.94-2.41A4 4 0 0 0 13 12v-1.17A3 3 0 0 0 15 8a3 3 0 0 0-3-3 3 3 0 0 0-2.24 1.01A4 4 0 0 0 6 2z"/></svg>';
 
+/**
+ * The project's glyph, the same one the projects column draws: its picture,
+ * its type's icon, its emoji, or its initial in a square tinted with its
+ * colour. `.project-glyph` is global (ambience.css), so the dashboard only
+ * adds the size it wants.
+ *
+ * `project.image` is re-checked here rather than trusted: projects.json is
+ * writable by other processes.
+ */
+function projectGlyphHtml(project, extraClass = '') {
+  const cls = `project-glyph${extraClass ? ` ${extraClass}` : ''}`;
+  if (isSafeImage(project.image)) {
+    return `<span class="${cls} project-image"><img src="${project.image}" alt="" draggable="false"></span>`;
+  }
+  const color = sanitizeColor(project.color) || avatarColor(project.name);
+  let typeIcon = null;
+  try {
+    typeIcon = registry.forProject(project).getProjectIcon({ project, escapeHtml, t }) || null;
+  } catch { typeIcon = null; }
+  if (typeIcon) return `<span class="${cls}" style="--pc:${color}">${typeIcon}</span>`;
+  if (project.icon) return `<span class="${cls} project-emoji-icon" style="--pc:${color}">${escapeHtml(project.icon)}</span>`;
+  const initial = escapeHtml((project.name || '?').trim().charAt(0).toUpperCase() || '?');
+  return `<span class="${cls} project-avatar" style="--pc:${color}">${initial}</span>`;
+}
+
 /** Branch, sync state and pending changes, on one line under the title. */
 function buildBranchLineHtml(gitInfo = {}, { trailingSep = true } = {}) {
   const tail = trailingSep ? '<span class="dash-sub-sep">·</span>' : '';
@@ -2079,27 +2121,55 @@ function buildProjectMetricsHtml(project, data) {
   const week = Brief.weekStart();
   const time = Brief.timeSince(getProjectSessions(project.id), getProjectTimes(project.id), week);
   const commits = Brief.commitsSince(data.commitHistory30d, week);
+  const commitsByDay = Brief.commitsByDay(data.commitHistory30d);
   return Brief.buildMetricsHtml([
     withheld ? {
       key: 'cost',
+      icon: 'cost',
       value: '-',
       label: t('dashboard.brief.metrics.costWeek'),
       title: _costWithheldReason(project),
     } : {
       key: 'cost',
+      icon: 'cost',
       value: cost ? Brief.formatUsd(cost.weekCost) : cost === null ? '-' : '…',
       pending: cost === undefined,
       label: t('dashboard.brief.metrics.costWeek'),
+      spark: cost ? Brief.lastDays(7).map(day => cost.byDay[day] || 0) : null,
     },
-    { key: 'time', value: formatDuration(time), label: t('dashboard.brief.metrics.timeWeek') },
+    { key: 'time', icon: 'time', value: formatDuration(time), label: t('dashboard.brief.metrics.timeWeek') },
     {
       key: 'commits',
+      icon: 'commit',
       value: commits === null ? '…' : String(commits),
       pending: commits === null,
       label: t('dashboard.brief.metrics.commitsWeek'),
+      spark: commits === null ? null : Brief.lastDays(7).map(day => commitsByDay[day] || 0),
     },
     Brief.ciMetric(data.workflowRuns, data.pullRequests),
   ]);
+}
+
+/**
+ * The three cards of the briefing. Built here rather than inline so the first
+ * paint and `wireBriefing`'s repaint cannot describe the same card two ways.
+ */
+function buildResumeCardHtml(project, data) {
+  return Brief.cardHtml('resume', t('dashboard.brief.resume.title'),
+    buildResumeBodyHtml(project, data), 'dash-resume', { icon: 'resume' });
+}
+
+function buildTodoCardHtml(project, data, gitOps) {
+  const items = projectTodoItems(project, data, gitOps);
+  return Brief.cardHtml('todo', t('dashboard.brief.todo.title'),
+    Brief.buildTodoHtml(items), '', { icon: 'attention', count: items.length });
+}
+
+function buildActivityCardHtml(project, data) {
+  const days = projectActivityDays(project, data);
+  return Brief.cardHtml('activity', t('dashboard.brief.activity.title', { days: Brief.ACTIVITY_DAYS }),
+    Brief.buildActivityHtml(days), 'dash-activity',
+    { icon: 'activity', trailing: Brief.activityLegendHtml(days) });
 }
 
 function projectTodoItems(project, data, gitOps) {
@@ -2159,12 +2229,9 @@ function wireBriefing(container, project, data, options, gitOps, isCurrent) {
   const repaint = () => {
     if (!isCurrent() || !brief.isConnected) return;
     replaceSlot(brief, '.dash-metrics', buildProjectMetricsHtml(project, data));
-    replaceSlot(brief, '[data-dash="resume"]', Brief.cardHtml('resume', t('dashboard.brief.resume.title'),
-      buildResumeBodyHtml(project, data), 'dash-resume'));
-    replaceSlot(brief, '[data-dash="todo"]', Brief.cardHtml('todo', t('dashboard.brief.todo.title'),
-      Brief.buildTodoHtml(projectTodoItems(project, data, gitOps))));
-    replaceSlot(brief, '[data-dash="activity"]', Brief.cardHtml('activity', t('dashboard.brief.activity.title', { days: Brief.ACTIVITY_DAYS }),
-      Brief.buildActivityHtml(projectActivityDays(project, data))));
+    replaceSlot(brief, '[data-dash="resume"]', buildResumeCardHtml(project, data));
+    replaceSlot(brief, '[data-dash="todo"]', buildTodoCardHtml(project, data, gitOps));
+    replaceSlot(brief, '[data-dash="activity"]', buildActivityCardHtml(project, data));
   };
 
   const loads = [Brief.loadLatestRecap(project.id)];
@@ -2276,6 +2343,7 @@ function renderDashboardHtml(container, project, data, options, isRefreshing = f
     </div>
     ` : ''}
     <div class="dashboard-project-header dash-header" data-animate="0">
+      ${projectGlyphHtml(project, 'dash-project-glyph')}
       <div class="dashboard-project-title">
         <div class="dash-title-row">
           <h2>${escapeHtml(project.name)}</h2>
@@ -2291,28 +2359,30 @@ function renderDashboardHtml(container, project, data, options, isRefreshing = f
       </div>
       <div class="dashboard-project-actions">
         <button class="btn-secondary${openFolderCap.ok ? '' : ' is-disabled'}" id="dash-btn-open-folder"${openFolderCap.ok ? '' : ` aria-disabled="true" title="${escapeHtml(t(openFolderCap.reasonKey))}"`}>
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 19H5V5h7l2 2h5v12zm0-12h-5l-2-2H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V9c0-1.1-.9-2-2-2z"/></svg>
-          ${t('dashboard.openFolder')}
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2h-8l-2-2z"/></svg>
+          <span>${escapeHtml(t('dashboard.openFolder'))}</span>
         </button>
         ${gitInfo.isGitRepo && gitInfo.aheadBehind?.hasRemote ? `
         <button class="btn-secondary" id="dash-btn-git-pull" ${!gitInfo.aheadBehind?.notTracking && gitInfo.aheadBehind?.behind === 0 ? 'disabled' : ''}>
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8z"/></svg>
-          ${t('dashboard.pull')}
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+          <span>${escapeHtml(t('dashboard.pull'))}</span>
+          ${gitInfo.aheadBehind?.behind > 0 ? `<b class="dash-action-count">${gitInfo.aheadBehind.behind}</b>` : ''}
         </button>
         <button class="btn-secondary" id="dash-btn-git-push" ${!gitInfo.aheadBehind?.notTracking && gitInfo.aheadBehind?.ahead === 0 ? 'disabled' : ''}>
-          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 4v2h14V4H5zm0 10h4v6h6v-6h4l-7-7-7 7z"/></svg>
-          ${t('dashboard.push')}
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 15h6V9h4l-7-7-7 7h4zM5 18v2h14v-2H5z"/></svg>
+          <span>${escapeHtml(t('dashboard.push'))}</span>
+          ${gitInfo.aheadBehind?.ahead > 0 ? `<b class="dash-action-count">${gitInfo.aheadBehind.ahead}</b>` : ''}
         </button>
         ${hasMergeConflict ? `
         <button class="btn-danger" id="dash-btn-merge-abort">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-          ${t('dashboard.abortMerge')}
+          <span>${escapeHtml(t('dashboard.abortMerge'))}</span>
         </button>
         ` : ''}
         ` : ''}
         <button class="btn-primary" id="dash-btn-claude">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.89 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10z"/></svg>
-          ${t('dashboard.openClaude')}
+          <span>${escapeHtml(t('dashboard.openClaude'))}</span>
         </button>
       </div>
     </div>
@@ -2322,14 +2392,18 @@ function renderDashboardHtml(container, project, data, options, isRefreshing = f
     <div class="dash-brief" data-animate="1">
       ${buildProjectMetricsHtml(project, data)}
       <div class="dash-row">
-        ${Brief.cardHtml('resume', t('dashboard.brief.resume.title'), buildResumeBodyHtml(project, data), 'dash-resume')}
-        ${Brief.cardHtml('todo', t('dashboard.brief.todo.title'), Brief.buildTodoHtml(projectTodoItems(project, data, gitOps)))}
+        ${buildResumeCardHtml(project, data)}
+        ${buildTodoCardHtml(project, data, gitOps)}
       </div>
-      ${Brief.cardHtml('activity', t('dashboard.brief.activity.title', { days: Brief.ACTIVITY_DAYS }), Brief.buildActivityHtml(projectActivityDays(project, data)))}
+      ${buildActivityCardHtml(project, data)}
     </div>
 
     <details class="dash-more" data-animate="2">
-      <summary>${t('dashboard.brief.more')}</summary>
+      <summary>
+        <span class="dash-more-icon">${Brief.icon('stats')}</span>
+        <span class="dash-more-title">${escapeHtml(t('dashboard.brief.more'))}</span>
+        <svg class="dash-more-chevron" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.6 16.6L13.2 12 8.6 7.4 10 6l6 6-6 6z"/></svg>
+      </summary>
       <div class="dashboard-quick-stats">
         <div class="quick-stat">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.89 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10z"/></svg>
@@ -2784,7 +2858,7 @@ function buildOverviewCardHtml(project, dataMap, timesMap) {
 
   const ci = Brief.ciState(data?.workflowRuns);
   const ciHtml = ci
-    ? `<span class="overview-ci ${ci}" title="CI: ${ci}">${ci === 'success' ? '✓' : ci === 'failure' ? '✗' : '⟳'}</span>`
+    ? `<span class="overview-ci ${ci}" title="CI: ${ci}">${Brief.icon(ci === 'failure' ? 'warn' : 'ci')}</span>`
     : '';
   const typeBadgeHtml = projectType
     ? `<span class="overview-type-badge" style="--type-color: ${sanitizeColor(projectType.color) || '#888'}">${escapeHtml(projectType.label)}</span>`
@@ -2807,6 +2881,7 @@ function buildOverviewCardHtml(project, dataMap, timesMap) {
   return `
     <div class="overview-card dash-project-card ${!hasData && !projectType ? 'loading' : ''}" data-project-index="${projectIndex}">
       <div class="overview-card-header">
+        ${projectGlyphHtml(project, 'dash-card-glyph')}
         <span class="overview-project-name">${escapeHtml(project.name)}</span>
         <div class="overview-header-badges">${typeBadgeHtml}${ciHtml}</div>
       </div>
@@ -2854,6 +2929,11 @@ function buildOverviewTopHtml(projects, dataMap, timesMap) {
   const more = items.length - shown.length;
 
   const weekLabel = new Date(week).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  // One sparkline for the week across every project, summed from the per-project
+  // days the cost report already carries.
+  const days = Brief.lastDays(7);
+  const costSpark = days.map(day => Object.values(costs?.byProject || {})
+    .reduce((sum, p) => sum + (p.byDay?.[day] || 0), 0));
   return `
     <div class="dash-overview-head">
       <h2>${escapeHtml(t('dashboard.overview'))}</h2>
@@ -2861,14 +2941,15 @@ function buildOverviewTopHtml(projects, dataMap, timesMap) {
     </div>
     <div class="dash-brief">
       ${Brief.buildMetricsHtml([
-        { key: 'cost', value: costs === undefined ? '…' : Brief.formatUsd(costs?.weekTotal || 0), pending: costs === undefined, label: t('dashboard.brief.metrics.costWeek') },
-        { key: 'time', value: formatDuration(timeTotal), label: t('dashboard.brief.metrics.timeWeek') },
-        { key: 'active', value: `${active} / ${projects.length}`, label: t('dashboard.brief.overview.activeProjects') },
-        { key: 'todo', value: String(items.length), label: t('dashboard.brief.overview.toHandle'), tone: items.some(i => i.tone === 'danger') ? 'danger' : items.length ? 'warning' : 'success' },
+        { key: 'cost', icon: 'cost', value: costs === undefined ? '…' : Brief.formatUsd(costs?.weekTotal || 0), pending: costs === undefined, label: t('dashboard.brief.metrics.costWeek'), spark: costSpark },
+        { key: 'time', icon: 'time', value: formatDuration(timeTotal), label: t('dashboard.brief.metrics.timeWeek') },
+        { key: 'active', icon: 'projects', value: `${active} / ${projects.length}`, label: t('dashboard.brief.overview.activeProjects') },
+        { key: 'todo', icon: 'attention', value: String(items.length), label: t('dashboard.brief.overview.toHandle'), tone: items.some(i => i.tone === 'danger') ? 'danger' : items.length ? 'warning' : 'success' },
       ])}
       ${Brief.cardHtml('todo', t('dashboard.brief.todo.title'),
         Brief.buildTodoHtml(shown, { withProject: true })
-        + (more > 0 ? `<div class="dash-muted dash-more-line">${escapeHtml(t('dashboard.brief.overview.more', { count: more }))}</div>` : ''))}
+        + (more > 0 ? `<div class="dash-muted dash-more-line">${escapeHtml(t('dashboard.brief.overview.more', { count: more }))}</div>` : ''),
+        '', { icon: 'attention', count: items.length })}
     </div>
   `;
 }

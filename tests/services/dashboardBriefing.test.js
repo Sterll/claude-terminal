@@ -117,9 +117,31 @@ describe('builders', () => {
   });
 
   test('activity hides the cost series until costs are known', () => {
-    const html = Brief.buildActivityHtml([{ date: '2026-09-30', cost: null, commits: 3 }]);
-    expect(html).not.toContain('tone-accent');
-    expect(Brief.buildActivityHtml([{ date: '2026-09-30', cost: 4, commits: 3 }])).toContain('tone-accent');
+    // Both halves: the chart draws no cost bar, and the legend (which lives in
+    // the card's head) does not announce a series that is not there.
+    const unknown = [{ date: '2026-09-30', cost: null, commits: 3 }];
+    const known = [{ date: '2026-09-30', cost: 4, commits: 3 }];
+    expect(Brief.buildActivityHtml(unknown)).not.toContain('dash-day-cost');
+    expect(Brief.activityLegendHtml(unknown)).not.toContain('tone-accent');
+    expect(Brief.buildActivityHtml(known)).toContain('dash-day-cost');
+    expect(Brief.activityLegendHtml(known)).toContain('tone-accent');
+  });
+
+  test('a needs-attention row carries the glyph for what it is', () => {
+    const items = Brief.todoItems({
+      gitInfo: { aheadBehind: { hasRemote: true, ahead: 2, behind: 0 }, files: { unstaged: ['a'] } },
+    });
+    const root = document.createElement('div');
+    root.innerHTML = Brief.buildTodoHtml(items);
+    const rows = [...root.querySelectorAll('.dash-todo-item')];
+    expect(rows.length).toBe(2);
+    // Every row fills the shared icon slot, and the tone is on the row so one
+    // rule colours the glyph.
+    for (const row of rows) {
+      expect(row.querySelector('.dash-row-icon svg')).toBeTruthy();
+      expect(row.className).toMatch(/tone-(danger|warning|info|purple|muted)/);
+    }
+    expect(items.map(i => i.icon)).toEqual(['edit', 'up']);
   });
 });
 

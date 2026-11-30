@@ -600,7 +600,7 @@
       }
     },
     "insights": {
-      "title": "Wawasan Proyek",
+      "title": "Wawasan proyek",
       "commitActivity": "Aktivitas commit (30 hari)",
       "timeVsCommits": "Waktu & Commit",
       "thisWeek": "Minggu ini",
