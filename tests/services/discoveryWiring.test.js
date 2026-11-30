@@ -1,7 +1,9 @@
 /**
  * The suggestions wired to the real renderer state: a third Claude tab on a
  * project raises the Control Tower suggestion, a turn running holds it, and
- * opening Control Tower first keeps it from ever showing.
+ * opening Control Tower first keeps it from ever showing. Screen switches are
+ * the other observed signal: enough of them raise the command palette
+ * suggestion, and having ever opened the palette retires it.
  */
 
 const flush = () => new Promise((r) => setTimeout(r, 5));
@@ -67,6 +69,40 @@ test('never for someone who already opened Control Tower', async () => {
   await flush();
   setTabs(terminalsState, [{ project }, { project }, { project }]);
   await flush();
+  expect(document.querySelector('.toast-suggestion')).toBeNull();
+  delete document.body.dataset.activeTab;
+});
+
+test('enough screen switches by hand raise the command palette suggestion', async () => {
+  const palette = require('../../src/renderer/services/discovery/rules/commandPalette.rule');
+  // The screen the window opens on is where the user already is: the
+  // suggestion needs MIN_SWITCHES switches after it, not counting that one.
+  document.body.dataset.activeTab = 'claude';
+  await boot();
+  const screens = ['git', 'claude', 'dashboard', 'files', 'mcp', 'workflows'];
+  for (let i = 0; i < palette.MIN_SWITCHES - 1; i++) {
+    document.body.dataset.activeTab = screens[i % screens.length];
+    await flush();
+  }
+  expect(document.querySelector('.toast-suggestion')).toBeNull();
+
+  document.body.dataset.activeTab = 'kanban';
+  await flush();
+  const card = document.querySelector('.toast-suggestion');
+  expect(card).not.toBeNull();
+  expect(card.querySelector('.toast-title').textContent).toMatch(/K/);
+  delete document.body.dataset.activeTab;
+});
+
+test('never for someone who already opened the command palette', async () => {
+  const palette = require('../../src/renderer/services/discovery/rules/commandPalette.rule');
+  document.body.dataset.activeTab = 'claude';
+  const { Discovery } = await boot();
+  Discovery.markUsed('command-palette');
+  for (let i = 0; i <= palette.MIN_SWITCHES; i++) {
+    document.body.dataset.activeTab = i % 2 ? 'git' : 'files';
+    await flush();
+  }
   expect(document.querySelector('.toast-suggestion')).toBeNull();
   delete document.body.dataset.activeTab;
 });

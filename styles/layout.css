@@ -51,6 +51,67 @@ body.platform-darwin .titlebar-drag {
   color: var(--text-secondary);
 }
 
+/* The command palette's permanent affordance. Same shape as the focus
+   layout's `.focus-search`, which stays the one shown in that layout. */
+.titlebar-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 240px;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-tertiary) 70%, transparent);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: var(--font-xs);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.titlebar-search-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.titlebar-search-label {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titlebar-search:hover {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border-color));
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+
+.titlebar-search-kbd {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: var(--font-2xs);
+  color: var(--text-secondary);
+}
+
+/* Narrow windows: the label is the first thing to go, then the chord. The
+   icon alone still says "search", and the title attribute carries the rest. */
+@media (max-width: 1100px) {
+  .titlebar-search { width: auto; }
+  .titlebar-search-label { display: none; }
+}
+
+@media (max-width: 900px) {
+  .titlebar-search-kbd { display: none; }
+}
+
 .titlebar-controls {
   display: flex;
   -webkit-app-region: no-drag;

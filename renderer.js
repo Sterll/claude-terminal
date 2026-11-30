@@ -6683,6 +6683,9 @@ api.tray.onOpenNewWorktree(() => {
 });
 
 function openCommandPalette() {
+  // Whoever opens the palette knows it exists: this retires the suggestion
+  // that points at it (discovery/rules/commandPalette.rule.js).
+  Discovery.markUsed('command-palette');
   const { projects, selectedProjectFilter } = projectsState.get();
   const currentProject = selectedProjectFilter !== null ? projects[selectedProjectFilter] : null;
   openQuickPicker(document.body, {
@@ -6699,6 +6702,18 @@ function openCommandPalette() {
 
 api.tray.onOpenQuickPicker(openCommandPalette);
 document.addEventListener('ct-open-palette', openCommandPalette);
+
+// The titlebar pill: the palette's only permanent affordance outside the
+// focus layout, which has its own in the focus bar. Mac types the chord with
+// Cmd, so the kbd text is written here rather than in index.html.
+const titlebarSearch = document.getElementById('titlebar-search');
+if (titlebarSearch) {
+  titlebarSearch.addEventListener('click', openCommandPalette);
+  if (document.body.classList.contains('platform-darwin')) {
+    const kbd = document.getElementById('titlebar-search-kbd');
+    if (kbd) kbd.textContent = '⌘ K';
+  }
+}
 
 // In-app command palette: Cmd+K on macOS, Ctrl+K elsewhere. On Windows and
 // Linux Ctrl+K belongs to the shell inside a terminal (kill to end of line),

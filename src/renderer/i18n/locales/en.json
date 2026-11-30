@@ -27,6 +27,10 @@
         "bodySqlite": "{file} is a SQLite database. The Database screen opens it so you can browse its tables and run queries without leaving the app.",
         "bodyEnv": "{file} sets a DATABASE_URL. The Database screen can connect to it so you can browse its tables and run queries without leaving the app."
       },
+      "commandPalette": {
+        "title": "Jump anywhere with {shortcut}",
+        "body": "The command palette searches your projects, past sessions, git branches, MCP servers and quick actions, and runs any command, without leaving the screen you are on."
+      },
       "ticketTracker": {
         "title": "{key} looks like a ticket",
         "body": "The branch {branch} names a ticket. Connect your tracker and each session shows its tickets and their status as you work."
@@ -787,6 +791,8 @@
     "fixIt": "Fix it"
   },
   "quickPicker": {
+    "openLabel": "Search or run a command",
+    "openHint": "Search projects, sessions, branches and commands",
     "searchProjects": "Search projects...",
     "noProjectFound": "No project found",
     "placeholder": "Search everywhere...",

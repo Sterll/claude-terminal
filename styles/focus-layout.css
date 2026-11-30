@@ -14,6 +14,9 @@ body.ct-layout-focus .main-container { height: calc(100vh - 44px); }
 body.ct-layout-focus .titlebar-drag { flex: 0 0 auto; }
 body.ct-layout-focus .titlebar-title,
 body.ct-layout-focus .titlebar-icon { display: none; }
+/* The focus bar carries its own `.focus-search`, placed with the other
+   header controls: the titlebar's pill would be a second one on the far left. */
+body.ct-layout-focus .titlebar-search { display: none; }
 
 body.ct-layout-focus .focus-bar {
   display: flex;

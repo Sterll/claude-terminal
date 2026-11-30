@@ -9,6 +9,7 @@ const repeatedPrompt = require('../../src/renderer/services/discovery/rules/repe
 const commitGenerate = require('../../src/renderer/services/discovery/rules/commitGenerate.rule');
 const contextHandoff = require('../../src/renderer/services/discovery/rules/contextHandoff.rule');
 const database = require('../../src/renderer/services/discovery/rules/database.rule');
+const commandPalette = require('../../src/renderer/services/discovery/rules/commandPalette.rule');
 const ticketTracker = require('../../src/renderer/services/discovery/rules/ticketTracker.rule');
 const secondAccount = require('../../src/renderer/services/discovery/rules/secondAccount.rule');
 const { can } = require('../../src/shared/remote-capabilities');
@@ -204,6 +205,36 @@ describe('database rule', () => {
     expect(await database.isUsed(ctx({ api: { database: { loadConnections: async () => [{ id: 'c' }] } } }))).toBe(true);
     expect(await database.isUsed(ctx({ api: { database: { loadConnections: async () => [] } } }))).toBe(false);
     expect(await database.isUsed(ctx({ api: { database: { loadConnections: async () => ({ success: false }) } } }))).toBe(false);
+  });
+});
+
+describe('commandPalette rule', () => {
+  test('speaks on the twelfth screen switch, not before', () => {
+    const c = ctx({ paletteShortcut: () => 'Ctrl+K' });
+    for (let i = 1; i < commandPalette.MIN_SWITCHES; i++) {
+      expect(commandPalette.condition({ tab: 'git' }, c)).toBe(false);
+    }
+    expect(commandPalette.condition({ tab: 'git' }, c)).toEqual({ params: { shortcut: 'Ctrl+K' } });
+  });
+
+  test('the count survives a restart: it lives in the rule memory', () => {
+    const c = ctx();
+    c.memory = { get: () => ({ switches: commandPalette.MIN_SWITCHES - 1 }), set: () => {} };
+    expect(commandPalette.condition({ tab: 'git' }, c)).toBeTruthy();
+  });
+
+  test('names the chord the host reports, Ctrl+K when it reports none', () => {
+    const c = ctx({ paletteShortcut: () => '⌘K' });
+    c.memory = { get: () => ({ switches: commandPalette.MIN_SWITCHES }), set: () => {} };
+    expect(commandPalette.condition({}, c).params.shortcut).toBe('⌘K');
+    const bare = ctx();
+    bare.memory = { get: () => ({ switches: commandPalette.MIN_SWITCHES }), set: () => {} };
+    expect(commandPalette.condition({}, bare).params.shortcut).toBe('Ctrl+K');
+  });
+
+  test('opens the palette, and is retired by having opened it once', () => {
+    expect(commandPalette.action).toEqual({ type: 'palette' });
+    expect(commandPalette.usedWhen).toEqual(['command-palette']);
   });
 });
 

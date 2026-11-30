@@ -27,6 +27,10 @@
         "bodySqlite": "{file} é um banco SQLite. A tela Banco de dados o abre para você navegar pelas tabelas e executar consultas sem sair do app.",
         "bodyEnv": "{file} define um DATABASE_URL. A tela Banco de dados pode se conectar a ele para você navegar pelas tabelas e executar consultas sem sair do app."
       },
+      "commandPalette": {
+        "title": "Vá a qualquer lugar com {shortcut}",
+        "body": "A paleta de comandos busca nos seus projetos, sessões anteriores, branches do git, servidores MCP e ações rápidas, e executa qualquer comando sem sair da tela em que você está."
+      },
       "ticketTracker": {
         "title": "{key} parece um ticket",
         "body": "A branch {branch} nomeia um ticket. Conecte seu gerenciador de tickets e cada sessão mostrará seus tickets e o status deles enquanto você trabalha."
@@ -787,6 +791,8 @@
     "fixIt": "Corrigir"
   },
   "quickPicker": {
+    "openLabel": "Buscar ou executar um comando",
+    "openHint": "Buscar projetos, sessões, branches e comandos",
     "searchProjects": "Pesquisar projetos...",
     "noProjectFound": "Nenhum projeto encontrado",
     "placeholder": "Pesquisar em tudo...",

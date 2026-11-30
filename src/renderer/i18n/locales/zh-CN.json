@@ -27,6 +27,10 @@
         "bodySqlite": "{file} 是一个 SQLite 数据库。数据库页面可以打开它，让你无需离开应用即可浏览表并运行查询。",
         "bodyEnv": "{file} 设置了 DATABASE_URL。数据库页面可以连接它，让你无需离开应用即可浏览表并运行查询。"
       },
+      "commandPalette": {
+        "title": "用 {shortcut} 直达任何地方",
+        "body": "命令面板可搜索你的项目、历史会话、git 分支、MCP 服务器和快捷操作，并执行任意命令，无需离开当前界面。"
+      },
       "ticketTracker": {
         "title": "{key} 看起来像一个工单",
         "body": "分支 {branch} 指向一个工单。连接你的工单工具后，每个会话都会在你工作时显示它的工单及其状态。"
@@ -787,6 +791,8 @@
     "fixIt": "修复它"
   },
   "quickPicker": {
+    "openLabel": "搜索或执行命令",
+    "openHint": "搜索项目、会话、分支和命令",
     "searchProjects": "搜索项目...",
     "noProjectFound": "没有找到项目",
     "placeholder": "搜索任意内容...",

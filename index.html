@@ -17,6 +17,18 @@
         <img src="assets/icon.ico" alt="Claude Terminal" draggable="false">
       </div>
       <span class="titlebar-title">Claude Terminal</span>
+      <!--
+        The command palette's only permanent affordance. Without it the palette
+        was reachable by Ctrl+K / Ctrl+P / Ctrl+Shift+P and the tray only, so
+        nothing on screen said it existed outside the focus layout, which has
+        its own pill in the focus bar (hence the rule hiding this one there).
+        The kbd text is written by the renderer: the chord is ⌘ on macOS.
+      -->
+      <button type="button" class="titlebar-search" id="titlebar-search" data-i18n-title="quickPicker.openHint">
+        <svg class="titlebar-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <span class="titlebar-search-label" data-i18n="quickPicker.openLabel">Search or run a command</span>
+        <kbd class="titlebar-search-kbd" id="titlebar-search-kbd">Ctrl K</kbd>
+      </button>
     </div>
     <!-- Usage Display -->
     <div class="titlebar-usage" id="titlebar-usage" data-i18n-title="common.refresh">
@@ -724,7 +736,7 @@
 
       <!-- Control Tower Tab -->
       <div class="tab-content" id="tab-control-tower">
-        <div id="ct-panel-root" style="height:100%;overflow-y:auto"></div>
+        <div id="ct-panel-root" style="height:100%;overflow:hidden"></div>
       </div>
 
       <!-- Dashboard Tab -->

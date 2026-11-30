@@ -123,6 +123,17 @@ describe('the suggestion card', () => {
     expect(onOpenSetting).toHaveBeenCalledWith({ tab: 'claude', anchor: 'context-handoff-toggle' });
   });
 
+  test('a palette action goes through the one event the host listens on', () => {
+    const seen = jest.fn();
+    document.addEventListener('ct-open-palette', seen);
+    try {
+      Discovery.runAction({ type: 'palette' });
+      expect(seen).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener('ct-open-palette', seen);
+    }
+  });
+
   test('a tab action can flash the control it is about', () => {
     jest.useFakeTimers();
     document.body.innerHTML = '<button id="btn-generate-commit"></button>';

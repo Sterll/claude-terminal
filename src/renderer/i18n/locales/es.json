@@ -27,6 +27,10 @@
         "bodySqlite": "{file} es una base de datos SQLite. La pantalla Base de datos la abre para explorar sus tablas y lanzar consultas sin salir de la app.",
         "bodyEnv": "{file} define un DATABASE_URL. La pantalla Base de datos puede conectarse a ella para explorar sus tablas y lanzar consultas sin salir de la app."
       },
+      "commandPalette": {
+        "title": "Ve a cualquier parte con {shortcut}",
+        "body": "La paleta de comandos busca en tus proyectos, sesiones anteriores, ramas de git, servidores MCP y acciones rápidas, y ejecuta cualquier comando sin salir de la pantalla en la que estás."
+      },
       "ticketTracker": {
         "title": "{key} parece un ticket",
         "body": "La rama {branch} nombra un ticket. Conecta tu gestor de tickets y cada sesión mostrará sus tickets y su estado mientras trabajas."
@@ -787,6 +791,8 @@
     "fixIt": "Corregir"
   },
   "quickPicker": {
+    "openLabel": "Buscar o ejecutar un comando",
+    "openHint": "Buscar proyectos, sesiones, ramas y comandos",
     "searchProjects": "Buscar proyectos...",
     "noProjectFound": "Ningún proyecto encontrado",
     "placeholder": "Buscar en todo...",

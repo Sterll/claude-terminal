@@ -111,6 +111,10 @@ function runAction(action) {
     if (action.highlight) setTimeout(() => highlight(action.highlight), 350);
   } else if (action.type === 'setting') {
     _callbacks.onOpenSetting?.({ tab: action.tab, anchor: action.anchor || null });
+  } else if (action.type === 'palette') {
+    // The same event the titlebar pill and the tray go through, so the host
+    // keeps one way in (renderer.js `openCommandPalette`).
+    document.dispatchEvent(new CustomEvent('ct-open-palette'));
   }
 }
 
@@ -182,6 +186,7 @@ async function init({ api = window.electron_api, startupGraceMs } = {}) {
       fs: fs.promises,
       joinPath: (...parts) => path.join(...parts),
       isSplitInUse: () => !!document.querySelector('.terminals-container.is-split'),
+      paletteShortcut: () => (/Mac/.test(navigator.platform || '') ? '⌘K' : 'Ctrl+K'),
       splitShortcut: () => (getSetting('shortcuts') || {}).splitRight || SPLIT_SHORTCUTS.splitRight,
     },
   });
@@ -225,12 +230,16 @@ async function init({ api = window.electron_api, startupGraceMs } = {}) {
     }));
   } catch { /* event bus not ready: chat prompts still count */ }
 
-  // Which screens the user opens: every one counts as using that feature.
-  const noteTab = () => {
+  // Which screens the user opens: every one counts as using that feature, and
+  // every switch is one more hand-made navigation the palette could have done.
+  const noteTab = ({ initial = false } = {}) => {
     const tab = document.body.dataset.activeTab;
     if (tab) engine.markUsed(`tab:${tab}`);
+    // The screen the window opened on is where the user already is, not a
+    // navigation they made: counting it would inflate every launch by one.
+    if (!initial) report('nav:screen', { tab: tab || null });
   };
-  noteTab();
+  noteTab({ initial: true });
   const observer = new MutationObserver(noteTab);
   observer.observe(document.body, { attributes: true, attributeFilter: ['data-active-tab'] });
   _teardown.push(() => observer.disconnect());

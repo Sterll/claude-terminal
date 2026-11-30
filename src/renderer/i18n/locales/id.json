@@ -27,6 +27,10 @@
         "bodySqlite": "{file} adalah basis data SQLite. Layar Basis Data bisa membukanya untuk menjelajahi tabel dan menjalankan kueri tanpa meninggalkan aplikasi.",
         "bodyEnv": "{file} menetapkan DATABASE_URL. Layar Basis Data bisa terhubung ke sana untuk menjelajahi tabel dan menjalankan kueri tanpa meninggalkan aplikasi."
       },
+      "commandPalette": {
+        "title": "Lompat ke mana saja dengan {shortcut}",
+        "body": "Palet perintah mencari proyek, sesi lampau, branch git, server MCP, dan aksi cepat Anda, serta menjalankan perintah apa pun tanpa meninggalkan layar yang sedang Anda buka."
+      },
       "ticketTracker": {
         "title": "{key} tampak seperti tiket",
         "body": "Branch {branch} menyebut sebuah tiket. Hubungkan pelacak tiket Anda dan setiap sesi akan menampilkan tiketnya beserta statusnya selama Anda bekerja."
@@ -787,6 +791,8 @@
     "fixIt": "Perbaiki"
   },
   "quickPicker": {
+    "openLabel": "Cari atau jalankan perintah",
+    "openHint": "Cari proyek, sesi, branch, dan perintah",
     "searchProjects": "Cari proyek...",
     "noProjectFound": "Proyek tidak ditemukan",
     "placeholder": "Cari di mana saja...",

@@ -15,6 +15,7 @@
  *                 condition holds; a true answer is remembered for good
  *   titleKey, bodyKey   i18n keys, interpolated with the verdict's params
  *   action        { type: 'tab', tab, highlight? } | { type: 'setting', tab, anchor? }
+ *                 | { type: 'palette' }
  *   cooldownDays, maxShows, countsWhileQuiet   optional, see engine.js
  *
  * Parallel Tasks are deliberately absent: the chat already suggests them with
@@ -28,5 +29,6 @@ module.exports = [
   require('./repeatedPrompt.rule'),
   require('./commitGenerate.rule'),
   require('./database.rule'),
+  require('./commandPalette.rule'),
   require('./ticketTracker.rule'),
 ];
