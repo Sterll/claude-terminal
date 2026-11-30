@@ -1232,13 +1232,13 @@
     "explorerIgnorePatternsDesc": "Noms de dossiers/fichiers supplémentaires à masquer (séparés par des virgules, ajoutés aux patterns intégrés)",
     "telemetryGroup": "Télémétrie",
     "telemetryEnabled": "Télémétrie anonyme",
-    "telemetryEnabledDesc": "Aidez à améliorer Claude Terminal en partageant des données d'utilisation anonymes",
+    "telemetryEnabledDesc": "Activée par défaut. Données d'utilisation anonymes qui aident à améliorer Claude Terminal. Une fois désactivée, elle le reste.",
     "telemetryCategoryApp": "Événements application",
     "telemetryCategoryAppDesc": "Démarrage et fermeture de l'application",
     "telemetryCategoryFeatures": "Utilisation des fonctionnalités",
     "telemetryCategoryFeaturesDesc": "Terminal, chat, git et autres fonctionnalités",
     "telemetryCategoryErrors": "Rapports d'erreurs",
-    "telemetryCategoryErrorsDesc": "Erreurs non capturées et plantages",
+    "telemetryCategoryErrorsDesc": "Erreurs non capturées et plantages. Désactivé par défaut : une stack trace est la seule donnée qui peut contenir quelque chose de vous.",
     "automationGroup": "Automatisation",
     "parallelAutoKanban": "Créer auto les cartes Kanban après un run Parallel",
     "parallelAutoKanbanDesc": "Une carte par sous-tâche à la fin d'un run parallèle",
@@ -3314,10 +3314,12 @@
     "exitSplit": "Quitter la vue divisée"
   },
   "telemetry": {
-    "consentTitle": "Aidez à améliorer Claude Terminal",
-    "consentDescription": "Nous aimerions collecter des données d'utilisation anonymes pour améliorer Claude Terminal. C'est complètement optionnel et peut être désactivé à tout moment dans les Paramètres.",
-    "consentAccept": "Activer la télémétrie",
-    "consentDecline": "Non merci",
+    "noticeTitle": "La télémétrie anonyme est activée",
+    "noticeToast": "Claude Terminal partage des données d'utilisation anonymes pour s'améliorer, jamais vos fichiers, commandes ni conversations. Désactivez-la ici ou dans les Paramètres.",
+    "noticeDescription": "Claude Terminal collecte des données d'utilisation anonymes, activées par défaut. Elles reposent sur un identifiant aléatoire, n'incluent jamais vos fichiers, commandes ni conversations, et vous pouvez les désactiver à tout moment. Une fois désactivée, elle le reste : rien dans l'application ne la réactive.",
+    "noticeDisable": "Désactiver",
+    "noticeDetails": "Détails",
+    "disabledConfirm": "Télémétrie désactivée. Plus rien n'est envoyé.",
     "consentChangeSettings": "Vous pouvez modifier ce paramètre à tout moment dans les Paramètres.",
     "whatWeCollect": "Ce que nous collectons",
     "collect1": "Identifiant anonyme aléatoire (UUID)",
@@ -3327,7 +3329,8 @@
     "whatWeDoNotCollect": "Ce que nous ne collectons PAS",
     "notCollect1": "Adresses IP",
     "notCollect2": "Noms de projets ou chemins de fichiers",
-    "notCollect3": "Commandes terminal ou messages de chat"
+    "notCollect3": "Commandes terminal ou messages de chat",
+    "notCollect4": "Rapports d'erreur, sauf si vous les activez"
   },
   "workflow": {
     "paused": "EN PAUSE",

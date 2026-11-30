@@ -393,7 +393,7 @@ npm install
 - Opção de iniciar com o sistema
 - Atualizações automáticas com download em segundo plano e banner de instalação, seguidas de um painel **Novidades** na próxima inicialização que começa pelo que mudou e depois traz as notas de versão completas
 - **Discord Rich Presence**: mostre no seu status do Discord o projeto em que você está trabalhando (no estilo do VSCode), com opção de ocultar o nome do projeto por privacidade; ative ou desative nas Configurações
-- **A telemetria é opcional e vem desativada**: nada, anônimo ou não, é coletado a menos que você a ative nas Configurações
+- **A telemetria é opt-out e vem ativada**: dados de uso anônimos (um ID aleatório, versão do app, SO, quais recursos foram usados, nenhum caminho de arquivo e nenhum comando), anunciados no primeiro início por um aviso que traz seu próprio botão *Desativar*. Nada é enviado antes desse aviso, os relatórios de erro são um interruptor separado que continua desativado a menos que você peça, e desativar a telemetria é definitivo: nada no app a reativa e nenhum aviso pergunta de novo. Cada campo está listado na [política de privacidade](https://claudeterminal.dev/privacy.html)
 
 ### Automação de workflows
 - **Automações**: um modo simples, sem grafo, para tarefas comuns — descreva o que o Claude deve fazer e quando em um formulário simples, sem editor de nós nem sintaxe cron, com seis modelos iniciais

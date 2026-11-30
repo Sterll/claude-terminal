@@ -1137,13 +1137,13 @@
     "explorerIgnorePatternsDesc": "Nama folder/file tambahan yang disembunyikan (dipisah koma, ditambahkan ke pola bawaan)",
     "telemetryGroup": "Telemetri",
     "telemetryEnabled": "Telemetri anonim",
-    "telemetryEnabledDesc": "Bantu tingkatkan Claude Terminal dengan berbagi data penggunaan anonim",
+    "telemetryEnabledDesc": "Aktif secara default. Data penggunaan anonim yang membantu perbaikan Claude Terminal. Setelah dimatikan, tetap mati.",
     "telemetryCategoryApp": "Peristiwa aplikasi",
     "telemetryCategoryAppDesc": "Peristiwa saat aplikasi dijalankan dan ditutup",
     "telemetryCategoryFeatures": "Penggunaan fitur",
     "telemetryCategoryFeaturesDesc": "Penggunaan terminal, chat, git, dan fitur lainnya",
     "telemetryCategoryErrors": "Laporan kesalahan",
-    "telemetryCategoryErrorsDesc": "Kesalahan tak tertangani dan crash",
+    "telemetryCategoryErrorsDesc": "Kesalahan tak tertangani dan crash. Mati secara default: stack trace adalah satu-satunya data yang bisa memuat sesuatu milik Anda.",
     "automationGroup": "Otomatisasi",
     "parallelAutoKanban": "Buat kartu Kanban otomatis setelah eksekusi Parallel",
     "parallelAutoKanbanDesc": "Buat satu kartu per sub-tugas saat eksekusi paralel selesai",
@@ -3314,10 +3314,12 @@
     "exitSplit": "Keluar dari tampilan terbagi"
   },
   "telemetry": {
-    "consentTitle": "Bantu Tingkatkan Claude Terminal",
-    "consentDescription": "Kami ingin mengumpulkan data penggunaan anonim untuk membantu meningkatkan Claude Terminal. Ini sepenuhnya opsional dan dapat dinonaktifkan kapan saja di Pengaturan.",
-    "consentAccept": "Aktifkan Telemetri",
-    "consentDecline": "Tidak, Terima Kasih",
+    "noticeTitle": "Telemetri anonim aktif",
+    "noticeToast": "Claude Terminal mengirim data penggunaan anonim untuk perbaikan, bukan file, perintah, atau percakapan Anda. Matikan di sini atau di Pengaturan.",
+    "noticeDescription": "Claude Terminal mengumpulkan data penggunaan anonim, dan aktif secara default. Data ini memakai ID acak, tidak pernah memuat file, perintah, atau percakapan Anda, dan dapat Anda matikan kapan saja. Setelah dimatikan, tetap mati: tidak ada bagian aplikasi yang menyalakannya kembali.",
+    "noticeDisable": "Matikan",
+    "noticeDetails": "Detail",
+    "disabledConfirm": "Telemetri dimatikan. Tidak ada lagi yang dikirim.",
     "consentChangeSettings": "Anda dapat mengubah pengaturan ini kapan saja di Pengaturan.",
     "whatWeCollect": "Yang kami kumpulkan",
     "collect1": "ID anonim acak (UUID)",
@@ -3327,7 +3329,8 @@
     "whatWeDoNotCollect": "Yang TIDAK kami kumpulkan",
     "notCollect1": "Alamat IP",
     "notCollect2": "Nama proyek atau path file",
-    "notCollect3": "Perintah terminal atau pesan chat"
+    "notCollect3": "Perintah terminal atau pesan chat",
+    "notCollect4": "Laporan kesalahan, kecuali Anda mengaktifkannya"
   },
   "workflow": {
     "paused": "DIJEDA",

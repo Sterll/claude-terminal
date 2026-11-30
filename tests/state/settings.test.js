@@ -589,8 +589,16 @@ describe('setting default values', () => {
     expect(getSetting('parallelMaxAgents')).toBe(3);
   });
 
-  test('telemetryEnabled defaults to false', () => {
-    expect(getSetting('telemetryEnabled')).toBe(false);
+  test('telemetryEnabled defaults to true, but the notice has not been shown', () => {
+    // Telemetry is opt-out. The pair is what makes that lawful: TelemetryService
+    // sends nothing until `telemetryConsentShown` is set, which only the
+    // first-launch notice (or the setup wizard) writes.
+    expect(getSetting('telemetryEnabled')).toBe(true);
+    expect(getSetting('telemetryConsentShown')).toBe(false);
+  });
+
+  test('error reports stay opt-in', () => {
+    expect(getSetting('telemetryCategories')).toEqual({ app: true, features: true, errors: false });
   });
 
   test('enableFollowupSuggestions defaults to true', () => {

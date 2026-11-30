@@ -413,7 +413,7 @@ npm install
 - **Guided empty screens**: a screen with nothing to show says what it is for and offers one click to start, with examples that only pre-fill a form
 - Auto-updates with background download and install banner, followed by a **What's new** panel on the next start that leads with anything that moved and then gives the full release notes
 - **Discord Rich Presence**: show the project you're working on in your Discord status (VSCode-style), with an option to hide the project name for privacy; toggle on/off in Settings
-- **Telemetry is opt-in and off by default**: nothing anonymous or otherwise is collected unless you turn it on in Settings
+- **Telemetry is opt-out and on by default**: anonymous usage data (a random ID, app version, OS, which features were used, no file paths and no commands), announced by a notice on first launch that carries its own *Disable* button. Nothing is sent before that notice is shown, error reports are a separate switch that stays off unless you ask for it, and turning telemetry off is final - nothing in the app re-enables it and no prompt asks again. Every field is listed in the [privacy policy](https://claudeterminal.dev/privacy.html)
 
 ### Workflow Automation
 - **Automations**: a simple, no-graph mode for common tasks — describe what Claude should do and when in a plain form, no node editor or cron syntax required, with six starter presets

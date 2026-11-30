@@ -1137,13 +1137,13 @@
     "explorerIgnorePatternsDesc": "Additional folder/file names to hide (comma-separated, added to built-in patterns)",
     "telemetryGroup": "Telemetry",
     "telemetryEnabled": "Anonymous telemetry",
-    "telemetryEnabledDesc": "Help improve Claude Terminal by sharing anonymous usage data",
+    "telemetryEnabledDesc": "On by default. Anonymous usage data that helps improve Claude Terminal. Turn it off and it stays off.",
     "telemetryCategoryApp": "Application events",
     "telemetryCategoryAppDesc": "App start and quit events",
     "telemetryCategoryFeatures": "Feature usage",
     "telemetryCategoryFeaturesDesc": "Terminal, chat, git and other feature usage",
     "telemetryCategoryErrors": "Error reports",
-    "telemetryCategoryErrorsDesc": "Uncaught errors and crashes",
+    "telemetryCategoryErrorsDesc": "Uncaught errors and crashes. Off by default: a stack trace is the one payload that can carry something of yours.",
     "automationGroup": "Automation",
     "parallelAutoKanban": "Auto-create Kanban cards after Parallel run",
     "parallelAutoKanbanDesc": "Create one card per sub-task when a parallel run finishes",
@@ -3314,10 +3314,12 @@
     "exitSplit": "Exit split view"
   },
   "telemetry": {
-    "consentTitle": "Help Improve Claude Terminal",
-    "consentDescription": "We'd like to collect anonymous usage data to help improve Claude Terminal. This is completely optional and can be disabled at any time in Settings.",
-    "consentAccept": "Enable Telemetry",
-    "consentDecline": "No Thanks",
+    "noticeTitle": "Anonymous telemetry is on",
+    "noticeToast": "Claude Terminal shares anonymous usage data to help improve it, never your files, commands or conversations. Turn it off here or in Settings.",
+    "noticeDescription": "Claude Terminal collects anonymous usage data, and it is on by default. It uses a random ID, never your files, commands or conversations, and you can turn it off at any time. Once off, it stays off: nothing in the app re-enables it.",
+    "noticeDisable": "Disable",
+    "noticeDetails": "Details",
+    "disabledConfirm": "Telemetry disabled. Nothing more is sent.",
     "consentChangeSettings": "You can change this setting at any time in Settings.",
     "whatWeCollect": "What we collect",
     "collect1": "Random anonymous ID (UUID)",
@@ -3327,7 +3329,8 @@
     "whatWeDoNotCollect": "What we do NOT collect",
     "notCollect1": "IP addresses",
     "notCollect2": "Project names or file paths",
-    "notCollect3": "Terminal commands or chat messages"
+    "notCollect3": "Terminal commands or chat messages",
+    "notCollect4": "Error reports, unless you turn them on"
   },
   "workflow": {
     "paused": "PAUSED",

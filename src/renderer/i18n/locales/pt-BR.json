@@ -1137,13 +1137,13 @@
     "explorerIgnorePatternsDesc": "Nomes adicionais de pastas/arquivos a ocultar (separados por vírgula, somados aos padrões integrados)",
     "telemetryGroup": "Telemetria",
     "telemetryEnabled": "Telemetria anônima",
-    "telemetryEnabledDesc": "Ajude a melhorar o Claude Terminal compartilhando dados de uso anônimos",
+    "telemetryEnabledDesc": "Ativada por padrão. Dados de uso anônimos que ajudam a melhorar o Claude Terminal. Se você desativar, continua desativada.",
     "telemetryCategoryApp": "Eventos do aplicativo",
     "telemetryCategoryAppDesc": "Eventos de início e encerramento do app",
     "telemetryCategoryFeatures": "Uso de recursos",
     "telemetryCategoryFeaturesDesc": "Uso do terminal, chat, git e outros recursos",
     "telemetryCategoryErrors": "Relatórios de erros",
-    "telemetryCategoryErrorsDesc": "Erros não tratados e falhas",
+    "telemetryCategoryErrorsDesc": "Erros não tratados e falhas. Desativado por padrão: um stack trace é o único dado que pode conter algo seu.",
     "automationGroup": "Automação",
     "parallelAutoKanban": "Criar cartões no Kanban automaticamente após a execução paralela",
     "parallelAutoKanbanDesc": "Cria um cartão por subtarefa quando uma execução paralela termina",
@@ -3314,10 +3314,12 @@
     "exitSplit": "Sair da visão dividida"
   },
   "telemetry": {
-    "consentTitle": "Ajude a melhorar o Claude Terminal",
-    "consentDescription": "Gostaríamos de coletar dados de uso anônimos para ajudar a melhorar o Claude Terminal. Isso é totalmente opcional e pode ser desativado a qualquer momento nas Configurações.",
-    "consentAccept": "Ativar telemetria",
-    "consentDecline": "Não, obrigado",
+    "noticeTitle": "A telemetria anônima está ativada",
+    "noticeToast": "O Claude Terminal envia dados de uso anônimos para melhorar, nunca seus arquivos, comandos ou conversas. Desative aqui ou nas Configurações.",
+    "noticeDescription": "O Claude Terminal coleta dados de uso anônimos, ativados por padrão. Eles usam um ID aleatório, nunca incluem seus arquivos, comandos ou conversas, e você pode desativá-los a qualquer momento. Uma vez desativada, continua assim: nada no app a reativa.",
+    "noticeDisable": "Desativar",
+    "noticeDetails": "Detalhes",
+    "disabledConfirm": "Telemetria desativada. Nada mais é enviado.",
     "consentChangeSettings": "Você pode alterar essa configuração a qualquer momento nas Configurações.",
     "whatWeCollect": "O que coletamos",
     "collect1": "ID anônimo aleatório (UUID)",
@@ -3327,7 +3329,8 @@
     "whatWeDoNotCollect": "O que NÃO coletamos",
     "notCollect1": "Endereços IP",
     "notCollect2": "Nomes de projetos ou caminhos de arquivos",
-    "notCollect3": "Comandos de terminal ou mensagens de chat"
+    "notCollect3": "Comandos de terminal ou mensagens de chat",
+    "notCollect4": "Relatórios de erro, a menos que você os ative"
   },
   "workflow": {
     "paused": "PAUSADO",

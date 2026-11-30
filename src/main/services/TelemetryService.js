@@ -1,7 +1,22 @@
 /**
  * TelemetryService
- * Anonymous usage tracking with opt-in consent.
- * Batches pings and flushes to the telemetry backend. Silent failure — never blocks the app.
+ * Anonymous usage tracking, opt-out.
+ *
+ * Two gates, and both are load-bearing. `telemetryEnabled` defaults to true for a
+ * fresh install, so the second gate is what keeps that from meaning "collect
+ * before the user has been told": nothing leaves this process until
+ * `telemetryConsentShown` is set, which the first-launch notice (or the setup
+ * wizard) writes once it is on screen with its own Disable button. A profile that
+ * somehow never shows the notice therefore sends nothing at all.
+ *
+ * Error reports are the third gate: `telemetryCategories.errors` defaults to
+ * false, because a stack trace is the only payload here that can carry something
+ * of the user's even with home paths stripped.
+ *
+ * Nothing in this file writes `telemetryEnabled`. A user who turns telemetry off
+ * stays off - no re-prompt, no re-enable, no "reminder" that flips the flag.
+ *
+ * Batches pings and flushes to the telemetry backend. Silent failure - never blocks the app.
  */
 
 const https = require('https');
@@ -81,6 +96,25 @@ function getProjectTypeCounts() {
   }
 }
 
+// ── Consent gate ──
+
+// Collection is off unless the user has been told it is on. `telemetryEnabled`
+// alone is not enough: it is true by default, and a default is not a notice.
+function mayCollect(settings) {
+  if (!settings) return false;
+  if (settings.telemetryEnabled === false) return false;
+  if (!settings.telemetryConsentShown) return false;
+  return settings.telemetryEnabled === true;
+}
+
+// Errors off by default; the other two on. Read through a helper so the default
+// lives in one place rather than in each call site's `||`.
+function categoryEnabled(settings, category) {
+  const categories = settings.telemetryCategories || {};
+  if (category === 'errors') return categories.errors === true;
+  return categories[category] !== false;
+}
+
 // ── Batching ──
 
 const eventBuffer = [];
@@ -96,7 +130,7 @@ function flushBuffer() {
   if (eventBuffer.length === 0) return;
 
   const settings = loadSettings();
-  if (!settings || !settings.telemetryEnabled) {
+  if (!mayCollect(settings)) {
     eventBuffer.length = 0;
     return;
   }
@@ -200,12 +234,10 @@ function canSend(eventType) {
 function sendPing(eventType, metadata = {}) {
   try {
     const settings = loadSettings();
-    if (!settings || !settings.telemetryEnabled) return;
+    if (!mayCollect(settings)) return;
 
     // Check category
-    const category = eventType.split(':')[0];
-    const categories = settings.telemetryCategories || { app: true, features: true, errors: true };
-    if (!categories[category]) return;
+    if (!categoryEnabled(settings, eventType.split(':')[0])) return;
 
     // Client rate limit
     if (!canSend(eventType)) return;
@@ -254,13 +286,20 @@ function sendErrorPing(error) {
 function getStatus() {
   const settings = loadSettings();
   return {
-    enabled: settings?.telemetryEnabled || false,
+    enabled: mayCollect(settings),
+    noticeShown: !!settings?.telemetryConsentShown,
     uuid: settings?.telemetryUuid || null,
-    categories: settings?.telemetryCategories || { app: true, features: true, errors: true }
+    categories: {
+      app: categoryEnabled(settings || {}, 'app'),
+      features: categoryEnabled(settings || {}, 'features'),
+      errors: categoryEnabled(settings || {}, 'errors')
+    }
   };
 }
 
 module.exports = {
+  mayCollect,
+  categoryEnabled,
   sendPing,
   sendStartupPing,
   sendQuitPing,

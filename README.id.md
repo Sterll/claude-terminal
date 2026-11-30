@@ -391,7 +391,7 @@ npm install
 - Jalankan saat startup
 - Pembaruan otomatis dengan unduhan latar belakang dan banner pemasangan, disusul panel **Yang baru** pada peluncuran berikutnya, yang dimulai dari apa yang berubah lalu memberikan catatan rilis lengkap
 - **Discord Rich Presence**: tampilkan proyek yang sedang Anda kerjakan di status Discord (gaya VSCode), dengan opsi menyembunyikan nama proyek demi privasi; diaktifkan di Pengaturan
-- **Telemetri bersifat opt-in dan mati secara bawaan**: tidak ada yang dikumpulkan, anonim maupun tidak, selama Anda tidak menyalakannya di Pengaturan
+- **Telemetri bersifat opt-out dan aktif secara bawaan**: data penggunaan anonim (ID acak, versi aplikasi, OS, fitur yang dipakai, tanpa path file dan tanpa perintah), diumumkan pada peluncuran pertama oleh pemberitahuan yang membawa tombol *Matikan* sendiri. Tidak ada yang dikirim sebelum pemberitahuan itu muncul, laporan kesalahan adalah sakelar terpisah yang tetap mati kecuali Anda meminta, dan mematikan telemetri bersifat final: tidak ada bagian aplikasi yang menyalakannya kembali dan tidak ada permintaan yang menanyakannya lagi. Setiap bidang tercantum dalam [kebijakan privasi](https://claudeterminal.dev/privacy.html)
 
 ### Otomatisasi workflow
 - **Automations**: mode sederhana tanpa grafik untuk tugas sehari-hari — jelaskan apa yang harus Claude lakukan dan kapan, lewat formulir biasa, tanpa editor node maupun sintaks cron, dengan enam preset awal

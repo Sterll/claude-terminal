@@ -1331,7 +1331,7 @@ class SettingsPanel extends BasePanel {
                       <div class="settings-toggle-desc">${t('settings.telemetryCategoryErrorsDesc')}</div>
                     </div>
                     <label class="settings-toggle">
-                      <input type="checkbox" id="telemetry-cat-errors" ${settings.telemetryCategories?.errors !== false ? 'checked' : ''}>
+                      <input type="checkbox" id="telemetry-cat-errors" ${settings.telemetryCategories?.errors === true ? 'checked' : ''}>
                       <span class="settings-toggle-slider"></span>
                     </label>
                   </div>
@@ -2701,7 +2701,11 @@ class SettingsPanel extends BasePanel {
       const showTabModeToggleEl = document.getElementById('show-tab-mode-toggle');
       const newShowTabModeToggle = showTabModeToggleEl ? showTabModeToggleEl.checked : true;
       const telemetryEnabledToggle = document.getElementById('telemetry-enabled-toggle');
-      const newTelemetryEnabled = telemetryEnabledToggle ? telemetryEnabledToggle.checked : false;
+      // Telemetry is opt-out, so an absent control must not read as a decision:
+      // keep whatever the user already has rather than falling back to either end.
+      const newTelemetryEnabled = telemetryEnabledToggle
+        ? telemetryEnabledToggle.checked
+        : settings.telemetryEnabled !== false;
       const orphanReaperToggle = document.getElementById('orphan-reaper-toggle');
       const newOrphanReaperEnabled = orphanReaperToggle ? orphanReaperToggle.checked : true;
       const telemetryCatApp = document.getElementById('telemetry-cat-app');
@@ -2710,7 +2714,9 @@ class SettingsPanel extends BasePanel {
       const newTelemetryCategories = {
         app: telemetryCatApp ? telemetryCatApp.checked : true,
         features: telemetryCatFeatures ? telemetryCatFeatures.checked : true,
-        errors: telemetryCatErrors ? telemetryCatErrors.checked : true
+        // Error reports stay opt-in: a stack trace is the one payload that can
+        // carry something of the user's. Absent control means off, not on.
+        errors: telemetryCatErrors ? telemetryCatErrors.checked : false
       };
 
       const parallelAutoKanbanToggle = document.getElementById('parallel-auto-kanban-toggle');

@@ -105,10 +105,18 @@ const defaultSettings = {
   // loops a finished Bash command backgrounded, tool shells whose CLI died).
   // Read by the main-process OrphanReaper straight from settings.json.
   orphanReaperEnabled: true,
-  telemetryEnabled: false, // Opt-in anonymous telemetry
+  // Anonymous telemetry is opt-out: on for a fresh install, and the first launch
+  // says so in a notice that carries its own Disable button (see
+  // showTelemetryNotice in renderer.js). Nothing is ever sent before that notice
+  // has been shown, and nothing re-enables telemetry a user turned off - an
+  // existing install already carries an explicit `telemetryEnabled` in
+  // settings.json, so changing this default cannot flip a past decision.
+  telemetryEnabled: true,
   telemetryUuid: null, // Random UUID for anonymous tracking
-  telemetryCategories: { app: true, features: true, errors: true }, // Granular event categories
-  telemetryConsentShown: false, // Whether consent prompt was shown
+  // Error reports stay off unless the user asks for them: a stack trace is the
+  // one payload that can carry something of theirs even with paths stripped.
+  telemetryCategories: { app: true, features: true, errors: false },
+  telemetryConsentShown: false, // Whether the telemetry notice has been shown
   agentColors: {}, // Custom colors per tool/agent name: { 'Grep': '#ff0000', 'my-agent': '#00ff00' }
   enableFollowupSuggestions: true, // Show AI-generated follow-up suggestion chips after Claude responds (uses Haiku)
   // Contextual feature suggestions (services/discovery): at most one a day, at the

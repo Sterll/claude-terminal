@@ -1137,13 +1137,13 @@
     "explorerIgnorePatternsDesc": "要隐藏的其他文件夹/文件名（以逗号分隔，添加到内置模式）",
     "telemetryGroup": "遥测",
     "telemetryEnabled": "匿名遥测",
-    "telemetryEnabledDesc": "分享匿名使用数据，帮助改进 Claude Terminal",
+    "telemetryEnabledDesc": "默认启用。匿名使用数据，用于改进 Claude Terminal。关闭后将一直保持关闭。",
     "telemetryCategoryApp": "应用事件",
     "telemetryCategoryAppDesc": "应用程序启动和退出事件",
     "telemetryCategoryFeatures": "功能使用",
     "telemetryCategoryFeaturesDesc": "终端、聊天、Git 等功能使用",
     "telemetryCategoryErrors": "错误报告",
-    "telemetryCategoryErrorsDesc": "未捕获的错误和崩溃",
+    "telemetryCategoryErrorsDesc": "未捕获的错误和崩溃。默认关闭：堆栈跟踪是唯一可能包含您信息的数据。",
     "automationGroup": "自动化",
     "parallelAutoKanban": "并行运行后自动创建看板卡",
     "parallelAutoKanbanDesc": "并行运行完成时为每个子任务创建一张卡",
@@ -3314,10 +3314,12 @@
     "exitSplit": "退出拆分视图"
   },
   "telemetry": {
-    "consentTitle": "帮助改进Claude Terminal",
-    "consentDescription": "我们希望收集匿名使用数据来帮助改进 Claude Terminal。这是完全可选的，可以随时在“设置”中禁用。",
-    "consentAccept": "启用遥测",
-    "consentDecline": "不，谢谢",
+    "noticeTitle": "匿名遥测已启用",
+    "noticeToast": "Claude Terminal 会发送匿名使用数据以帮助改进，绝不包含您的文件、命令或对话。可在此处或\"设置\"中关闭。",
+    "noticeDescription": "Claude Terminal 收集匿名使用数据，默认启用。数据使用随机 ID，绝不包含您的文件、命令或对话，您可以随时关闭。关闭后将一直保持关闭：应用中没有任何功能会重新启用它。",
+    "noticeDisable": "关闭",
+    "noticeDetails": "详情",
+    "disabledConfirm": "遥测已关闭，不会再发送任何数据。",
     "consentChangeSettings": "您可以随时在“设置”中更改此设置。",
     "whatWeCollect": "我们收集什么",
     "collect1": "随机匿名 ID (UUID)",
@@ -3327,7 +3329,8 @@
     "whatWeDoNotCollect": "我们不收集什么",
     "notCollect1": "IP地址",
     "notCollect2": "项目名称或文件路径",
-    "notCollect3": "终端命令或聊天消息"
+    "notCollect3": "终端命令或聊天消息",
+    "notCollect4": "错误报告（除非您主动启用）"
   },
   "workflow": {
     "paused": "暂停",
