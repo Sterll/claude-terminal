@@ -77,3 +77,181 @@ test('the managed MCP keeps its local executable and native module paths', async
   await handler.write({ 'claude-terminal': { command: '/other/machine' }, user: { command: 'custom' } });
   expect(JSON.parse(fs.readFileSync(file)).mcpServers['claude-terminal']).toEqual(local);
 });
+
+/**
+ * A stand-in for the cloud API: `entities` is what the server holds, and every
+ * request the engine makes goes through the same conflict rule the real server
+ * applies (a clientHash is checked, no clientHash is accepted blindly).
+ */
+function fakeCloud(entities = {}) {
+  const hash = data => require('crypto').createHash('sha256').update(JSON.stringify(data)).digest('hex');
+  const store = Object.fromEntries(Object.entries(entities).map(([type, data]) => [type, { data, hash: hash(data), updatedAt: 1000 }]));
+  const json = (status, body) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
+  const calls = [];
+  const fetch = jest.fn(async (urlPath, opts = {}) => {
+    const type = urlPath.replace('/api/sync/entities/', '');
+    if (urlPath === '/api/sync/manifest') {
+      return json(200, { manifest: Object.fromEntries(Object.entries(store).map(([key, value]) => [key, { hash: value.hash, updatedAt: value.updatedAt }])) });
+    }
+    if (opts.method === 'PUT') {
+      const { data, clientHash } = JSON.parse(opts.body);
+      calls.push({ type, data, clientHash });
+      if (clientHash !== undefined && store[type]?.hash !== clientHash) return json(409, { conflict: true, serverData: store[type] });
+      store[type] = { data, hash: hash(data), updatedAt: 2000 };
+      return json(200, { ok: true, hash: store[type].hash, updatedAt: store[type].updatedAt });
+    }
+    return store[type] ? json(200, store[type]) : json(404, {});
+  });
+  return { fetch, store, calls, pushed: () => calls.map(call => call.type) };
+}
+
+test('start() pushes what changed while the app was closed', async () => {
+  // The watchers are the only other trigger, so an entity edited with the app
+  // shut down never left the machine: 13 local agents sat behind an empty cloud
+  // copy for eight months because start() only ever pulled.
+  const cloud = fakeCloud({ agents: [] });
+  engine._startWatchers = jest.fn();
+  engine._registerHandlers = jest.fn(); // keep the stub below, beforeEach registered them
+  engine._fetch = cloud.fetch;
+  engine._handlers.agents.read = async () => [{ name: 'reviewer.md', format: 'file', content: 'review' }];
+  // Both sides agree on the last sync, so nothing asks to be pulled: only an
+  // initial push can notice that the local copy moved since.
+  fs.writeFileSync(path.join(mockDir, 'sync-meta.json'), JSON.stringify({
+    agents: { lastSyncedHash: cloud.store.agents.hash, lastSyncedAt: 1000 },
+  }));
+
+  await engine.start('https://example.test', 'test-key');
+
+  expect(cloud.pushed()).toContain('agents');
+  expect(cloud.store.agents.data).toEqual([{ name: 'reviewer.md', format: 'file', content: 'review' }]);
+  expect(engine.getConflicts()).toEqual([]);
+});
+
+test('a first push never overwrites a cloud copy this machine has not synced', async () => {
+  // The server only checks for a conflict when handed a clientHash, and a
+  // machine with no sync meta has none to send.
+  const cloud = fakeCloud({ skills: [{ name: 'cloud-skill', format: 'directory', content: 'theirs', files: {} }] });
+  engine._started = true;
+  engine._fetch = cloud.fetch;
+  engine._handlers.skills.read = async () => [{ name: 'local-skill', format: 'directory', content: 'ours', files: {} }];
+
+  await engine._pushEntity('skills');
+
+  expect(cloud.pushed()).toEqual([]);
+  expect(cloud.store.skills.data).toEqual([{ name: 'cloud-skill', format: 'directory', content: 'theirs', files: {} }]);
+  expect(engine.getConflicts()).toMatchObject([{ entityType: 'skills' }]);
+});
+
+test('an empty local store neither pushes over the cloud nor raises a conflict', async () => {
+  // Setting up a second machine: there is nothing here to lose, so the pull
+  // applies the cloud copy and the push stays out of the way.
+  const cloud = fakeCloud({ skills: [{ name: 'cloud-skill', format: 'directory', content: 'theirs', files: {} }] });
+  engine._started = true;
+  engine._fetch = cloud.fetch;
+  engine._handlers.skills.read = async () => [];
+
+  await engine._pushEntity('skills');
+  expect(cloud.pushed()).toEqual([]);
+  expect(engine.getConflicts()).toEqual([]);
+
+  const written = [];
+  engine._handlers.skills.write = async data => written.push(data);
+  await engine._pullEntity('skills');
+  expect(written).toEqual([cloud.store.skills.data]);
+});
+
+test('a first pull with data on both sides is a conflict, not a silent revert', async () => {
+  const cloud = fakeCloud({ skills: [{ name: 'cloud-skill', format: 'directory', content: 'theirs', files: {} }] });
+  engine._started = true;
+  engine._fetch = cloud.fetch;
+  engine._handlers.skills.read = async () => [{ name: 'local-skill', format: 'directory', content: 'ours', files: {} }];
+  engine._handlers.skills.write = jest.fn();
+
+  await engine._pullEntity('skills');
+
+  expect(engine._handlers.skills.write).not.toHaveBeenCalled();
+  expect(engine.getConflicts()).toMatchObject([{ entityType: 'skills' }]);
+});
+
+test('one unreadable entity names itself and does not stop the others', async () => {
+  // A single bundle that threw used to abort the pull of every entity after it,
+  // and said so only in console.error.
+  const cloud = fakeCloud({ skills: ['cloud'], memory: 'cloud memory' });
+  engine._started = true;
+  engine._fetch = cloud.fetch;
+  engine._handlers.skills.read = async () => { throw new Error('Sync refuses symbolic links'); };
+  const written = [];
+  engine._handlers.memory.write = async data => written.push(data);
+
+  await engine.pullAll();
+
+  expect(written).toEqual(['cloud memory']);
+  expect(engine.getStatus()).toMatchObject({
+    status: 'error',
+    entityErrors: { skills: 'Sync refuses symbolic links' },
+  });
+});
+
+test('an entity this relay rejects is parked, named, and not retried', async () => {
+  // An older relay only knows the nine entity types it shipped with. Retrying
+  // its 400 at the debounce interval would spin for the life of the process.
+  jest.useFakeTimers();
+  engine._started = true;
+  engine._handlers.knowledge.read = async () => ({ index: { version: 1 }, files: {}, deletedFiles: [] });
+  engine._fetch = jest.fn(async () => ({ ok: false, status: 400, json: async () => ({}), text: async () => 'Invalid entity type: knowledge' }));
+
+  engine._pushQueue.add('knowledge');
+  await engine._flushPushQueue();
+
+  expect(engine.getStatus()).toMatchObject({
+    status: 'error',
+    pendingPush: 0,
+    entityErrors: { knowledge: expect.stringContaining('redeploy') },
+  });
+  const made = engine._fetch.mock.calls.length;
+  await jest.advanceTimersByTimeAsync(60000);
+  expect(engine._fetch.mock.calls.length).toBe(made);
+
+  // The entities the relay does know are still offered; the parked one is not
+  // asked about again.
+  await engine.pushAll();
+  const after = engine._fetch.mock.calls.slice(made).map(([url]) => url);
+  expect(after).not.toContain('/api/sync/entities/knowledge');
+  expect(after).toContain('/api/sync/entities/skills');
+  engine.stop();
+  jest.useRealTimers();
+});
+
+test('a push that keeps failing backs off instead of spinning every two seconds', async () => {
+  jest.useFakeTimers();
+  engine._started = true;
+  engine._pushEntity = jest.fn().mockRejectedValue(new Error('offline'));
+  engine._pushQueue.add('settings');
+
+  await engine._flushPushQueue();
+  expect(engine._pushEntity).toHaveBeenCalledTimes(1);
+
+  // First retry is still immediate, so a transient failure recovers at once.
+  await jest.advanceTimersByTimeAsync(2000);
+  expect(engine._pushEntity).toHaveBeenCalledTimes(2);
+
+  // The second is not: four seconds, not two.
+  await jest.advanceTimersByTimeAsync(2000);
+  expect(engine._pushEntity).toHaveBeenCalledTimes(2);
+  await jest.advanceTimersByTimeAsync(2000);
+  expect(engine._pushEntity).toHaveBeenCalledTimes(3);
+
+  engine.stop();
+  jest.useRealTimers();
+});
+
+test('stop() leaves nothing armed', async () => {
+  // Suppression timers used to outlive the engine by their full duration, so a
+  // sync stopped mid-pull kept a handle for three seconds after shutdown.
+  engine._started = true;
+  engine._suppressPath('/tmp/whatever.json');
+  expect(engine._suppressTimers.size).toBe(1);
+  engine.stop();
+  expect(engine._suppressTimers.size).toBe(0);
+  expect(engine._suppressPaths.size).toBe(0);
+});

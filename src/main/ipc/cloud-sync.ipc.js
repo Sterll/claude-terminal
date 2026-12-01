@@ -61,6 +61,13 @@ function registerCloudSyncHandlers() {
     return { ok: true };
   });
 
+  // Every selectable item of every entity, with whether it travels. The
+  // selection itself lives in settings.json, written by the renderer like any
+  // other setting, so this handler is read-only.
+  ipcMain.handle('cloud:sync-items', async () => {
+    return syncEngine.listItems();
+  });
+
   // Get pending conflicts
   ipcMain.handle('cloud:sync-get-conflicts', async () => {
     return syncEngine.getConflicts();

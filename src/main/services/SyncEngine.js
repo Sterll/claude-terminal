@@ -8,11 +8,13 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { dataDir, settingsFile, projectsFile, claudeDir } = require('../utils/paths');
-const { bundleHandler } = require('../utils/syncBundles');
+const { bundleHandler, treeHandler } = require('../utils/syncBundles');
+const { SELECTABLE_TYPES, itemPredicate } = require('../../shared/sync-selection');
 const { updateClaudeConfig } = require('../utils/claudeConfig');
 
 const SYNC_META_FILE = path.join(dataDir, 'sync-meta.json');
 const PUSH_DEBOUNCE_MS = 2000;
+const PUSH_RETRY_CAP_MS = 5 * 60 * 1000;
 const PULL_INTERVAL_MS = 60000;
 const SUPPRESS_DURATION_MS = 3000;
 const FETCH_TIMEOUT_MS = 15000;
@@ -20,6 +22,7 @@ const FETCH_TIMEOUT_MS = 15000;
 const ENTITY_TYPES = [
   'settings', 'projects', 'timetracking', 'mcp',
   'skills', 'agents', 'memory', 'hooks', 'plugins',
+  'knowledge', 'workspaces', 'context',
 ];
 
 /**
@@ -51,6 +54,55 @@ async function readJsonForMerge(filePath) {
   return JSON.parse(raw);
 }
 
+/**
+ * Context packs and prompt templates: one item each, across the global list and
+ * every project list. Ids are namespaced because a pack and a template are free
+ * to carry the same id.
+ */
+function contextSelection() {
+  const KINDS = [['packs', 'pack'], ['templates', 'prompt']];
+  const lists = side => [
+    ...(Array.isArray(side && side.global) ? [side.global] : []),
+    ...Object.values((side && side.projects) || {}).filter(Array.isArray),
+  ];
+  return {
+    list: data => {
+      const items = [], seen = new Set();
+      for (const [key, prefix] of KINDS) {
+        for (const list of lists(data && data[key])) {
+          for (const entry of list) {
+            if (!entry || !entry.id) continue;
+            const id = prefix + ':' + entry.id;
+            if (seen.has(id)) continue;
+            seen.add(id);
+            items.push({ id, label: entry.name || entry.title || entry.id });
+          }
+        }
+      }
+      return items;
+    },
+    filter: (data, isIncluded) => {
+      if (!data || typeof data !== 'object') return data;
+      const prune = (side, prefix) => {
+        if (!side || typeof side !== 'object') return side;
+        const keep = list => (Array.isArray(list) ? list.filter(entry => isIncluded(prefix + ':' + (entry && entry.id))) : list);
+        return {
+          ...side,
+          ...(Array.isArray(side.global) ? { global: keep(side.global) } : {}),
+          ...(side.projects ? { projects: Object.fromEntries(Object.entries(side.projects).map(([id, list]) => [id, keep(list)])) } : {}),
+        };
+      };
+      return { ...data, packs: prune(data.packs, 'pack'), templates: prune(data.templates, 'prompt') };
+    },
+  };
+}
+
+/** Every local path an entity owns. Most own one; a tree owns its index too. */
+function handlerPaths(handler) {
+  if (Array.isArray(handler.paths)) return handler.paths;
+  return handler.path ? [handler.path] : [];
+}
+
 function computeHash(data) {
   return crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
 }
@@ -69,9 +121,20 @@ class SyncEngine {
     this._pushing = false;
     this._pushPromise = null;
     this._pushFailed = false;
+    this._pushBackoff = 0;
+    // Entity types this relay rejects outright (HTTP 400). An older relay only
+    // knows the nine types it shipped with, and retrying a 400 forever would
+    // hold the whole panel in an error state over one entity it cannot store.
+    this._unsupported = new Set();
     this._suppressPaths = new Set();
+    this._suppressTimers = new Set();
     this._status = 'idle';
+    this._pullFailed = null;
     this._conflicts = [];
+    // Why each entity last failed, so the panel can say "skills: Sync refuses
+    // symbolic links" instead of a bare red dot. A failure that only reaches
+    // console.error is a failure the user never learns about.
+    this._entityErrors = {};
     this._started = false;
     this._onStatusChange = null;
     this._onConflict = null;
@@ -167,6 +230,11 @@ class SyncEngine {
     const agentsDir = path.join(claudeDir, 'agents');
     const claudeMdPath = path.join(claudeDir, 'CLAUDE.md');
     const pluginsFile = path.join(claudeDir, 'plugins', 'installed_plugins.json');
+    const knowledgeDir = path.join(dataDir, 'knowledge');
+    const workspacesDir = path.join(dataDir, 'workspaces');
+    const workspacesFile = path.join(dataDir, 'workspaces.json');
+    const contextPacksFile = path.join(dataDir, 'context-packs.json');
+    const promptTemplatesFile = path.join(dataDir, 'prompt-templates.json');
 
     this._handlers = {
       settings: {
@@ -349,6 +417,65 @@ class SyncEngine {
         },
         sanitize: (data) => data,
       },
+
+      // Global knowledge: index.json plus one markdown file per entry. Facts
+      // that apply to every project have no reason to stop at one machine.
+      knowledge: treeHandler({
+        root: knowledgeDir,
+        indexFile: path.join(knowledgeDir, 'index.json'),
+        settingKey: 'cloudSyncKnowledge',
+        previous: () => this._syncMeta.knowledge?.treeFiles || [],
+        atomicWrite: (file, content) => this._atomicWrite(file, content),
+        selection: {
+          // One item per knowledge entry: `entries/<slug>.md` plus its row in
+          // the index, which is what the app reads to know the entry exists.
+          idOf: name => (name.startsWith('entries/') && name.endsWith('.md')
+            ? name.slice('entries/'.length, -'.md'.length) : null),
+          fromIndex: index => (index.entries || []).map(entry => ({ id: entry.slug, label: entry.title || entry.slug })),
+          filterIndex: (index, isIncluded) => ({ ...index, entries: (index.entries || []).filter(entry => isIncluded(entry.slug)) }),
+        },
+      }),
+
+      // Workspace knowledge base: workspaces.json names them, workspaces/<id>/
+      // holds the docs and concept links.
+      workspaces: treeHandler({
+        root: workspacesDir,
+        indexFile: workspacesFile,
+        settingKey: 'cloudSyncWorkspaces',
+        previous: () => this._syncMeta.workspaces?.treeFiles || [],
+        atomicWrite: (file, content) => this._atomicWrite(file, content),
+        selection: {
+          // One item per workspace: everything under `<id>/` plus its row in
+          // workspaces.json.
+          idOf: name => (name.includes('/') ? name.slice(0, name.indexOf('/')) : null),
+          fromIndex: index => (index.workspaces || []).map(ws => ({ id: ws.id, label: ws.name || ws.id })),
+          filterIndex: (index, isIncluded) => ({ ...index, workspaces: (index.workspaces || []).filter(ws => isIncluded(ws.id)) }),
+        },
+      }),
+
+      // Context packs and prompt templates travel together: they are the two
+      // halves of the @context / @prompt mentions, and half of them is useless.
+      context: {
+        settingKey: 'cloudSyncContext',
+        path: contextPacksFile,
+        paths: [contextPacksFile, promptTemplatesFile],
+        read: async () => {
+          // Throws on a malformed file rather than reporting it as absent,
+          // which would push `null` and delete the other machine's copy.
+          const packs = await readJsonForMerge(contextPacksFile);
+          const templates = await readJsonForMerge(promptTemplatesFile);
+          if (packs === null && templates === null) return MISSING;
+          return { packs, templates };
+        },
+        write: async (data) => {
+          if (!data || typeof data !== 'object') throw new Error('Invalid context payload');
+          if (data.packs != null) await this._atomicWrite(contextPacksFile, JSON.stringify(data.packs, null, 2));
+          if (data.templates != null) await this._atomicWrite(promptTemplatesFile, JSON.stringify(data.templates, null, 2));
+        },
+        sanitize: (data) => data,
+        isEmpty: (data) => !data || (data.packs == null && data.templates == null),
+        selection: contextSelection(),
+      },
     };
   }
 
@@ -365,12 +492,22 @@ class SyncEngine {
     this._startWatchers();
     this._setStatus('syncing');
 
-    // Initial pull
+    // Initial pull, then an initial push. The file watchers are the only other
+    // thing that queues a push, so anything that changed while the app was shut
+    // down never left this machine: that is how 13 local agents stayed behind an
+    // empty cloud copy for eight months. Pull first so the cloud's own newer
+    // copy lands before we offer ours.
     try {
       await this.pullAll();
     } catch (err) {
       console.error('[SyncEngine] Initial pull failed:', err.message);
       this._setStatus('error');
+    }
+
+    try {
+      await this.pushAll();
+    } catch (err) {
+      console.error('[SyncEngine] Initial push failed:', err.message);
     }
 
     // Periodic pull
@@ -389,6 +526,9 @@ class SyncEngine {
     this._stopWatchers();
     if (this._pushTimer) { clearTimeout(this._pushTimer); this._pushTimer = null; }
     if (this._pullTimer) { clearInterval(this._pullTimer); this._pullTimer = null; }
+    for (const timer of this._suppressTimers) clearTimeout(timer);
+    this._suppressTimers.clear();
+    this._suppressPaths.clear();
     this._saveSyncMeta();
     this._pushQueue.clear();
     this._setStatus('idle');
@@ -401,8 +541,33 @@ class SyncEngine {
       lastSync: this._lastSyncAt || null,
       pendingPush: this._pushQueue.size,
       conflicts: this._conflicts.length,
+      entityErrors: { ...this._entityErrors },
     };
   }
+
+  /**
+   * The one place the status string is decided. Call it once the caller's own
+   * in-flight flag is cleared, never while it is still set.
+   */
+  _resolveStatus() {
+    if (this._conflicts.length) return 'conflict';
+    if (this._pushFailed || Object.keys(this._entityErrors).length) return 'error';
+    if (this._pushing || this._pulling || this._pushQueue.size) return 'syncing';
+    return 'idle';
+  }
+
+  /**
+   * Stop offering an entity this relay has no slot for. Said once, in the
+   * panel, next to that entity's own toggle, rather than retried forever.
+   */
+  _parkUnsupported(type) {
+    this._unsupported.add(type);
+    this._pushQueue.delete(type);
+    this._setEntityError(type, 'This relay does not know this entity type yet: redeploy the cloud server');
+  }
+
+  _setEntityError(type, message) { this._entityErrors[type] = message; }
+  _clearEntityError(type) { delete this._entityErrors[type]; }
 
   getConflicts() {
     return [...this._conflicts];
@@ -433,40 +598,56 @@ class SyncEngine {
 
   _startWatchers() {
     for (const [type, handler] of Object.entries(this._handlers)) {
-      if (!handler.path) continue;
-      try {
-        const watchPath = handler.path;
-        // Ensure watched path exists
-        if (handler.isDir) {
-          if (!fs.existsSync(watchPath)) {
+      for (const watchPath of handlerPaths(handler)) {
+        try {
+          if (handler.isDir && watchPath === handler.path && !fs.existsSync(watchPath)) {
             fs.mkdirSync(watchPath, { recursive: true });
           }
-        } else if (!fs.existsSync(watchPath)) {
-          continue; // File doesn't exist yet, will be watched when created
-        }
+          // A file that does not exist yet is watched through its parent
+          // directory and filtered on its name. Skipping it outright meant the
+          // first time the user created one, nothing was pushed until restart.
+          const viaParent = !fs.existsSync(watchPath);
+          const name = path.basename(watchPath);
+          const target = viaParent ? path.dirname(watchPath) : watchPath;
+          if (viaParent && !fs.existsSync(target)) continue;
 
-        const watcher = fs.watch(watchPath, { recursive: !!handler.isDir }, () => {
-          if (this._suppressPaths.has(watchPath)) return;
-          this._queuePush(type);
-        });
-        watcher.on('error', () => {}); // Ignore watcher errors
-        this._watchers[type] = watcher;
-      } catch (e) {
-        console.warn(`[SyncEngine] Failed to watch ${type}:`, e.message);
+          // `recursive` is only valid on a directory, and an entity can own a
+          // directory *and* a file beside it (a tree and its index).
+          const recursive = !viaParent && watchPath === handler.path && !!handler.isDir;
+          const watcher = fs.watch(target, { recursive }, (event, filename) => {
+            if (viaParent && filename !== name) return;
+            if (this._suppressPaths.has(watchPath)) return;
+            this._queuePush(type);
+          });
+          watcher.on('error', () => {}); // Ignore watcher errors
+          (this._watchers[type] = this._watchers[type] || []).push(watcher);
+        } catch (e) {
+          console.warn(`[SyncEngine] Failed to watch ${type}:`, e.message);
+        }
       }
     }
   }
 
   _stopWatchers() {
-    for (const [type, watcher] of Object.entries(this._watchers)) {
-      try { watcher.close(); } catch { /* */ }
+    for (const watchers of Object.values(this._watchers)) {
+      for (const watcher of watchers) { try { watcher.close(); } catch { /* */ } }
     }
     this._watchers = {};
   }
 
+  /**
+   * Ignore watcher events for a path we are about to write ourselves, so
+   * applying the cloud copy does not queue a push of it straight back.
+   * The timer is tracked because `stop()` has to be able to leave nothing
+   * armed: it used to outlive the engine by its full duration.
+   */
   _suppressPath(filePath) {
     this._suppressPaths.add(filePath);
-    setTimeout(() => this._suppressPaths.delete(filePath), SUPPRESS_DURATION_MS);
+    const timer = setTimeout(() => {
+      this._suppressPaths.delete(filePath);
+      this._suppressTimers.delete(timer);
+    }, SUPPRESS_DURATION_MS);
+    this._suppressTimers.add(timer);
   }
 
   // ── Push (Local -> Cloud) ──
@@ -496,10 +677,14 @@ class SyncEngine {
         for (const type of types) {
           if (!this._started) break;
           this._pushQueue.delete(type);
-          try { await this._pushEntity(type); }
+          // A push that parked the entity (this relay rejects the type) set the
+          // message that explains it: do not clear what just succeeded at
+          // saying why nothing will be sent.
+          try { await this._pushEntity(type); if (!this._unsupported.has(type)) this._clearEntityError(type); }
           catch (err) {
             this._pushQueue.add(type);
             this._pushFailed = true;
+            this._setEntityError(type, err.message);
             console.error(`[SyncEngine] Push ${type} failed:`, err.message);
           }
         }
@@ -511,13 +696,88 @@ class SyncEngine {
       this._saveSyncMeta();
       if (this._started) {
         if (!this._pushQueue.size && !this._pushFailed && !this._conflicts.length) this._lastSyncAt = Date.now();
-        this._setStatus(this._conflicts.length ? 'conflict' : this._pushFailed ? 'error' : this._pushQueue.size || this._pulling ? 'syncing' : 'idle');
+        this._setStatus(this._resolveStatus());
         if (this._pushQueue.size) {
+          // A failure that is not going away (offline, an entity this relay
+          // rejects) must not spin at the debounce interval for the life of the
+          // process. The first retry stays immediate, then it backs off.
+          const delay = this._pushFailed
+            ? Math.min(PUSH_DEBOUNCE_MS * 2 ** this._pushBackoff++, PUSH_RETRY_CAP_MS)
+            : PUSH_DEBOUNCE_MS;
           if (this._pushTimer) clearTimeout(this._pushTimer);
-          this._pushTimer = setTimeout(() => this._flushPushQueue(), PUSH_DEBOUNCE_MS);
+          this._pushTimer = setTimeout(() => this._flushPushQueue(), delay);
+        } else {
+          this._pushBackoff = 0;
         }
       }
     }
+  }
+
+  /**
+   * Offer every enabled entity to the cloud. Cheap: `_pushEntity` returns
+   * without a request when the local hash still matches the last sync, so this
+   * only costs one request per entity that actually drifted.
+   */
+  async pushAll() {
+    if (!this._started) return;
+    for (const type of ENTITY_TYPES) {
+      if (this._unsupported.has(type)) continue;
+      if (this._handlers[type] && this._isEntityEnabled(type)) this._pushQueue.add(type);
+    }
+    await this._flushPushQueue();
+  }
+
+  /** The predicate for one entity, read from the shared selection in settings. */
+  _itemFilter(type) {
+    return itemPredicate(this._settingsGetter ? this._settingsGetter() : {}, type);
+  }
+
+  /**
+   * Read an entity as it should travel: the local payload minus the items held
+   * back. Every caller goes through here, because a push and the local half of
+   * a pull comparison must hash exactly the same bytes.
+   */
+  async _readEntity(type) {
+    const handler = this._handlers[type];
+    const data = await handler.read();
+    if (data === MISSING || data === null || data === undefined) return data;
+    return handler.selection ? handler.selection.filter(data, this._itemFilter(type)) : data;
+  }
+
+  /**
+   * Apply an entity locally. The payload is filtered again on the way in: an
+   * item this machine holds back is left exactly as it is on disk, never
+   * created, never updated and never deleted.
+   */
+  async _writeEntity(type, data) {
+    const handler = this._handlers[type];
+    const payload = handler.selection ? handler.selection.filter(data, this._itemFilter(type)) : data;
+    await handler.write(payload);
+    return payload;
+  }
+
+  /**
+   * Every selectable item of every entity, with whether it travels. Read from
+   * the unfiltered local payload, since the held-back ones are precisely the
+   * ones the user needs to see in order to tick them again.
+   */
+  async listItems() {
+    const out = {};
+    for (const type of SELECTABLE_TYPES) {
+      const handler = this._handlers[type];
+      if (!handler || !handler.selection) continue;
+      const included = this._itemFilter(type);
+      try {
+        const data = await handler.read();
+        const items = data === MISSING || data == null ? [] : handler.selection.list(data);
+        out[type] = items
+          .map(item => ({ ...item, included: included(item.id) }))
+          .sort((a, b) => a.label.localeCompare(b.label));
+      } catch (err) {
+        out[type] = { error: err.message };
+      }
+    }
+    return out;
   }
 
   async _pushEntity(type) {
@@ -526,9 +786,10 @@ class SyncEngine {
 
     // Check toggle
     if (!this._isEntityEnabled(type)) return;
+    if (this._unsupported.has(type)) return;
 
     // A read failure throws and is logged by the caller: never push partial data
-    const data = await handler.read();
+    const data = await this._readEntity(type);
     if (data === MISSING || data === null || data === undefined) return;
 
     const sanitized = handler.sanitize ? handler.sanitize(data) : data;
@@ -537,6 +798,32 @@ class SyncEngine {
     // Skip if unchanged from last sync
     const meta = this._syncMeta[type];
     if (meta && meta.lastSyncedHash === hash) return;
+
+    // First push of this entity from this machine. The server only checks for a
+    // conflict when it is handed a clientHash, so pushing without one
+    // overwrites whatever the other machine uploaded - with an empty copy too,
+    // which is how a fresh install could erase the cloud. So look first.
+    if (!meta) {
+      const probe = await this._fetch(`/api/sync/entities/${type}`);
+      if (probe.ok) {
+        const envelope = await probe.json();
+        if (envelope.hash === hash) {
+          // Identical on both sides: adopt the server's hash, send nothing.
+          this._syncMeta[type] = {
+            ...handler.syncMeta?.(data),
+            lastSyncedHash: envelope.hash,
+            lastSyncedAt: envelope.updatedAt || Date.now(),
+          };
+          return;
+        }
+        // Nothing here to lose: leave it to the pull, which will apply the
+        // cloud copy. Anything else is the user's call, not ours.
+        if (!handler.isEmpty?.(data)) this._addConflict(type, data, envelope.data);
+        return;
+      }
+      if (probe.status === 400) { this._parkUnsupported(type); return; }
+      if (probe.status !== 404) throw new Error(`HTTP ${probe.status}: ${await probe.text()}`);
+    }
 
     const clientHash = meta?.lastSyncedHash || undefined;
     const resp = await this._fetch(`/api/sync/entities/${type}`, {
@@ -551,6 +838,8 @@ class SyncEngine {
       this._addConflict(type, data, body.serverData?.data);
       return;
     }
+
+    if (resp.status === 400) { this._parkUnsupported(type); return; }
 
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
@@ -569,7 +858,7 @@ class SyncEngine {
     const handler = this._handlers[type];
     if (!handler) throw new Error(`Unknown entity type: ${type}`);
 
-    const data = await handler.read();
+    const data = await this._readEntity(type);
     if (data === MISSING || data === null) return;
     const sanitized = handler.sanitize ? handler.sanitize(data) : data;
 
@@ -610,18 +899,25 @@ class SyncEngine {
         const meta = this._syncMeta[type];
         // Server has changes we haven't synced
         if (!meta || meta.lastSyncedHash !== info.hash) {
-          await this._pullEntity(type);
+          // One entity that cannot be read or written must not stop the rest:
+          // a single failing bundle used to abort every entity after it.
+          try { await this._pullEntity(type); this._clearEntityError(type); }
+          catch (err) {
+            this._setEntityError(type, err.message);
+            console.error(`[SyncEngine] Pull ${type} failed:`, err.message);
+          }
         }
       }
 
       this._lastSyncAt = Date.now();
       this._saveSyncMeta();
-      this._setStatus(this._conflicts.length ? 'conflict' : this._pushFailed ? 'error' : this._pushing || this._pushQueue.size ? 'syncing' : 'idle');
     } catch (err) {
       console.error('[SyncEngine] Pull failed:', err.message);
-      this._setStatus('error');
+      this._pullFailed = err.message;
     } finally {
       this._pulling = false;
+      this._setStatus(this._pullFailed ? 'error' : this._resolveStatus());
+      this._pullFailed = null;
     }
   }
 
@@ -641,7 +937,7 @@ class SyncEngine {
     // silently destroy local state we were merely unable to inspect. Abort.
     let localData;
     try {
-      localData = await handler.read();
+      localData = await this._readEntity(type);
     } catch (err) {
       console.error(
         `[SyncEngine] Aborting pull for ${type}: could not read local data (${err.message}). ` +
@@ -650,9 +946,18 @@ class SyncEngine {
       throw err;
     }
 
-    if (localData !== MISSING && meta) {
+    // An empty local store has nothing to lose and takes the cloud copy: that
+    // is the whole point of setting up a second machine.
+    if (localData !== MISSING && !handler.isEmpty?.(localData)) {
       const localHash = computeHash(handler.sanitize ? handler.sanitize(localData) : localData);
-      if (localHash !== meta.lastSyncedHash && envelope.hash !== meta.lastSyncedHash) {
+      if (!meta) {
+        // Never synced here, and both sides hold data. Applying the cloud copy
+        // would silently revert local work, so the user decides.
+        if (localHash !== envelope.hash) {
+          this._addConflict(type, localData, envelope.data);
+          return;
+        }
+      } else if (localHash !== meta.lastSyncedHash && envelope.hash !== meta.lastSyncedHash) {
         // Both sides changed since last sync -> conflict
         this._addConflict(type, localData, envelope.data);
         return;
@@ -660,11 +965,10 @@ class SyncEngine {
     }
 
     // Apply cloud data locally
-    if (handler.path) {
-      this._suppressPath(handler.path);
-    }
+    for (const owned of handlerPaths(handler)) this._suppressPath(owned);
+    let applied;
     try {
-      await handler.write(envelope.data);
+      applied = await this._writeEntity(type, envelope.data);
     } catch (err) {
       // Handler writes abort rather than rewrite a file they failed to read back
       console.error(
@@ -673,8 +977,10 @@ class SyncEngine {
       throw err;
     }
 
+    // The remembered file list is what the next read builds its deletion
+    // markers from, so it must describe what was actually applied here.
     this._syncMeta[type] = {
-      ...handler.syncMeta?.(envelope.data),
+      ...handler.syncMeta?.(applied),
       lastSyncedHash: envelope.hash,
       lastSyncedAt: envelope.updatedAt,
     };
@@ -698,10 +1004,7 @@ class SyncEngine {
     if (!this._started) throw new Error('Sync engine not started');
     this._setStatus('syncing');
 
-    for (const type of ENTITY_TYPES) {
-      if (this._isEntityEnabled(type)) this._pushQueue.add(type);
-    }
-    await this._flushPushQueue();
+    await this.pushAll();
 
     // Then pull
     await this.pullAll();
@@ -734,11 +1037,11 @@ class SyncEngine {
       await this.forcePush(entityType);
     } else if (resolution === 'cloud') {
       // Write cloud data locally
-      if (handler.path) this._suppressPath(handler.path);
-      await handler.write(conflict.cloudData);
+      for (const owned of handlerPaths(handler)) this._suppressPath(owned);
+      const applied = await this._writeEntity(entityType, conflict.cloudData);
       // Update meta to match cloud
       const hash = computeHash(conflict.cloudData);
-      this._syncMeta[entityType] = { ...handler.syncMeta?.(conflict.cloudData), lastSyncedHash: hash, lastSyncedAt: Date.now() };
+      this._syncMeta[entityType] = { ...handler.syncMeta?.(applied), lastSyncedHash: hash, lastSyncedAt: Date.now() };
       this._saveSyncMeta();
     }
 

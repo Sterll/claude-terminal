@@ -689,6 +689,7 @@ contextBridge.exposeInMainWorld('electron_api', {
     syncStart: () => ipcRenderer.invoke('cloud:sync-start'),
     syncStop: () => ipcRenderer.invoke('cloud:sync-stop'),
     syncStatus: () => ipcRenderer.invoke('cloud:sync-status'),
+    syncItems: () => ipcRenderer.invoke('cloud:sync-items'),
     syncForce: () => ipcRenderer.invoke('cloud:sync-force'),
     syncPush: (type) => ipcRenderer.invoke('cloud:sync-push', type),
     getConflicts: () => ipcRenderer.invoke('cloud:sync-get-conflicts'),
