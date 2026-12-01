@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 363 test files)
+npm test                 # Run Jest tests (jsdom, 364 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -86,7 +86,7 @@ Electron Main Process (Node.js)
 ├── main.js                          # Bootstrap, lifecycle, single-instance lock, global shortcuts
 ├── src/main/preload.js              # IPC bridge (window.electron_api)
 ├── src/main/preload-quickpicker.js  # Preload for Quick Picker window
-├── src/main/ipc/                    # 40 IPC files, 395 handlers total
+├── src/main/ipc/                    # 40 IPC files, 396 handlers total
 ├── src/main/services/               # 47 services
 ├── src/main/windows/                # 5 window managers
 ├── src/main/utils/                  # 36 utilities
@@ -108,14 +108,14 @@ Electron Renderer Process (Browser)
 ├── src/renderer/workflow-fields/    # 14 custom UI fields for workflow nodes
 ├── src/renderer/workflow-triggers/  # 12 trigger types (definition + configurator)
 ├── src/renderer/viewers/            # PDF viewer + 3D (three.js) viewer
-├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5018 keys each)
+├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5029 keys each)
 └── src/renderer/utils/              # DOM, color, format, paths, icons, syntax highlighting, editor launch, projectFs (local/remote fs facade), nestedRepos (sub-folder repositories of a folder project and the one picked), focusGuard (keeps the user's focus and caret across a tab update an agent made)
 
 Project Types (Plugin System)
 └── src/project-types/               # general, api, fivem, minecraft, python, webapp, discord
 
 Shared code
-└── src/shared/                      # 27 modules shared between main, renderer and the MCP server
+└── src/shared/                      # 28 modules shared between main, renderer and the MCP server
 
 Styles
 └── styles/                          # 38 modular CSS files (~66,900 lines total)
@@ -150,7 +150,7 @@ Remote UI (PWA for mobile)
 | `knowledge.ipc.js` | 9 | Global knowledge CRUD, pin, enable, search, CLAUDE.md block preview/sync |
 | `accounts.ipc.js` | 13 | Multiple Claude accounts: connect (`claude auth login`, URL + code), capture, list, switch, rename, delete (refused while a project or an automation still uses the account), per-project binding |
 | `plugin.ipc.js` | 8 | Installed plugins, catalog, marketplaces, install/uninstall via Claude CLI PTY |
-| `cloud-sync.ipc.js` | 8 | Bidirectional desktop <-> cloud sync with per-entity toggles |
+| `cloud-sync.ipc.js` | 9 | Bidirectional desktop <-> cloud sync with per-entity toggles, and `cloud:sync-items`, the per-item selection lists (read-only: the selection itself is a setting the renderer writes) |
 | `artifacts.ipc.js` | 8 | Artifact library: list, get, versions, search, stats, delete |
 | `workspace.ipc.js` | 7 | Workspace list/overview/search/read/write docs/concept links |
 | `marketplace.ipc.js` | 7 | Skills search/featured/readme/install/uninstall from `skills.sh` |
@@ -178,7 +178,7 @@ Remote UI (PWA for mobile)
 | `cloud-shared.js` | - | Helpers shared by the three cloud IPC files |
 | `index.js` | - | Orchestrator - registers all handlers |
 
-**Total: 395 IPC handlers across 40 files.**
+**Total: 396 IPC handlers across 40 files.**
 
 ### Services (`src/main/services/`)
 
@@ -224,7 +224,7 @@ Remote UI (PWA for mobile)
 | `WorkspaceService.js` | Workspace knowledge base: docs, concept links, full-text search |
 | `KnowledgeService.js` | Global knowledge base shared by every project; syncs a marked block into `~/.claude/CLAUDE.md` |
 | `CloudRelayClient.js` | WSS client to self-hosted cloud relay |
-| `SyncEngine.js` | Bidirectional desktop <-> cloud sync, conflict resolution, file watcher, per-entity toggles |
+| `SyncEngine.js` | Bidirectional desktop <-> cloud sync of 12 entities, conflict resolution, file watchers, per-entity toggles. `start()` pulls **then pushes**: watchers are the only other trigger, so anything edited with the app shut down used to stay on that machine for good. The first sync of an entity on a machine is the dangerous one, because the server only checks for a conflict when it is handed a `clientHash` and a machine with no sync meta has none: a push with no meta probes the server first and raises a conflict rather than overwriting, a pull with no meta does the same, and an **empty** local store is the one case that just takes the cloud copy, which is what setting up a second machine looks like. One entity that cannot be read or written names itself in `getStatus().entityErrors` and no longer aborts the pull of the others. Five entities are selectable **item by item** (`src/shared/sync-selection.js`): every read and the local half of every pull comparison goes through `_readEntity`, every write through `_writeEntity`, so a push and its own comparison can never hash different bytes |
 | `TelemetryService.js` | Anonymous telemetry, **opt-out**. `telemetryEnabled` is true for a fresh install, so the flag alone is not the gate: nothing is sent until `telemetryConsentShown` is set, which only the first-launch notice (or the setup wizard) writes once it is on screen with its own Disable button. A default is not a notice. Error reports are a third gate, `telemetryCategories.errors`, false by default, since a stack trace is the one payload that can carry something of the user's even with home paths stripped. Nothing here writes `telemetryEnabled`: a user who turns it off stays off, with no re-prompt and no re-enable |
 | `CostService.js` | Prices what Claude Code consumed on this machine at API list rates (`src/shared/model-pricing.js`), from the transcripts under `~/.claude/projects`. The transcripts do not record the account, so attribution is rebuilt, most specific first: the account a chat session started on (`ChatService` reports it at `init`), the project's binding, then whichever account held the machine-wide login at that moment, from a timeline `AccountManager.onLiveChange` feeds. That timeline only starts when this service first runs; older work goes to the account live at that point and is reported as `estimatedCost`. Claude Code writes one message several times while it streams, the early copies with a partial `output_tokens`, so every counter keeps its maximum rather than its first value. First scan reads in 4 MB chunks and yields between them; later ones read only the bytes appended since. `getQuotaEstimate` answers who is using a shared account: the weekly percentage counts every person on it and this machine sees only its own spend, but over any stretch the percentage rose by at least that spend divided by the price of 1%. Each pair of recorded readings (`cost/usage-samples.json`, one per `UsageService` fetch) therefore gives a floor on that price, widened by one point for whole-percent rounding; the best floor bounds this machine's share from above and everyone else's from below. It is exact over any stretch where only this machine worked, and is never a guess: with a single reading it says it cannot separate the shares yet. **Automations are priced separately.** A workflow Claude step runs in a throwaway session whose transcript `ChatService.runSinglePrompt` deletes as soon as the step ends, so the scan never holds it; `recordAutomationRun` reads that transcript (and its subagents') just before the deletion and appends one line to `cost/automation-runs.jsonl`, tagged with the workflow, the run and the account the step ran on. Only turns newer than the step count, because a step that resumes a conversation runs in a fork carrying copies of that conversation's turns. The file is append-only JSON Lines, so a torn last line loses that step and nothing else, and nothing ever rewrites it. `getAutomationReport` aggregates it per automation; those steps also feed `spendSeries`, since they are this machine's spend |
 | `ProjectTypeExtensionService.js` | Discovers third-party project types in `~/.claude-terminal/project-types/`. Reads and validates a declarative manifest and hands the renderer inert JSON — it never `require()`s what it finds, in either process. Off by default, per-extension opt-in on top, and it never rejects: a broken extension yields one entry in `problems[]` and nothing else. Design note: `design/project-type-extensions.md` |
@@ -258,7 +258,7 @@ Remote UI (PWA for mobile)
 | `oauthProfile.js` | Asks `api.anthropic.com/api/oauth/profile` who an OAuth token belongs to (account, email, organisation). The identity `AccountManager` refuses a duplicate on, for a capture and for an account saved before identities were recorded (`recordIdentity`, fed by `UsageService` with a token the API just accepted). Not `~/.claude.json`: after an account switch its `oauthAccount` still names whoever ran `claude /login` last. Never rejects |
 | `fileLock.js` | Cross-process advisory lock, used by the workflow store and by concurrent settings writers |
 | `rendererSecurity.js` | The privilege boundary for the sandboxed windows. Wraps `ipcMain.handle`/`on` once so every handler answers only the registered main frame at its expected document URL, denies navigation and `window.open`, and gates renderer filesystem access behind an allowlist whose `canonical()` resolves existing ancestors so a new child under a symlink cannot escape. Keeps the credential and startup denials (`.ssh`, `.aws`, `.gnupg`, `.credentials.json`, shell rc files, autostart) above any grant. A remote (SSH) project is never granted: `projectGrantPaths()` skips any project with a `remote` block or an `ssh-remote://` path, worktrees included |
-| `syncBundles.js` | Builds and validates the bounded bundles `SyncEngine` exchanges: resource files, both agent formats and deletion markers |
+| `syncBundles.js` | Builds and validates the bounded payloads `SyncEngine` exchanges. `bundleHandler` covers the stores that are a list of self-describing items (skills, agents: both agent formats, deletion markers); `treeHandler` covers the stores that are a folder of files (global knowledge, workspace KB), with an optional index file written **last** so it never names an entry whose file has not landed. **Reads follow symbolic links, writes never create one.** A skill the user keeps elsewhere and links into `~/.claude/skills` is still that machine's skill, and refusing it failed the whole bundle: 3 links stopped 30 skills from syncing for five months. Containment stays where escape matters, on the write side (`safePath` refuses every component; `leaf: 'allow'` is read-only). A dangling link is skipped, and a link pointing at an already-walked directory terminates instead of recursing until the 5 MiB / 10 000-file caps trip. Both handlers expose a `selection` (`{ list, filter }`) so the engine can hold individual items back; a tree describes its items with `idOf` / `fromIndex` / `filterIndex`, which is why an index file inside the tree travels as a parsed object rather than as one more file |
 | `rendererFiles.js` | Main-process half of the sandboxed renderer's `fs`/`path` bridge. Authorizes every path through `rendererSecurity.permitted()` before touching disk, and refuses a `readFile` whose flag would truncate. Its `PATH_METHODS` list is mirrored in `preload.js` because a sandboxed preload cannot import a shared constant; `tests/security/rendererBridgeSurface.test.js` keeps the two and the renderer's real usage in agreement |
 | `cancellableOperation.js` | Registry behind the cancel/retry affordances: long local operations (database export, clone, scaffolding, large HTTP downloads) register here so the renderer can cancel one by id and retry it from its retained inputs |
 | `runCommand.js` | Spawns an external command as a cancellable operation, streaming progress |
@@ -469,7 +469,7 @@ The dashboard has three sub-views, switched by `_dashViews` and rendered from `D
 ### Internationalization (`src/renderer/i18n/locales/`)
 
 - **Languages:** French (default), English (fallback), Spanish, Indonesian, Simplified Chinese, Brazilian Portuguese (`fr.json`, `en.json`, `es.json`, `id.json`, `zh-CN.json`, `pt-BR.json`)
-- **Keys:** 5018 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
+- **Keys:** 5029 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
 - **Loading:** only `en.json` is bundled eagerly, as the guaranteed-loaded fallback for `t()`; the others are fetched by `initI18n()`
 - **Detection:** auto-detect from `navigator.language`, `DEFAULT_LANGUAGE` is `fr`
 - **Usage:** `t('projects.openFolder')`, `t('key', { count: 5 })`, `data-i18n="..."` for static HTML
@@ -515,7 +515,13 @@ Ids are registered as `ext-<id>` so an extension cannot shadow a built-in, and i
 - **`remote-ui/`** - PWA (`app.js`, `index.html`, `style.css`, `sw.js`, `manifest.json`, `i18n.js`, icons). Bundled as `extraResources`.
 - **`RemoteServer.js`** - Dynamic-port WebSocket server, 6-digit PIN auth, QR code via `qrcode` package.
 - **`CloudRelayClient.js`** - Self-hosted Docker relay (WSS), allows remote-ui access outside local Wi-Fi.
-- **`SyncEngine.js`** - Bidirectional desktop <-> cloud sync. Per-entity toggles: projects, settings, skills, agents, MCP configs, keybindings, memory, hooks, archives. File watcher with conflict diff modal.
+- **`SyncEngine.js`** - Bidirectional desktop <-> cloud sync. 12 entities, one toggle each: `settings`, `projects`, `timetracking`, `mcp`, `skills`, `agents`, `memory` (global `CLAUDE.md`), `hooks`, `plugins`, `knowledge` (the global knowledge base), `workspaces` (the workspace KB) and `context` (context packs + prompt templates, together because they are the two halves of the `@context` / `@prompt` mentions). File watchers with a conflict diff modal; a file that does not exist yet is watched through its parent directory, since watching nothing meant the first one the user created was never pushed until restart. The server's `ALLOWED_ENTITIES` (`cloud/src/cloud/EntityStore.ts`) is a hardcoded allowlist, so **a new entity type needs the relay redeployed** or it answers 400; a type it rejects is parked for the session with that reason rather than retried, and repeated push failures back off 2s, 4s, 8s to a 5 min cap.
+- **Per-item sync selection** (`src/shared/sync-selection.js`, `settings.cloudSyncItems`) - `skills`, `agents`, `knowledge`, `workspaces` and `context` are chosen item by item, not only whole. Three rules, each of which removes a class of bug:
+  - **Absent means included.** Only an explicit `false` holds an item back, so a skill created tomorrow travels without being ticked and the map lists nothing but exceptions.
+  - **Unticking is never destructive.** An excluded item is left out of the payload *and* of the deletion markers, and a write skips it: it stays as it is here, in the cloud and on the other machine. `syncMeta` records what was actually applied, which is what stops the next read mistaking an untick for a deletion.
+  - **The selection is shared, never per machine.** It rides in `settings`, so both machines filter identically and agree on the entity hash. A per-machine selection cannot work over one blob per entity - each machine would see a hash it disagrees with and push its own version back, forever. Making it per machine means one entity per item on the relay, not a filter.
+
+  The lists are read over `cloud:sync-items` (`syncEngine.listItems()`) from the **unfiltered** local payload, since the held-back items are exactly the ones the user needs to see in order to tick them again, and the Cloud panel loads them on first open - reading every skill is ~800 KiB.
 - **Cross-machine notifications** - Desktop notifications when a cloud session finishes.
 - **Session resume from cloud** - Pick up any session from another machine.
 
@@ -828,7 +834,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 363 unit test files (jsdom environment)
+npm test                    # Run all 364 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -837,7 +843,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 363 test files
+- **Framework:** Jest with jsdom, 364 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**
