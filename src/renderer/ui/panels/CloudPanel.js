@@ -180,6 +180,22 @@ function buildHtml(settings) {
                   <span>${t('cloud.syncSkills')}</span>
                 </label>
                 <label class="cp-sync-toggle-row">
+                  <input type="checkbox" data-sync-key="cloudSyncAgents" ${settings.cloudSyncAgents !== false ? 'checked' : ''}>
+                  <span>${t('cloud.syncAgents')}</span>
+                </label>
+                <label class="cp-sync-toggle-row">
+                  <input type="checkbox" data-sync-key="cloudSyncKnowledge" ${settings.cloudSyncKnowledge !== false ? 'checked' : ''}>
+                  <span>${t('cloud.syncKnowledge')}</span>
+                </label>
+                <label class="cp-sync-toggle-row">
+                  <input type="checkbox" data-sync-key="cloudSyncWorkspaces" ${settings.cloudSyncWorkspaces !== false ? 'checked' : ''}>
+                  <span>${t('cloud.syncWorkspaces')}</span>
+                </label>
+                <label class="cp-sync-toggle-row">
+                  <input type="checkbox" data-sync-key="cloudSyncContext" ${settings.cloudSyncContext !== false ? 'checked' : ''}>
+                  <span>${t('cloud.syncContext')}</span>
+                </label>
+                <label class="cp-sync-toggle-row">
                   <input type="checkbox" data-sync-key="cloudSyncMemory" ${settings.cloudSyncMemory !== false ? 'checked' : ''}>
                   <span>${t('cloud.syncMemory')}</span>
                 </label>
@@ -192,7 +208,21 @@ function buildHtml(settings) {
                   <span>${t('cloud.syncPlugins')}</span>
                 </label>
               </div>
+
+              <!-- Item by item. Loaded on first open: reading every skill is
+                   ~800 KiB of payload, not something to pay for on each paint. -->
+              <details class="cp-sync-items" id="cp-sync-items">
+                <summary class="cp-sync-items-toggle">${t('cloud.syncItemsTitle')}</summary>
+                <p class="cp-sync-items-hint">${t('cloud.syncItemsHint')}</p>
+                <div class="cp-sync-items-body" id="cp-sync-items-body">
+                  <div class="cp-empty">${t('cloud.syncItemsLoading')}</div>
+                </div>
+              </details>
             </details>
+
+            <!-- Per-entity failures: a push that only reached console.error is
+                 a push the user never knew had stopped. -->
+            <div class="cp-sync-errors" id="cp-sync-errors" style="display:none"></div>
 
             <!-- Conflicts -->
             <div class="cp-conflicts" id="cp-conflicts" style="display:none">
@@ -698,6 +728,33 @@ function setupHandlers(context) {
   }
 
   // Per-entity toggles
+  const itemsSection = document.getElementById('cp-sync-items');
+  if (itemsSection) {
+    itemsSection.addEventListener('toggle', () => {
+      if (itemsSection.open) _loadSyncItems();
+    });
+  }
+
+  const itemsBody = document.getElementById('cp-sync-items-body');
+  if (itemsBody) {
+    // Delegated: the rows are rebuilt on each load and run to dozens of boxes.
+    itemsBody.addEventListener('change', (event) => {
+      const input = event.target.closest('input[data-item-type]');
+      if (!input) return;
+      _writeSelection(input.dataset.itemType, [{ id: input.dataset.itemId, included: input.checked }]);
+    });
+
+    itemsBody.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-items-set]');
+      if (!button) return;
+      const type = button.dataset.itemsType;
+      const included = button.dataset.itemsSet === 'all';
+      const inputs = [...itemsBody.querySelectorAll('input[data-item-type="' + type + '"]')];
+      inputs.forEach(input => { input.checked = included; });
+      _writeSelection(type, inputs.map(input => ({ id: input.dataset.itemId, included })));
+    });
+  }
+
   document.querySelectorAll('[data-sync-key]').forEach(toggle => {
     toggle.addEventListener('change', () => {
       settings[toggle.dataset.syncKey] = toggle.checked;
@@ -729,6 +786,88 @@ function setupHandlers(context) {
     _renderConflicts(conflicts);
   });
 
+  /** Persist one or many item choices, then repaint that group's counter. */
+  function _writeSelection(type, changes) {
+    let map = settings.cloudSyncItems;
+    for (const change of changes) map = setItemIncluded(map, type, change.id, change.included);
+    if (map && Object.keys(map).length) settings.cloudSyncItems = map;
+    else delete settings.cloudSyncItems;
+    saveSettings(settings);
+    _updateItemCount(type);
+  }
+
+  async function _loadSyncItems() {
+    const body = document.getElementById('cp-sync-items-body');
+    if (!body || body.dataset.loaded === 'yes') return;
+    body.dataset.loaded = 'yes';
+    try {
+      _renderSyncItems((await api.cloud.syncItems()) || {});
+    } catch (err) {
+      body.dataset.loaded = '';
+      body.innerHTML = '<div class="cp-empty">' + _escapeHtml(_ipcErrorMessage(err)) + '</div>';
+    }
+  }
+
+  function _renderSyncItems(groups) {
+    const body = document.getElementById('cp-sync-items-body');
+    if (!body) return;
+
+    const sections = SELECTABLE_TYPES.map(type => {
+      const group = groups[type];
+      if (!group) return '';
+      const label = _escapeHtml(SYNC_ENTITY_LABELS[type] ? t(SYNC_ENTITY_LABELS[type]) : type);
+
+      // An entity whose local copy could not be read says so here, rather than
+      // an empty list that would read as "nothing to choose".
+      if (!Array.isArray(group)) {
+        return `<div class="cp-sync-item-group">
+          <div class="cp-sync-item-head"><span class="cp-sync-item-name">${label}</span></div>
+          <div class="cp-sync-item-error">${_escapeHtml(String(group.error))}</div>
+        </div>`;
+      }
+      if (!group.length) {
+        return `<div class="cp-sync-item-group">
+          <div class="cp-sync-item-head">
+            <span class="cp-sync-item-name">${label}</span>
+            <span class="cp-sync-item-empty">${t('cloud.syncItemsEmpty')}</span>
+          </div>
+        </div>`;
+      }
+
+      const rows = group.map(item => `
+        <label class="cp-sync-item-row">
+          <input type="checkbox" data-item-type="${_escapeHtml(type)}" data-item-id="${_escapeHtml(item.id)}" ${item.included ? 'checked' : ''}>
+          <span>${_escapeHtml(item.label)}</span>
+        </label>`).join('');
+
+      return `<div class="cp-sync-item-group">
+        <div class="cp-sync-item-head">
+          <span class="cp-sync-item-name">${label}</span>
+          <span class="cp-sync-item-count" data-count="${_escapeHtml(type)}">${_itemCountText(group.filter(item => item.included).length, group.length)}</span>
+          <span class="cp-sync-item-actions">
+            <button class="cp-btn-sm cp-btn-ghost" data-items-set="all" data-items-type="${_escapeHtml(type)}">${t('cloud.syncItemsAll')}</button>
+            <button class="cp-btn-sm cp-btn-ghost" data-items-set="none" data-items-type="${_escapeHtml(type)}">${t('cloud.syncItemsNone')}</button>
+          </span>
+        </div>
+        <div class="cp-sync-item-list">${rows}</div>
+      </div>`;
+    }).filter(Boolean).join('');
+
+    body.innerHTML = sections || `<div class="cp-empty">${t('cloud.syncItemsEmpty')}</div>`;
+  }
+
+  function _itemCountText(included, total) {
+    return t('cloud.syncItemsCount', { included, total });
+  }
+
+  function _updateItemCount(type) {
+    const body = document.getElementById('cp-sync-items-body');
+    const counter = body && body.querySelector('[data-count="' + type + '"]');
+    if (!counter) return;
+    const inputs = [...body.querySelectorAll('input[data-item-type="' + type + '"]')];
+    counter.textContent = _itemCountText(inputs.filter(input => input.checked).length, inputs.length);
+  }
+
   function _updateSyncUI(status) {
     const dot = document.getElementById('cp-sync-dot');
     const text = document.getElementById('cp-sync-text');
@@ -757,6 +896,40 @@ function setupHandlers(context) {
         badge.style.display = 'none';
       }
     }
+
+    _renderSyncErrors(status.entityErrors);
+  }
+
+  // An entity's label is the one its own toggle carries, so the failure row and
+  // the checkbox the user would reach for always read the same.
+  const SYNC_ENTITY_LABELS = {
+    settings: 'cloud.syncSettings', projects: 'cloud.syncProjects',
+    timetracking: 'cloud.syncTimeTracking', mcp: 'cloud.syncMcp',
+    skills: 'cloud.syncSkills', agents: 'cloud.syncAgents',
+    memory: 'cloud.syncMemory', hooks: 'cloud.syncHooks',
+    plugins: 'cloud.syncPlugins', knowledge: 'cloud.syncKnowledge',
+    workspaces: 'cloud.syncWorkspaces', context: 'cloud.syncContext',
+  };
+
+  /** Name what stopped syncing and why, one row per entity. */
+  function _renderSyncErrors(errors) {
+    const container = document.getElementById('cp-sync-errors');
+    if (!container) return;
+
+    const rows = Object.entries(errors || {});
+    if (!rows.length) {
+      container.style.display = 'none';
+      container.innerHTML = '';
+      return;
+    }
+
+    container.style.display = '';
+    container.innerHTML = rows.map(([type, message]) => `
+      <div class="cp-sync-error-row">
+        <span class="cp-sync-error-type">${_escapeHtml(SYNC_ENTITY_LABELS[type] ? t(SYNC_ENTITY_LABELS[type]) : type)}</span>
+        <span class="cp-sync-error-msg">${_escapeHtml(String(message))}</span>
+      </div>
+    `).join('');
   }
 
   function _renderConflicts(conflicts) {

@@ -703,6 +703,142 @@
 
 /* Conflicts */
 
+/* ── Item-by-item sync selection ── */
+/* One list per entity, inside the sync settings. Dense on purpose: 29 skills
+   and 13 agents have to be scannable without the section owning the panel. */
+.cp-sync-items {
+  margin-top: 10px;
+  border-top: 1px solid var(--border-color);
+  padding-top: 10px;
+}
+
+.cp-sync-items-toggle {
+  cursor: pointer;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.cp-sync-items-toggle:hover {
+  color: var(--text-primary);
+}
+
+.cp-sync-items-hint {
+  margin: 6px 0 10px;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.cp-sync-items-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cp-sync-item-group {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.cp-sync-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--bg-tertiary);
+}
+
+.cp-sync-item-name {
+  font-size: var(--font-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.cp-sync-item-count {
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-sync-item-empty {
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+
+.cp-sync-item-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+
+.cp-sync-item-error {
+  padding: 7px 10px;
+  font-size: var(--font-xs);
+  color: var(--danger);
+}
+
+/* Capped and scrollable: a 29-row list must not push the conflicts and the
+   sync status off the screen. */
+.cp-sync-item-list {
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.cp-sync-item-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.cp-sync-item-row:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.cp-sync-item-row input {
+  flex: 0 0 auto;
+}
+
+/* ── Per-entity sync failures ── */
+/* One row per entity that stopped syncing, with the reason. Styled as a notice
+   rather than a banner: the sync dot already carries the alarm, this says why. */
+.cp-sync-errors {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cp-sync-error-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 12px;
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  border-radius: var(--radius-sm);
+}
+
+.cp-sync-error-type {
+  flex: 0 0 auto;
+  font-size: var(--font-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.cp-sync-error-msg {
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+
 .cp-conflicts {
   margin-top: 10px;
 }
