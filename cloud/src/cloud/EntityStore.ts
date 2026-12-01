@@ -7,6 +7,7 @@ import { withKeyLock } from '../store/locks';
 const ALLOWED_ENTITIES = [
   'settings', 'projects', 'timetracking', 'mcp',
   'skills', 'agents', 'memory', 'hooks', 'plugins',
+  'knowledge', 'workspaces', 'context',
 ] as const;
 
 export type EntityType = typeof ALLOWED_ENTITIES[number];
