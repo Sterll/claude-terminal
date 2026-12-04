@@ -1150,12 +1150,11 @@ body.ct-ambient .chat-input-wrapper {
 
 /* ── The session column slides, and its sections fold smoothly ────────────
    The column is an overlay on the right of the conversation, not a flex
-   item, so opening and closing never re-lay anything out. It slides on a
-   transform; the conversation makes room on a transform too (half the
-   column's width, never more than its own left margin, so text is never
-   pushed off screen), and the input follows it. Only GPU work per frame,
-   whatever the length of the transcript. The collapsed rail fades out under
-   an opening column and back in once it has left. Transitions, not
+   item, and it slides on a transform: only GPU work per frame, whatever the
+   length of the transcript. The transcript's box makes room for it in one
+   step (see below: a transform would leave the transcript's scrollbar under
+   the column), and the input bar follows on a transform. The collapsed rail
+   fades out under an opening column and back in once it has left. Transitions, not
    keyframes: a click halfway through reverses from where it is. Sections
    fold by animating their height to and from `auto` (interpolate-size). */
 .chat-body { position: relative; }
@@ -1195,34 +1194,38 @@ body.chat-side-collapsed .chat-side {
   transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.22s ease 0.06s, visibility 0s linear 0.3s;
 }
 
-/* The conversation side-steps the open column, on a transform. The step is
-   measured on the chat view itself (a size container), so the transcript and
-   the input bar move by exactly the same amount: half the column, never more
-   than the margin beside the centred column. */
+/* The transcript ends where the open column begins, at every width. The
+   column is an overlay, so a transcript that only stepped aside on a
+   transform (or made room with padding) kept its box, and its scrollbar,
+   under the column: a long session could only be climbed back with the
+   wheel. Its box narrows instead (one layout, not animated), and the lanes
+   centred in it move over on their own: by half the column when there is
+   room, narrower when there is not, never under it. 340px is the column
+   (.chat-side in chat.css), 40px the rail beside the transcript that it
+   covers. */
+body:not(.chat-side-collapsed) .chat-view:is(:not(.brief-off), .has-tasks, .has-git, .has-tickets) > .chat-body > .chat-messages {
+  margin-right: calc(340px - 40px);
+}
+
+/* The input bar, which the column does not cover, side-steps it on a
+   transform. The step is measured on the chat view itself (a size
+   container): half the column, never more than the margin beside the
+   centred column. */
 .chat-view { container-type: inline-size; }
 
-.chat-body > .chat-messages,
 .chat-view > .chat-input-area {
   transition: transform 0.36s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-body.ct-chat-comfortable:not(.chat-side-collapsed) .chat-view:is(:not(.brief-off), .has-tasks, .has-git, .has-tickets) > :is(.chat-body > .chat-messages, .chat-input-area),
-body.ct-chat-comfortable:not(.chat-side-collapsed) .chat-view:is(:not(.brief-off), .has-tasks, .has-git, .has-tickets) > .chat-body > .chat-messages {
+body.ct-chat-comfortable:not(.chat-side-collapsed) .chat-view:is(:not(.brief-off), .has-tasks, .has-git, .has-tickets) > .chat-input-area {
   transform: translateX(calc(-1 * min(154px, max(0px, (100cqw - 880px) / 2 - 32px))));
 }
 
-body.ct-chat-narrow:not(.chat-side-collapsed) .chat-view:is(:not(.brief-off), .has-tasks, .has-git, .has-tickets) > .chat-input-area,
-body.ct-chat-narrow:not(.chat-side-collapsed) .chat-view:is(:not(.brief-off), .has-tasks, .has-git, .has-tickets) > .chat-body > .chat-messages {
+body.ct-chat-narrow:not(.chat-side-collapsed) .chat-view:is(:not(.brief-off), .has-tasks, .has-git, .has-tickets) > .chat-input-area {
   transform: translateX(calc(-1 * min(154px, max(0px, (100cqw - 720px) / 2 - 32px))));
 }
 
-/* Full-width conversation: there is no margin to step into, so it narrows
-   (one layout, not animated). */
-body:not(.ct-chat-comfortable):not(.ct-chat-narrow):not(.chat-side-collapsed) .chat-view:is(:not(.brief-off), .has-tasks, .has-git, .has-tickets) .chat-body > .chat-messages {
-  padding-right: calc(20px + 308px + 12px);
-}
-
-body.reduce-motion :is(.chat-side, .chat-side-rail, .chat-body > .chat-messages, .chat-view > .chat-input-area) { transition: none; }
+body.reduce-motion :is(.chat-side, .chat-side-rail, .chat-view > .chat-input-area) { transition: none; }
 
 .chat-side { interpolate-size: allow-keywords; }
 
