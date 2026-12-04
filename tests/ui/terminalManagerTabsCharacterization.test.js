@@ -547,6 +547,42 @@ describe('TerminalManager tabs (characterization)', () => {
       state.getTerminal('t1').chatView?.destroy();
     });
 
+    it("lets a paste reach the chat input once the tab's terminal is gone", async () => {
+      seedTab('t1', { ptyId: 'pty-1', claudeSessionId: 'sess-live' });
+      const wrapper = document.querySelector('.terminal-wrapper[data-id="t1"]');
+      // What createTerminal leaves on the wrapper: paste, Ctrl+Shift+V/C and
+      // right-click, all routed to the PTY. The wrapper survives the switch.
+      manager._bindTerminalInput(wrapper, { getSelection: () => '', clearSelection() {} }, 't1');
+
+      await manager.switchTerminalMode('t1');
+
+      const input = wrapper.querySelector('.chat-input');
+      const reached = jest.fn();
+      input.addEventListener('paste', reached);
+      const execCommand = document.execCommand;
+      document.execCommand = jest.fn();
+      calls.length = 0;
+      try {
+        const paste = new Event('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(paste, 'clipboardData', { value: { items: [], getData: () => 'hello' } });
+        input.dispatchEvent(paste);
+        const rightClick = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        input.dispatchEvent(rightClick);
+        await flush();
+
+        // Before the fix the wrapper's capture listener cancelled the paste
+        // before the input saw it and sent it to the killed PTY instead.
+        expect(reached).toHaveBeenCalledTimes(1);
+        expect(document.execCommand).toHaveBeenCalledWith('insertText', false, 'hello');
+        expect(rightClick.defaultPrevented).toBe(false);
+        expect(calls.filter(c => c.namespace === 'terminal' && c.method === 'input')).toEqual([]);
+        expect(calls.filter(c => c.method === 'clipboardRead')).toEqual([]);
+      } finally {
+        document.execCommand = execCommand;
+        state.getTerminal('t1').chatView?.destroy();
+      }
+    });
+
     it('refuses to switch a basic tab', async () => {
       seedTab('t1', { isBasic: true });
 
