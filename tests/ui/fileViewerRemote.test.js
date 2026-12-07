@@ -78,7 +78,7 @@ describe('FileViewer on a remote file', () => {
   test('an image comes from the local remote-cache copy, as a file:// URL', async () => {
     await FileViewer.render(container, `${ROOT}/img/logo.png`, { project: { id: 'p-api', path: ROOT } });
     expect(sshFs).toHaveBeenCalledWith({ op: 'cacheMedia', path: `${ROOT}/img/logo.png` });
-    expect(container.querySelector('.fv-media img').getAttribute('src')).toBe(`file:///${CACHE_FILE.replace(/^\//, '')}`);
+    expect(container.querySelector('.fv-media img').getAttribute('src').split('?')[0]).toBe(`file:///${CACHE_FILE.replace(/^\//, '')}`);
     expect(syncCalls()).toEqual([]);
   });
 
@@ -135,7 +135,7 @@ describe('openFileTab on a remote file', () => {
     await manager.openFileTab(`${ROOT}/img/logo.png`, { id: 'p-api', path: ROOT });
     expect(sshFs.mock.calls.map(c => c[0].op)).toEqual(['stat', 'cacheMedia']);
     const img = document.querySelector('.file-wrapper .file-viewer-media img');
-    expect(img.getAttribute('src')).toBe(`file:///${CACHE_FILE.replace(/^\//, '')}`);
+    expect(img.getAttribute('src').split('?')[0]).toBe(`file:///${CACHE_FILE.replace(/^\//, '')}`);
     expect(syncCalls()).toEqual([]);
   });
 

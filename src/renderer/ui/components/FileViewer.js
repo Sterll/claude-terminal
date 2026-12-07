@@ -151,7 +151,8 @@ async function _bodyHtml(filePath, change, mode, diffMode) {
   }
 
   const ext = extOf(filePath);
-  const fileUrl = 'file:///' + filePath.replace(/\\/g, '/').replace(/^\//, '');
+  // Fresh on every paint, so the reload button shows the file as it is now.
+  const fileUrl = projectFs.fileUrl(filePath, { fresh: true });
 
   const remote = projectFs.isRemote(filePath);
 
@@ -164,7 +165,7 @@ async function _bodyHtml(filePath, change, mode, diffMode) {
         // image: the CSP stays as it is.
         try {
           const local = await projectFs.mediaPath(filePath);
-          return `<div class="fv-media"><img src="${escapeHtml(projectFs.fileUrl(local))}" alt="${escapeHtml(remotePath.toPosix(filePath))}" draggable="false" /></div>`;
+          return `<div class="fv-media"><img src="${escapeHtml(projectFs.fileUrl(local, { fresh: true }))}" alt="${escapeHtml(remotePath.toPosix(filePath))}" draggable="false" /></div>`;
         } catch (e) {
           return `<div class="fv-empty fv-error">${escapeHtml(e.message)}</div>`;
         }

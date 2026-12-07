@@ -205,9 +205,24 @@ async function mediaPath(p) {
   return res.localPath;
 }
 
-/** The file:// URL of a local path, the way the viewers have always built it. */
-function fileUrl(localPath) {
-  return 'file:///' + String(localPath).replace(/\\/g, '/').replace(/^\//, '');
+let _freshSeq = 0;
+
+/**
+ * The file:// URL of a local path, the way the viewers have always built it.
+ *
+ * `{ fresh: true }` appends a query unique to this call. Blink keeps decoded
+ * images in a memory cache keyed by URL for the life of the document, so a
+ * second `<img>` on the same file:// URL shows the bytes of the first load
+ * even after the file was rewritten: re-reading a regenerated PNG showed the
+ * old picture. The file loader ignores the query, so the file is still found.
+ * @param {string} localPath
+ * @param {{ fresh?: boolean }} [opts]
+ */
+function fileUrl(localPath, opts) {
+  const url = 'file:///' + String(localPath).replace(/\\/g, '/').replace(/^\//, '');
+  if (!opts || !opts.fresh) return url;
+  _freshSeq += 1;
+  return `${url}?v=${Date.now().toString(36)}${_freshSeq.toString(36)}`;
 }
 
 /**

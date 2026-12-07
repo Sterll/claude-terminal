@@ -32,6 +32,18 @@ describe('local paths keep the objects they always had', () => {
     expect(sshFs).not.toHaveBeenCalled();
   });
 
+  test('fileUrl is unchanged by default and unique per call when fresh', () => {
+    expect(projectFs.fileUrl('C:\\x\\a.png')).toBe('file:///C:/x/a.png');
+    expect(projectFs.fileUrl('/home/me/a.png')).toBe('file:///home/me/a.png');
+    const first = projectFs.fileUrl('C:\\x\\a.png', { fresh: true });
+    const second = projectFs.fileUrl('C:\\x\\a.png', { fresh: true });
+    // Blink caches a decoded image by URL: the same file read twice must not
+    // share one, or a rewritten file shows its old bytes.
+    expect(first).not.toBe(second);
+    expect(first.split('?')[0]).toBe('file:///C:/x/a.png');
+    expect(first).toMatch(/\?v=[0-9a-z]+$/);
+  });
+
   test('a local project leaves tool paths alone', () => {
     expect(projectFs.toProjectUri('/etc/hosts', { path: '/home/me/app' })).toBe('/etc/hosts');
     expect(projectFs.toProjectUri('/home/y/api/a.js', { path: ROOT })).toBe(`${ROOT}/a.js`);

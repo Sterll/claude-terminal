@@ -4380,13 +4380,15 @@ class ChatView extends BaseComponent {
         try { localImage = await projectFs.mediaPath(remoteReadPath); } catch { /* too large or host away */ }
         if (!localImage) return `<div class="chat-tool-content-path">${escapeHtml(path)} ${_openFileBtn(path)}</div>`;
         return `<div class="chat-tool-content-path">${escapeHtml(path)} ${_openFileBtn(path)}</div>
-          <div class="chat-inline-images"><div class="chat-inline-img-wrap"><img src="${escapeHtml(projectFs.fileUrl(localImage))}" class="chat-inline-img" alt="${escapeHtml(path)}" loading="lazy"></div></div>`;
+          <div class="chat-inline-images"><div class="chat-inline-img-wrap"><img src="${escapeHtml(projectFs.fileUrl(localImage, { fresh: true }))}" class="chat-inline-img" alt="${escapeHtml(path)}" loading="lazy"></div></div>`;
       }
 
       if (IMAGE_EXTS.has(ext) && path) {
-        const fileUrl = 'file:///' + path.replace(/\\/g, '/');
+        // Fresh URL: a Read of a file rewritten since an earlier Read must
+        // show the new bytes, not Blink's cached decode of the same URL.
+        const fileUrl = projectFs.fileUrl(path, { fresh: true });
         return `<div class="chat-tool-content-path">${escapeHtml(path)} ${_openFileBtn(path)}</div>
-          <div class="chat-inline-images"><div class="chat-inline-img-wrap"><img src="${fileUrl}" class="chat-inline-img" alt="${escapeHtml(path)}" loading="lazy"></div></div>`;
+          <div class="chat-inline-images"><div class="chat-inline-img-wrap"><img src="${escapeHtml(fileUrl)}" class="chat-inline-img" alt="${escapeHtml(path)}" loading="lazy"></div></div>`;
       }
 
       if (BINARY_EXTS.has(ext)) {
@@ -4842,12 +4844,12 @@ class ChatView extends BaseComponent {
     const wrap = document.createElement('div');
     wrap.className = 'chat-inline-images';
     paths.forEach(p => {
-      const fileUrl = 'file:///' + p.replace(/\\/g, '/').replace(/^\/\//, '/');
+      const fileUrl = projectFs.fileUrl(p.replace(/^\/\//, '/'), { fresh: true });
       const imgWrap = document.createElement('div');
       imgWrap.className = 'chat-inline-img-wrap';
       // No `onerror` here: the capturing 'error' listener on messagesEl owns
       // it, because a property does not survive the pruner's rebuild.
-      imgWrap.innerHTML = `<img src="${fileUrl}" class="chat-inline-img" alt="${escapeHtml(p)}" loading="lazy">`;
+      imgWrap.innerHTML = `<img src="${escapeHtml(fileUrl)}" class="chat-inline-img" alt="${escapeHtml(p)}" loading="lazy">`;
       wrap.appendChild(imgWrap);
     });
     container.appendChild(wrap);

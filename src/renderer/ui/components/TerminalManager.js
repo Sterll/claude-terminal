@@ -4051,7 +4051,11 @@ class TerminalManager extends BaseComponent {
     wrapper.dataset.id = id;
 
     let viewerBody;
-    const fileUrl = `file:///${(mediaLocalPath || filePath).replace(/\\/g, '/').replace(/^\//, '')}`;
+    const fileUrl = projectFs.fileUrl(mediaLocalPath || filePath);
+    // Fresh for the <img>/<video>/<audio> tags: Blink caches them by URL, so a
+    // file reopened after a rewrite would show the old bytes. The PDF and 3D
+    // loaders resolve sibling resources from the plain URL and keep it.
+    const mediaUrl = projectFs.fileUrl(mediaLocalPath || filePath, { fresh: true });
 
     if (isRemoteFile && isMedia && !mediaLocalPath) {
       // The preview download failed (too large, host away): say why.
@@ -4062,18 +4066,18 @@ class TerminalManager extends BaseComponent {
     } else if (isImage) {
       viewerBody = `
     <div class="file-viewer-media">
-      <img src="${fileUrl}" alt="${escapeHtml(fileName)}" draggable="false" />
+      <img src="${escapeHtml(mediaUrl)}" alt="${escapeHtml(fileName)}" draggable="false" />
     </div>`;
     } else if (isVideo) {
       viewerBody = `
     <div class="file-viewer-media">
-      <video controls src="${fileUrl}"></video>
+      <video controls src="${escapeHtml(mediaUrl)}"></video>
     </div>`;
     } else if (isAudio) {
       viewerBody = `
     <div class="file-viewer-media file-viewer-media-audio">
       <svg viewBox="0 0 24 24" fill="currentColor" width="64" height="64" style="opacity:0.3"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
-      <audio controls src="${fileUrl}"></audio>
+      <audio controls src="${escapeHtml(mediaUrl)}"></audio>
     </div>`;
     } else if (isPdf) {
       viewerBody = `
