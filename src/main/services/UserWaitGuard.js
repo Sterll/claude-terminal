@@ -142,18 +142,4 @@ function createUserWaitGuard({ log = (...a) => console.warn(...a) } = {}) {
   return { hooks };
 }
 
-/**
- * Two SDK hook maps as one: each event keeps every matcher of both.
- * @param {...Object} maps
- */
-function mergeHooks(...maps) {
-  const out = {};
-  for (const map of maps) {
-    for (const [event, matchers] of Object.entries(map || {})) {
-      out[event] = [...(out[event] || []), ...(matchers || [])];
-    }
-  }
-  return out;
-}
-
-module.exports = { createUserWaitGuard, mergeHooks, waitsOnUser, PROMPT, BLOCK_REASON };
+module.exports = { createUserWaitGuard, waitsOnUser, PROMPT, BLOCK_REASON };

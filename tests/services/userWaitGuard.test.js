@@ -7,7 +7,7 @@
  * one nobody saw.
  */
 
-const { createUserWaitGuard, mergeHooks, waitsOnUser, PROMPT, BLOCK_REASON } = require('../../src/main/services/UserWaitGuard');
+const { createUserWaitGuard, waitsOnUser, PROMPT, BLOCK_REASON } = require('../../src/main/services/UserWaitGuard');
 const { isUserActionTool } = require('../../src/shared/user-action');
 const userAction = require('../../resources/mcp-servers/tools/user-action');
 
@@ -74,16 +74,6 @@ describe('the hooks of a tab session', () => {
     expect(PROMPT).toMatch(/request_user_action/);
     expect(PROMPT).not.toMatch(/—/);
     expect(BLOCK_REASON).not.toMatch(/—/);
-  });
-});
-
-test('hook maps merge per event, keeping every matcher', () => {
-  const a = { PreToolUse: [{ matcher: 'Bash', hooks: [1] }], PostToolUse: [{ hooks: [2] }] };
-  const b = { PreToolUse: [{ matcher: 'mcp__.*', hooks: [3] }], Stop: [{ hooks: [4] }] };
-  expect(mergeHooks(a, b, null)).toEqual({
-    PreToolUse: [{ matcher: 'Bash', hooks: [1] }, { matcher: 'mcp__.*', hooks: [3] }],
-    PostToolUse: [{ hooks: [2] }],
-    Stop: [{ hooks: [4] }],
   });
 });
 
