@@ -6,6 +6,7 @@
 
 const { t } = require('../../i18n');
 const { can } = require('../../../shared/remote-capabilities');
+const { SELECTABLE_TYPES, setItemIncluded } = require('../../../shared/sync-selection');
 
 let _ctx = null;
 let _sessionsInterval = null;
