@@ -2,6 +2,36 @@
 
 All notable changes to Claude Terminal are documented in this file.
 
+## [1.4.1] - 2026-12-08
+
+### Added
+- **Chat**: a session that needs you says so. A question asked in prose is turned into a question card, a new `request_user_action` tool shows an action card handled the same way, and a tab whose background tasks are still running shows a hollow dot and counts as working (#281)
+- **Cloud sync**: choose what syncs item by item. Skills, agents, global knowledge, workspaces and context packs each have their own toggle and a list with all/none, and a category that stopped syncing says so next to its toggle
+- **Cloud sync**: global knowledge, workspaces and context packs now sync. A self-hosted relay needs updating to accept them; an older one is detected and those categories are set aside with the reason
+- **Command palette**: a search pill in the titlebar opens it, so it is no longer reachable only by keyboard
+
+### Changed
+- **Control Tower**: live sessions are grouped by what they need from you (waiting, working, resting), and a permission, question or plan is settled in place
+- **Dashboard**: every section is drawn the same way, metric tiles show the last seven days, and Pull and Push say how many commits they will move
+- **Companion**: the pixel Claude stays hidden until you say you want it, in the setup wizard or in a one-time question
+- **Telemetry**: anonymous telemetry is on by default for new installs, but nothing is sent until a first-launch notice has been shown, with its own Disable button. Error reports stay off until you turn them on, and a choice to disable is never reversed
+- **Chat**: a conversation width saved by the old default is moved to full width once; a width picked afterwards is kept
+
+### Fixed
+- **Cloud sync**: a skill linked into `~/.claude/skills` no longer stops every skill from syncing, and a machine that syncs for the first time no longer overwrites the cloud copy
+- **MCP**: `plugin_install`, `plugin_uninstall`, `marketplace_install` and `marketplace_uninstall` now actually install and uninstall, instead of reporting work that never ran
+- **MCP**: `plugin_list` and `plugin_catalog` read installed plugins and marketplaces in the format the CLI writes, instead of always answering "No plugins installed"
+- **MCP**: `tab_wait_any` returns when a watched tab is closed instead of waiting for its timeout (#272)
+- **Chat**: pasting reaches the input of a tab that was switched from terminal mode (#266)
+- **Chat**: the transcript's scrollbar is no longer hidden under the session side column (#267)
+- **Chat**: an image read again after being rewritten shows its new content
+- **Settings**: the accounts list updates when an account is connected (#270)
+- **Tickets**: a link written to `issue-links.json` from outside the app shows without reopening the session (#274), and a ticket key typed in the search comes first (#275)
+
+### Performance
+- **Startup**: the dashboards of every project are no longer loaded one second after launch, which cost several seconds of main-process work on a long project list
+- **Dashboard**: the line count is reused while HEAD has not moved, instead of reading every source file again at each launch
+
 ## [1.4.0] - 2026-11-27
 
 ### Added
