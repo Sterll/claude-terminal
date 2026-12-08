@@ -124,6 +124,9 @@ function registerIssueTrackerHandlers() {
     suggested: await issueDetection.service().observeText(key, text, source, evidence),
   })));
 
+  // A session that links a ticket edits the file itself: its tab follows.
+  issueLinks.watch();
+
   // Claude's tracker tool calls in chat sessions. Terminal sessions come through the hooks.
   issueDetection.service().attachChat(require('../services/ChatService'));
 }

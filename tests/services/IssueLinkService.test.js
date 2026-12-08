@@ -170,3 +170,69 @@ test('concurrent writes to one session keep every link', async () => {
   await Promise.all([links.link('s', ENG142), links.link('s', ENG155), links.suggest('s', { ref: 'linear:ENG-1' })]);
   expect((await links.get('s')).map((l) => l.ref).sort()).toEqual(['linear:ENG-1', ENG142.ref, ENG155.ref]);
 });
+
+describe('writes made to the file by another process', () => {
+  /** What a Claude session does when asked to link a ticket: edit the file. */
+  const writeOutside = (mutate) => {
+    const store = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+    mutate(store);
+    fs.writeFileSync(storePath, JSON.stringify(store, null, 2));
+  };
+
+  test('are broadcast for the sessions they changed, and only those', async () => {
+    await links.link('sess-1', ENG142);
+    await links.link('sess-2', ENG155);
+    expect(await links.checkOutsideWrites()).toEqual([]); // the baseline
+    broadcast.mockClear();
+    writeOutside((store) => {
+      store.sessions['sess-2'].links[0].status = 'dismissed';
+      store.sessions['sess-3'] = { links: [{ ...ENG142, source: 'manual', status: 'linked' }] };
+    });
+    expect(await links.checkOutsideWrites()).toEqual(['sess-2', 'sess-3']);
+    expect(broadcast.mock.calls).toEqual([['sess-2'], ['sess-3']]);
+    expect(statusOf(await links.get('sess-3'), ENG142.ref)).toBe('linked');
+  });
+
+  test('our own writes are not announced a second time', async () => {
+    await links.checkOutsideWrites();
+    await links.link('sess-1', ENG142);
+    await links.rekey('tab:7', 'sess-1');
+    await links.copy('sess-1', 'sess-fork');
+    broadcast.mockClear();
+    expect(await links.checkOutsideWrites()).toEqual([]);
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  test('a write of ours that carries an outside change still announces that change', async () => {
+    await links.link('sess-1', ENG142);
+    await links.checkOutsideWrites();
+    writeOutside((store) => { store.sessions['sess-2'] = { links: [{ ...ENG155, source: 'manual', status: 'linked' }] }; });
+    await links.link('sess-1', ENG155); // reads the file, outside change included
+    broadcast.mockClear();
+    expect(await links.checkOutsideWrites()).toEqual(['sess-2']);
+  });
+
+  test('a file caught mid-write is read again later, not taken for an empty store', async () => {
+    await links.link('sess-1', ENG142);
+    await links.checkOutsideWrites();
+    fs.writeFileSync(storePath, '{"version": 1, "sessions": {"sess-1": ');
+    expect(await links.checkOutsideWrites()).toEqual([]);
+    expect(broadcast).toHaveBeenCalledTimes(1); // the link, nothing since
+    fs.writeFileSync(storePath, JSON.stringify({ version: 1, sessions: {} }));
+    expect(await links.checkOutsideWrites()).toEqual(['sess-1']);
+  });
+
+  test('watch() polls the file and broadcasts what changed', async () => {
+    await links.link('sess-1', ENG142);
+    const stop = links.watch({ intervalMs: 20 });
+    try {
+      await links.checkOutsideWrites(); // let the baseline settle
+      broadcast.mockClear();
+      writeOutside((store) => { store.sessions['sess-1'].links[0].status = 'dismissed'; });
+      for (let i = 0; i < 100 && !broadcast.mock.calls.length; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(broadcast).toHaveBeenCalledWith('sess-1');
+    } finally {
+      stop();
+    }
+  });
+});
