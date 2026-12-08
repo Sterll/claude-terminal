@@ -2231,9 +2231,6 @@ class SettingsPanel extends BasePanel {
       });
     }
 
-    // Claude accounts section — wire async list + actions
-    this._wireAccountsSection(container);
-
     container.querySelectorAll('.terminal-mode-card').forEach(card => {
       card.onclick = () => {
         container.querySelectorAll('.terminal-mode-card').forEach(c => c.classList.remove('selected'));
@@ -2532,6 +2529,12 @@ class SettingsPanel extends BasePanel {
     // registers a document-level listener and pushes its own cleanup, both of
     // which _runCleanups() would undo if this ran first.
     this._wireSettingsSearch(container);
+
+    // Same reason: the accounts list follows `accounts-changed`, and that
+    // subscription is a cleanup too. Wired before the teardown, it was removed
+    // by this very render, so an account connected from Settings only showed
+    // up once the panel was rendered again.
+    this._wireAccountsSection(container);
 
     const closeDropdowns = () => container.querySelectorAll('.settings-dropdown.open').forEach(d => d.classList.remove('open'));
     document.addEventListener('click', closeDropdowns);
