@@ -1,0 +1,145 @@
+'use strict';
+
+/**
+ * A chat session that waits on the user must say so through a tool, or the
+ * app cannot tell: a turn that ends on a question or on instructions in
+ * prose leaves the tab looking at rest, its dot green, and nothing tells the
+ * user that the session waits on them.
+ *
+ * Three things hold a tab's session to that:
+ *
+ *   - PROMPT, appended to its system prompt: questions and decisions go
+ *     through AskUserQuestion, things only the user can do through
+ *     `request_user_action` (shared/user-action.js).
+ *   - A PreToolUse hook on `request_user_action`: it always reaches the
+ *     permission prompt (`ask`), whatever the permission mode or the allow
+ *     rules, because that prompt *is* the wait. The input is marked `shown`
+ *     so the MCP tool can tell an answer from a call nobody saw (a CLI tab).
+ *   - A Stop hook: a turn whose last words wait on the user in prose (a
+ *     question, a "tell me when it's done") is sent back once to ask it with
+ *     the right tool. The model decides whether it was waiting at all; the
+ *     test below only picks the turns worth asking, and the second stop of a
+ *     turn always goes through, so a session cannot loop on it.
+ *
+ * A failure here never holds a session up: the hook then lets it through.
+ */
+
+const { isUserActionTool } = require('../../shared/user-action');
+
+const PROMPT = [
+  '# Waiting on the user',
+  'This session runs in a Claude Terminal tab. The app shows the user which sessions wait on them, but only when the wait goes through a tool:',
+  '- To ask the user anything (a question, a choice, a go-ahead), use the AskUserQuestion tool. Never end a turn on a question written in prose, and do not close with an offer such as "want me to...?": if the next step needs their go-ahead, ask for it with AskUserQuestion.',
+  '- When only the user can do something (create an API key or an account, run a command on their own machine, sign in somewhere, change a setting in a web console), call the request_user_action tool with the steps. The session waits until they mark it done or say they cannot. Never ask them to paste a secret: tell them where to store it and read it from there.',
+  '- Otherwise, end your turn without asking anything.',
+].join('\n');
+
+const BLOCK_REASON = [
+  'Your reply ends by waiting on the user in prose (a question, a decision, or something for them to do). Claude Terminal cannot see that, so the session looks at rest and nobody knows it waits. Fix it now, without repeating your message:',
+  '- a question or a decision: ask it with the AskUserQuestion tool;',
+  '- something only the user can do (create a key, run a command on their machine, sign in, change a setting): call the request_user_action tool;',
+  '- if you are not waiting on the user after all, end your turn again without writing anything.',
+].join('\n');
+
+/** How much of the end of a reply is read: its last two paragraphs, outside code. */
+const TAIL_PARAGRAPHS = 2;
+
+// A question mark ends a question in every locale the app ships, the
+// full-width one in Chinese. Code and URLs are removed first: a `?` there
+// asks nothing.
+const QUESTION = /[?？](?=$|[\s*_)\]"'»”’.:!])/m;
+
+// Handing the next step to the user without a question mark, in English and
+// French, the languages these sessions are written in. Only phrasings that
+// hand something over: "confirme" or "de ton côté" also state facts
+// ("rien à faire de ton côté"), and each false hit costs the user a turn. A
+// miss costs nothing more than before this existed.
+const HANDOFF = [
+  /\blet me know\b/i,
+  /\btell me (?:when|once|if|which|what|whether)\b/i,
+  /\byour call\b/i,
+  /\b(?:once|when) you(?:'ve| have)? (?:done|run|created|added|set|pasted|finished|logged|signed)\b/i,
+  /\bplease (?:run|create|add|set|paste|click|open|log ?in|sign ?in|enable|install|confirm|approve)\b/i,
+  /\bwaiting (?:for|on) (?:you|your)\b/i,
+  /(?:^|[\s(])dis[- ]moi\b/i,
+  /(?:^|[\s(])dites[- ]moi\b/i,
+  /(?:^|[\s(])tiens[- ]moi au courant\b/i,
+  /(?:^|[\s(])à (?:toi|vous) de\b/i,
+  /(?:^|[\s(])(?:une fois|quand) (?:que )?(?:c'est|ce sera|tu as|vous avez) /i,
+  /(?:^|[\s(])(?:ton|votre) (?:feu vert|go)\b/i,
+  /(?:^|[\s(])si tu (?:dis|me dis|valides?|confirmes?)\b/i,
+  /(?:^|[\s(])j'attends (?:ton|votre|que)\b/i,
+];
+
+/**
+ * The end of a reply as the user reads it: prose only, last paragraphs.
+ * @param {string} text
+ */
+function tailOf(text) {
+  const prose = String(text || '')
+    .replace(/```[\s\S]*?(?:```|$)/g, '\n\n')
+    .replace(/`[^`\n]*`/g, ' ')
+    .replace(/\bhttps?:\/\/\S+/g, ' ');
+  const paragraphs = prose.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  return paragraphs.slice(-TAIL_PARAGRAPHS).join('\n\n');
+}
+
+/**
+ * Whether the end of a reply may wait on the user: a question, or the next
+ * step handed to them. Deliberately broad; the model has the last word.
+ * @param {string} text the turn's last assistant message
+ * @returns {'question'|'handoff'|null}
+ */
+function waitsOnUser(text) {
+  const tail = tailOf(text);
+  if (!tail) return null;
+  if (QUESTION.test(tail)) return 'question';
+  if (HANDOFF.some((re) => re.test(tail))) return 'handoff';
+  return null;
+}
+
+/**
+ * @param {Object} [deps]
+ * @param {(...args: any[]) => void} [deps.log]
+ */
+function createUserWaitGuard({ log = (...a) => console.warn(...a) } = {}) {
+  async function pre(input) {
+    try {
+      if (!isUserActionTool(input?.tool_name)) return {};
+      const toolInput = input?.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
+      return {
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'ask',
+          updatedInput: { ...toolInput, shown: true },
+        },
+      };
+    } catch (e) {
+      log('[UserWaitGuard] PreToolUse failed, letting the call through:', e?.message || e);
+      return {};
+    }
+  }
+
+  async function stop(input) {
+    try {
+      if (input?.stop_hook_active) return {};
+      if (!waitsOnUser(input?.last_assistant_message)) return {};
+      return { decision: 'block', reason: BLOCK_REASON };
+    } catch (e) {
+      log('[UserWaitGuard] Stop failed, letting the turn end:', e?.message || e);
+      return {};
+    }
+  }
+
+  /** The SDK hooks of one tab's session. */
+  function hooks() {
+    return {
+      PreToolUse: [{ matcher: 'mcp__.*', hooks: [pre] }],
+      Stop: [{ hooks: [stop] }],
+    };
+  }
+
+  return { hooks };
+}
+
+module.exports = { createUserWaitGuard, waitsOnUser, PROMPT, BLOCK_REASON };

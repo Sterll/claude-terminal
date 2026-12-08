@@ -862,6 +862,15 @@
   animation: pulse 1.5s infinite;
 }
 
+/* A turn that ended with background work still running for it (a wait, a
+   watcher, a background agent): not at rest, so not green, and not in a
+   turn either. A hollow accent ring. A need for the user still wins. */
+.terminal-tab.status-ready.background-running:not(.attention-input):not(.attention-error) .status-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  animation: pulse 2.4s infinite;
+}
+
 /* A session that needs the user, over whatever it is doing. Blue for an
    answer it waits on rather than the orange of the old waiting dot, which
    the default accent made one more "working". Red for a turn that failed.
