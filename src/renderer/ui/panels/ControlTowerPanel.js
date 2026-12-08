@@ -19,6 +19,7 @@
 
 const { t } = require('../../i18n');
 const { mountEmptyState } = require('../components/EmptyState');
+const { createModal, showModal, closeModal } = require('../components/Modal');
 const { escapeHtml } = require('../../utils');
 const { icon, sectionHeadHtml } = require('../../services/dashboard/briefing');
 
