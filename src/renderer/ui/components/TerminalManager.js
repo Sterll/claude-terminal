@@ -83,6 +83,7 @@ const { createMdRenderer, buildMdToc } = require('./terminal/markdownViewer');
 const { getBuiltinSystemPrompt } = require('../../services/BuiltinSystemPrompts');
 const { isRemoteProject, sameProject } = require('../../../shared/remote-capabilities');
 const { isRemotePath } = require('../../../shared/remote-path');
+const { isUserActionTool } = require('../../../shared/user-action');
 const { createRemoteTabs } = require('./terminal/remoteTab');
 
 // Lazy require to avoid circular dependency
@@ -1347,7 +1348,36 @@ class TerminalManager extends BaseComponent {
       tab.classList.toggle('attention-error', next === 'error');
       const dot = tab.querySelector('.status-dot');
       if (dot) {
-        if (next) dot.title = t(next === 'input' ? 'terminals.attentionInput' : 'terminals.attentionError');
+        if (next === 'input' && isUserActionTool(termData.pendingPermission?.tool)) dot.title = t('terminals.attentionAction');
+        else if (next) dot.title = t(next === 'input' ? 'terminals.attentionInput' : 'terminals.attentionError');
+        else if (termData.backgroundTasks > 0) dot.title = t('terminals.backgroundRunning', { count: termData.backgroundTasks });
+        else dot.removeAttribute('title');
+      }
+    }
+    if (this._callbacks.onRenderProjects) this._callbacks.onRenderProjects();
+  }
+
+  /**
+   * How many background tasks still run for a chat tab's session (a wait, a
+   * watcher, a background agent). Its turn is over but it is not at rest: it
+   * wakes when they end. The dot says so instead of the green of a tab at
+   * rest, and the project counts the session as working.
+   *
+   * @param {number|string} id
+   * @param {number} count
+   */
+  setTerminalBackgroundTasks(id, count) {
+    const termData = getTerminal(id);
+    if (!termData) return;
+    const next = Math.max(0, Number(count) || 0);
+    if ((termData.backgroundTasks || 0) === next) return;
+    updateTerminal(id, { backgroundTasks: next });
+    const tab = document.querySelector(`.terminal-tab[data-id="${id}"]`);
+    if (tab) {
+      tab.classList.toggle('background-running', next > 0);
+      const dot = tab.querySelector('.status-dot');
+      if (dot && !termData.attention) {
+        if (next) dot.title = t('terminals.backgroundRunning', { count: next });
         else dot.removeAttribute('title');
       }
     }
@@ -2991,7 +3021,7 @@ class TerminalManager extends BaseComponent {
     terminals.forEach(termData => {
       if (termData.project && (sameProject(termData.project, project) || (termData.parentProjectId && termData.parentProjectId === project.id)) && termData.type !== 'fivem' && termData.type !== 'webapp' && termData.type !== 'file' && !termData.isBasic) {
         total++;
-        if (termData.status === 'working') working++;
+        if (termData.status === 'working' || termData.backgroundTasks > 0) working++;
         if (termData.attention === 'input') input++;
         else if (termData.attention === 'error') error++;
       }
@@ -4633,6 +4663,7 @@ class TerminalManager extends BaseComponent {
       onCliSessionId: (cliId, previousId) => self._carrySessionName(previousId, cliId),
       onTabRename: (name) => self.updateTerminalTabName(id, name),
       onStatusChange: (status, substatus) => self._updateChatTerminalStatus(id, status, substatus),
+      onBackgroundChange: (count) => self.setTerminalBackgroundTasks(id, count),
       onModelChange: ({ family, tier }) => self._setChatTabModelTag(id, family, tier),
       onSwitchTerminal: (dir) => self._callbacks.onSwitchTerminal?.(dir),
       onSwitchProject: (dir) => self._callbacks.onSwitchProject?.(dir),
@@ -4768,6 +4799,7 @@ class TerminalManager extends BaseComponent {
         onCliSessionId: (cliId, previousId) => self._carrySessionName(previousId, cliId),
         onTabRename: (name) => self.updateTerminalTabName(id, name),
         onStatusChange: (status, substatus) => self._updateChatTerminalStatus(id, status, substatus),
+        onBackgroundChange: (count) => self.setTerminalBackgroundTasks(id, count),
         onModelChange: ({ family, tier }) => self._setChatTabModelTag(id, family, tier),
         onSwitchTerminal: (dir) => self._callbacks.onSwitchTerminal?.(dir),
         onSwitchProject: (dir) => self._callbacks.onSwitchProject?.(dir),

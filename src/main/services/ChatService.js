@@ -13,6 +13,8 @@ const AccountManager = require('./AccountManager');
 const UsageService = require('./UsageService');
 const chromeBridgeService = require('./ChromeBridgeService');
 const remoteControlService = require('./RemoteControlService');
+const { createUserWaitGuard, PROMPT: USER_WAIT_PROMPT } = require('./UserWaitGuard');
+const { isUserActionTool } = require('../../shared/user-action');
 const { getSdkCliPath, getSdkCliVersion } = require('../utils/sdkCli');
 const { isCliFailureText } = require('../../shared/cli-failure-text');
 const { isApiErrorMessage } = require('../../shared/api-error');
@@ -375,6 +377,8 @@ class ChatService {
     this.pendingPermissions = new Map();
     /** @type {Map<string, { resolve: Function, reject: Function, sessionId: string, timeoutId: any }>} */
     this.pendingElicitations = new Map();
+    // A tab's session waits on the user through a tool, never in prose.
+    this._userWaitGuard = createUserWaitGuard();
     /** @type {Map<string, { abortController: AbortController, type: string }>} */
     this.backgroundGenerations = new Map();
     /** @type {BrowserWindow|null} */
@@ -712,7 +716,7 @@ class ChatService {
    * @param {string[]} [params.disallowedTools] - Tools to withhold from the session.
    * @returns {Promise<string>} Session ID
    */
-  async startSession({ cwd, projectId = null, accountId = null, prompt, permissionMode = 'default', resumeSessionId = null, sessionId = null, images = [], documents = [], mentions = [], model = null, enable1MContext = false, forkSession = false, resumeSessionAt = null, resumeDropsTurn = null, effort = null, outputFormat = null, skills = null, systemPrompt = null, settingSources = null, maxTurns = null, cloud = false, cloudProjectName = null, userMessageUuid = null, persistSession = true, allowedTools = null, disallowedTools = null, remote = null, autoCompactWindow = null, hibernated = false }) {
+  async startSession({ cwd, projectId = null, accountId = null, prompt, permissionMode = 'default', resumeSessionId = null, sessionId = null, images = [], documents = [], mentions = [], model = null, enable1MContext = false, forkSession = false, resumeSessionAt = null, resumeDropsTurn = null, effort = null, outputFormat = null, skills = null, systemPrompt = null, settingSources = null, maxTurns = null, cloud = false, cloudProjectName = null, userMessageUuid = null, persistSession = true, allowedTools = null, disallowedTools = null, remote = null, autoCompactWindow = null, hibernated = false, tabId = null }) {
     if (!sessionId) sessionId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     // Cloud session: delegate to cloud server instead of local SDK
@@ -725,7 +729,7 @@ class ChatService {
     this.closeSession(sessionId);
     const abortController = new AbortController();
     // A plain resume keeps the CLI's id; until `init` confirms it, this is the only record of it.
-    const session = { abortController, cwd, projectId, resumedCliSessionId: (resumeSessionId && !forkSession) ? resumeSessionId : null };
+    const session = { abortController, cwd, projectId, resumedCliSessionId: (resumeSessionId && !forkSession) ? resumeSessionId : null, tabId: typeof tabId === 'string' && tabId ? tabId : null };
     this.sessions.set(sessionId, session);
     this._send('chat-initializing', { sessionId });
 
@@ -808,6 +812,13 @@ class ChatService {
           abortController.signal.throwIfAborted();
           return this._handlePermission(sessionId, toolName, input, opts);
         },
+        // Hooks rather than canUseTool: a tool the user allowed, or any tool
+        // under bypassPermissions, never reaches canUseTool. Only a tab's own
+        // session has them: only a tab has someone to wait on.
+        ...(session.tabId ? {
+          hooks: this._userWaitGuard.hooks(),
+          systemPrompt: this._appendSystemPrompt(systemPrompt || { type: 'preset', preset: 'claude_code' }, USER_WAIT_PROMPT),
+        } : {}),
         // MCP elicitation: a server requests structured input (form) or browser auth (url).
         // Forwarded to the renderer, which renders a form from the JSON schema.
         onElicitation: async (request, opts) => {
@@ -1139,8 +1150,10 @@ class ChatService {
    * Forwards to renderer and waits for user response.
    */
   async _handlePermission(sessionId, toolName, input, options) {
-    // These tools always require user interaction, never auto-approve
+    // These tools always require user interaction, never auto-approve.
+    // `request_user_action` is a wait on the user, as a question is.
     const INTERACTIVE_TOOLS = ['ExitPlanMode', 'EnterPlanMode', 'AskUserQuestion'];
+    const interactive = INTERACTIVE_TOOLS.includes(toolName) || isUserActionTool(toolName);
 
     // A user-configured `permissions.ask` rule forced this prompt (SDK 0.3.226+).
     // The rule IS the user's stated intent, so host-side auto-approval must not
@@ -1150,7 +1163,7 @@ class ChatService {
 
     // Auto-approve if session has alwaysAllow enabled (except interactive tools)
     const session = this.sessions.get(sessionId);
-    if (session?.alwaysAllow && !INTERACTIVE_TOOLS.includes(toolName) && !ruleForced) {
+    if (session?.alwaysAllow && !interactive && !ruleForced) {
       return { behavior: 'allow', updatedInput: input };
     }
 
@@ -1159,7 +1172,7 @@ class ChatService {
     // Plan reviews and questions exist to wait for the human — the CLI itself
     // waits on them indefinitely — so they never time out. Only ordinary tool
     // prompts auto-deny, so an unattended session does not block forever.
-    const timesOut = !INTERACTIVE_TOOLS.includes(toolName);
+    const timesOut = !interactive;
 
     return new Promise((resolve, reject) => {
       const timeoutId = timesOut ? setTimeout(() => {

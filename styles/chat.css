@@ -2158,6 +2158,48 @@ mark.chat-search-hit.current {
   border-color: rgba(59, 130, 246, 0.35);
 }
 
+/* Something only the user can do (request_user_action): theirs to act on */
+.chat-action-card {
+  border-color: rgba(var(--accent-rgb), 0.45);
+}
+
+.chat-action-card .chat-perm-icon {
+  color: var(--accent);
+}
+
+.chat-action-name {
+  margin: 0 0 6px;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.chat-action-steps {
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.chat-action-steps > :first-child { margin-top: 0; }
+.chat-action-steps > :last-child { margin-bottom: 0; }
+
+.chat-action-note {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 10px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  color: var(--text-primary);
+  font-size: var(--font-sm);
+  outline: none;
+}
+
+.chat-action-note:focus {
+  border-color: var(--accent);
+}
+
 .chat-perm-actions {
   display: flex;
   gap: 8px;

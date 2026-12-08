@@ -66,6 +66,7 @@ const { matchModel, resolveModelSelection, uncataloguedModelLabel, hasOneMContex
 const { PERMISSION_MODES, permissionModeInfo, modeFromSetting, settingFromMode } = require('../../../shared/permission-modes');
 const { contextTokensFromMessage, contextTokensFromUsage, contextWindowFromResult } = require('../../../shared/context-usage');
 const { parseTerminalCommand } = require('../../../shared/terminal-commands');
+const { isUserActionTool } = require('../../../shared/user-action');
 const ModelCatalog = require('../../services/ModelCatalogClient');
 const Discovery = require('../../services/discovery');
 
@@ -109,7 +110,7 @@ class ChatView extends BaseComponent {
 
   createChatView(wrapperEl, project, options = {}) {
     const api = this._api;
-  const { terminalId = null, resumeSessionId = null, forkSession = false, resumeSessionAt = null, resumeDropsTurn = null, skipPermissions = false, onTabRename = null, onStatusChange = null, onModelChange = null, onSwitchTerminal = null, onSwitchProject = null, onForkSession = null, onRunInTerminal = null, initialPrompt = null, initialModel = null, initialEffort = null, initialImages = null, onSessionStart = null, onCliSessionId = null, systemPrompt = null, builtinSystemPrompt = null, draftPrompt = null, initialTickets = null, background: openedInBackground = false } = options;
+  const { terminalId = null, resumeSessionId = null, forkSession = false, resumeSessionAt = null, resumeDropsTurn = null, skipPermissions = false, onTabRename = null, onStatusChange = null, onBackgroundChange = null, onModelChange = null, onSwitchTerminal = null, onSwitchProject = null, onForkSession = null, onRunInTerminal = null, initialPrompt = null, initialModel = null, initialEffort = null, initialImages = null, onSessionStart = null, onCliSessionId = null, systemPrompt = null, builtinSystemPrompt = null, draftPrompt = null, initialTickets = null, background: openedInBackground = false } = options;
   let sessionId = null;
   let destroyed = false;
   // Puts this tab's session to sleep once it has been idle long enough; see
@@ -123,6 +124,10 @@ class ChatView extends BaseComponent {
   // All starts (first prompt, account switch, fork retry) share tab ownership.
   async function startChatSession(params) {
     if (destroyed) return null;
+    // The tab's stable id: main gives a tab's session the hooks that make it
+    // wait on the user through a tool (main/services/UserWaitGuard.js).
+    const tabId = terminalId != null ? getTerminal(terminalId)?.tabId : null;
+    if (tabId && !params.tabId) params = { ...params, tabId };
     const result = await api.chat.start(params);
     if (destroyed) {
       if (result.success) api.chat.close({ sessionId: result.sessionId || params.sessionId });
@@ -4050,6 +4055,9 @@ class ChatView extends BaseComponent {
       btn.classList.add('chosen');
       card.classList.add('resolved', 'allowed');
       const inputData = JSON.parse(card.dataset.toolInput || '{}');
+      // An action card hands the user's note to the tool with the call.
+      const note = card.querySelector('.chat-action-note')?.value?.trim();
+      if (note) inputData.note = note;
       result = { behavior: 'allow', updatedInput: inputData };
       if (action === 'always-allow') {
         // Use SDK suggestions for granular permissions (e.g. acceptEdits).
@@ -4082,7 +4090,11 @@ class ChatView extends BaseComponent {
     } else {
       // deny or deny-send: include feedback message if provided
       const feedbackInput = card.querySelector('.chat-perm-feedback-input');
-      const message = feedbackInput?.value?.trim() || 'User denied this action';
+      const feedback = feedbackInput?.value?.trim();
+      // What the model reads back, so in English like the rest of the protocol.
+      const message = card.classList.contains('chat-action-card')
+        ? `The user cannot do it${feedback ? `: ${feedback}` : '.'} Do not wait for it: find another way, or say what stays blocked.`
+        : feedback || 'User denied this action';
       card.querySelector('.chat-perm-btn.deny')?.classList.add('chosen');
       card.classList.add('resolved', 'denied');
       result = { behavior: 'deny', message };
@@ -6572,6 +6584,11 @@ class ChatView extends BaseComponent {
       return;
     }
 
+    if (isUserActionTool(toolName)) {
+      appendUserActionCard(data);
+      return;
+    }
+
     const detail = getToolDisplayInfo(toolName, input);
     const el = document.createElement('div');
     el.className = 'chat-perm-card';
@@ -6620,6 +6637,58 @@ class ChatView extends BaseComponent {
       </div>
     `;
     messagesEl.appendChild(el);
+    el.querySelector('.chat-perm-feedback-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handlePermissionClick(el.querySelector('[data-action="deny-send"]'));
+      }
+    });
+    requestAnimationFrame(() => {
+      el.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    });
+  }
+
+  // ── User action card ──
+  // Something only the user can do (shared/user-action.js). A permission card
+  // underneath, so it waits, reminds and settles like one: "Done" allows the
+  // call with the user's note, "I can't" refuses it with their reason.
+  function appendUserActionCard(data) {
+    const { requestId, toolName, input } = data;
+    const el = document.createElement('div');
+    el.className = 'chat-perm-card chat-action-card';
+    el.dataset.requestId = requestId;
+    el.dataset.toolName = toolName;
+    el.dataset.toolInput = JSON.stringify(input || {});
+    el.dataset.suggestions = '[]';
+
+    const title = typeof input?.title === 'string' ? input.title.trim() : '';
+    const steps = typeof input?.instructions === 'string' ? input.instructions.trim() : '';
+    el.innerHTML = `
+      <div class="chat-perm-header">
+        <div class="chat-perm-icon">${getToolIcon(toolName)}</div>
+        <span class="chat-perm-title">${escapeHtml(t('chat.userActionTitle'))}</span>
+      </div>
+      <div class="chat-perm-body">
+        ${title ? `<p class="chat-action-name">${escapeHtml(title)}</p>` : ''}
+        ${steps ? `<div class="chat-action-steps chat-msg-content">${renderMarkdown(steps)}</div>` : ''}
+        <input type="text" class="chat-action-note" placeholder="${escapeHtml(t('chat.userActionNotePlaceholder'))}" />
+      </div>
+      <div class="chat-perm-actions">
+        <button class="chat-perm-btn allow" data-action="allow">${escapeHtml(t('chat.userActionDone'))}</button>
+        <button class="chat-perm-btn deny" data-action="deny">${escapeHtml(t('chat.userActionCannot'))}</button>
+      </div>
+      <div class="chat-perm-feedback" style="display:none">
+        <input type="text" class="chat-perm-feedback-input" placeholder="${escapeHtml(t('chat.userActionCannotPlaceholder'))}" />
+        <button class="chat-perm-btn deny-send" data-action="deny-send">${escapeHtml(t('chat.userActionCannotSend'))}</button>
+      </div>
+    `;
+    messagesEl.appendChild(el);
+    el.querySelector('.chat-action-note')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handlePermissionClick(el.querySelector('[data-action="allow"]'));
+      }
+    });
     el.querySelector('.chat-perm-feedback-input')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -8789,10 +8858,12 @@ class ChatView extends BaseComponent {
     if (project.isCloud) return; // Cloud sessions bypass permissions
     removeThinkingIndicator();
     appendPermissionCard(data);
-    setStatus('waiting', t('chat.waitingForInput') || 'Waiting for input...');
+    const userAction = isUserActionTool(data.toolName);
 
     // Track pending permission on the terminal entry so MCP `tab_status`
-    // exposes it and `tab_wait` can resolve on `awaiting_permission`.
+    // exposes it and `tab_wait` can resolve on `awaiting_permission`. Before
+    // the status moves: the tab's flag reads it to tell an action from a
+    // question.
     if (terminalId) {
       try {
         let summary = '';
@@ -8810,6 +8881,8 @@ class ChatView extends BaseComponent {
         });
       } catch (_) {}
     }
+
+    setStatus('waiting', userAction ? t('chat.waitingForAction') : (t('chat.waitingForInput') || 'Waiting for input...'));
 
     // Fix #2: Permission timeout reminders
     const requestId = data.requestId;
@@ -8845,10 +8918,9 @@ class ChatView extends BaseComponent {
       if (!isNotificationsEnabled()) return;
       const card = _findPendingCard(requestId);
       if (card) {
-        api.notification?.show?.({
-          title: t('chat.permissionRequired'),
-          body: t('chat.permissionNotification', { tool: data.toolName }),
-        });
+        api.notification?.show?.(userAction
+          ? { title: t('chat.userActionTitle'), body: t('chat.userActionNotification', { title: data.input?.title || '' }) }
+          : { title: t('chat.permissionRequired'), body: t('chat.permissionNotification', { tool: data.toolName }) });
       }
     }, 60000);
 
@@ -9160,8 +9232,18 @@ class ChatView extends BaseComponent {
   });
 
   // A collapsed column is not reopened for a task: the strip pulses instead.
-  unsubscribers.push(backgroundTasksState.subscribe(() => renderTasks()));
+  // The tab's dot (TerminalManager.setTerminalBackgroundTasks): a session
+  // whose turn ended with work still running for it is not at rest.
+  let reportedRunning = 0;
+  function reportBackground() {
+    const running = tabTasks().filter(task => task.status === 'running').length;
+    if (running === reportedRunning) return;
+    reportedRunning = running;
+    try { onBackgroundChange?.(running); } catch (_) { /* the tab is gone */ }
+  }
+  unsubscribers.push(backgroundTasksState.subscribe(() => { renderTasks(); reportBackground(); }));
   renderTasks();
+  reportBackground();
   unsubscribers.push(() => { if (tasksTicker) clearInterval(tasksTicker); tasksTicker = null; });
 
   // ── Background task lifecycle (live task list with stop button) ──
