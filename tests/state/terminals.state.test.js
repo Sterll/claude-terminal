@@ -672,6 +672,25 @@ describe('phase 2 — subscribe-based wait (single tab)', () => {
     expect(r.ok).toBe(false);
   });
 
+  test('a tab closed during the wait ends it with status closed', async () => {
+    addTerminal(1, { tabId: 'tab_x', status: 'working', mode: 'chat' });
+    const p = waitForTab('tab_x', { timeoutMs: 5000 });
+    setTimeout(() => removeTerminal(1), 20);
+    const r = await p;
+    expect(r).toEqual({ ok: true, tabId: 'tab_x', status: 'closed', timedOut: false });
+  });
+
+  test('waits for the close alone when only closed is targeted', async () => {
+    addTerminal(1, { tabId: 'tab_x', status: 'working', mode: 'chat' });
+    const p = waitForTab('tab_x', { targetStatuses: ['closed'], timeoutMs: 5000 });
+    // Going idle is not what the caller asked for.
+    setTimeout(() => updateTerminal(1, { status: 'ready' }), 20);
+    setTimeout(() => removeTerminal(1), 60);
+    const r = await p;
+    expect(r.status).toBe('closed');
+    expect(r.timedOut).toBe(false);
+  });
+
   // The regression this guards: tab_send is followed immediately by tab_wait,
   // but ChatView.handleSend() only flips the tab to `working` a few ticks later.
   // Matching the interim `idle` reported the work finished before it started.
@@ -725,6 +744,29 @@ describe('phase 2 — subscribe-based wait (any)', () => {
     addTerminal(2, { tabId: 'tab_b', status: 'working', mode: 'chat' });
     const r = await waitForAny(['tab_a', 'tab_b'], { timeoutMs: 60 });
     expect(r.timedOut).toBe(true);
+  });
+
+  // The regression: a closed tab was skipped, so a wait whose tabs were all
+  // closed sat until its timeout and came back `timedOut, tabId: null`.
+  test('resolves on the first watched tab that is closed', async () => {
+    addTerminal(1, { tabId: 'tab_a', status: 'working', mode: 'chat' });
+    addTerminal(2, { tabId: 'tab_b', status: 'working', mode: 'chat' });
+    const started = Date.now();
+    const p = waitForAny(['tab_a', 'tab_b'], { timeoutMs: 5000 });
+    setTimeout(() => removeTerminal(2), 20);
+    const r = await p;
+    expect(r).toEqual({ ok: true, tabId: 'tab_b', status: 'closed', timedOut: false });
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  test('fails at once on an id that is unknown when the wait starts', async () => {
+    addTerminal(1, { tabId: 'tab_a', status: 'working', mode: 'chat' });
+    const started = Date.now();
+    const r = await waitForAny(['tab_a', 'tab_gone'], { timeoutMs: 5000 });
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('Tab not found: tab_gone');
+    expect(r.tabId).toBe('tab_gone');
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 });
 
