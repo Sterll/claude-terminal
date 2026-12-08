@@ -34,6 +34,33 @@ describe('queries reach Linear with the right meaning', () => {
     expect(await keysOf({ text: 'eng-142' })).toEqual(['ENG-142']);
   });
 
+  test('a key comes first, ahead of the newer issues that mention it, and only once', async () => {
+    // ENG-117 is old; its siblings, updated since, all name it in their description.
+    for (const key of ['ENG-142', 'ENG-139', 'ENG-137']) fixture.patch(key, { description: `Follows ENG-117.` });
+    const c = client();
+    const first = await c.listIssues(normalizeQuery({ text: 'eng-117', limit: 2 }), null);
+    expect(first.issues.map((i) => i.key)).toEqual(['ENG-117', 'ENG-142']);
+    const keys = first.issues.map((i) => i.key);
+    for (let next = first.next; next;) {
+      const page = await c.listIssues(normalizeQuery({ text: 'eng-117', limit: 2 }), next);
+      keys.push(...page.issues.map((i) => i.key));
+      next = page.next;
+    }
+    expect(keys).toEqual(['ENG-117', 'ENG-142', 'ENG-139', 'ENG-137']);
+    // Said out loud, the number alone does the same.
+    expect((await c.listIssues(normalizeQuery({ text: '117', limit: 2 }), null)).issues[0].key).toBe('ENG-117');
+    // In every order the search offers.
+    for (const sort of ['priority', 'due', 'created']) {
+      expect((await c.listIssues(normalizeQuery({ text: 'ENG-117', limit: 2, sort }), null)).issues[0].key).toBe('ENG-117');
+    }
+  });
+
+  test('a key outside the other filters is not brought back by them', async () => {
+    fixture.patch('ENG-142', { description: 'Follows ENG-117.' });
+    // ENG-117 is done: asking for started issues only leaves its sibling.
+    expect(await keysOf({ text: 'ENG-117', stateCategories: ['started'] })).toEqual(['ENG-142']);
+  });
+
   test('text shaped like a key is still searched as text', async () => {
     expect(await keysOf({ text: 'utf-8' })).toEqual(['ENG-139']);
     expect(await keysOf({ text: 'UTF-8' })).toEqual(['ENG-139']);

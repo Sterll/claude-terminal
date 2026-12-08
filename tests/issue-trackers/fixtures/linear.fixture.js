@@ -386,9 +386,15 @@ async function fetch(url, init = {}) {
   return reply(200, { data });
 }
 
+/** Change a seeded issue for one test; reset() restores it. */
+function patch(identifier, fields) {
+  Object.assign(issues.find((i) => i.identifier === identifier), fields);
+}
+
 module.exports = {
   secret: SECRET,
   unknownKey: 'ENG-99999',
   fetch,
   reset,
+  patch,
 };
