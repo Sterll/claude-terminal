@@ -267,6 +267,26 @@ function toIssue(node) {
 }
 
 /**
+ * The issue a search text names when it is shaped like a key: `ENG-142`, or
+ * `142`, which is how people say a key out loud (that number, in any team).
+ * Something shaped like a key is still searched as text too: "utf-8" and
+ * "covid-19" are words before they are keys.
+ */
+function keyClause(text) {
+  const key = /^([A-Za-z][A-Za-z0-9]{0,9})-(\d{1,7})$/.exec(text || '');
+  if (key) return { team: { key: { eqIgnoreCase: key[1] } }, number: { eq: Number(key[2]) } };
+  if (/^\d{1,7}$/.test(text || '')) return { number: { eq: Number(text) } };
+  return null;
+}
+
+/** Whether an issue is the one a key-shaped search text names. */
+function isNamedBy(text, identifier) {
+  const t = String(text || '').toUpperCase();
+  const id = String(identifier || '').toUpperCase();
+  return /^\d+$/.test(t) ? Number(id.slice(id.lastIndexOf('-') + 1)) === Number(t) : id === t;
+}
+
+/**
  * The provider-neutral query as a Linear `IssueFilter`. Each clause is pushed
  * into one `and`, so filters combine the way the filter bar shows them.
  *
@@ -278,12 +298,8 @@ function buildIssueFilter(q) {
 
   if (q.text) {
     const text = [{ title: { containsIgnoreCase: q.text } }, { description: { containsIgnoreCase: q.text } }];
-    // Something shaped like a key finds that issue, and still searches the
-    // text: "utf-8" and "covid-19" are words before they are keys.
-    const key = /^([A-Za-z][A-Za-z0-9]{0,9})-(\d{1,7})$/.exec(q.text);
-    if (key) text.unshift({ team: { key: { eqIgnoreCase: key[1] } }, number: { eq: Number(key[2]) } });
-    // "4504" is how people say XCP-4504 out loud: the number, in any team.
-    else if (/^\d{1,7}$/.test(q.text)) text.unshift({ number: { eq: Number(q.text) } });
+    const key = keyClause(q.text);
+    if (key) text.unshift(key);
     and.push({ or: text });
   }
 
@@ -512,13 +528,23 @@ function createClient({ secret, fetch }) {
     },
 
     async listIssues(query, cursor) {
+      // A key typed in the search is that issue, first. Ranked by date with
+      // the issues whose description mentions it, it fell off the page as
+      // soon as enough of its siblings did. Found on its own on the first
+      // page, it is left out of every page of the rest.
+      const key = keyClause(query.text);
+      const named = key && !cursor
+        ? (await issuePage(withClause(buildIssueFilter({ ...query, text: '' }), key), query.limit, null)).nodes
+        : [];
+      const rest = { ...query, limit: Math.max(1, query.limit - named.length) };
       let page;
-      if (query.sort === 'priority') page = await priorityPage(query, readCursor(cursor, 'priority'));
-      else if (query.sort === 'due') page = await duePage(query, readCursor(cursor, 'due'));
-      else page = await issuePage(buildIssueFilter(query), query.limit, cursor, query.sort === 'created' ? 'createdAt' : 'updatedAt');
-      const counts = await subIssueCounts(page.nodes);
+      if (query.sort === 'priority') page = await priorityPage(rest, readCursor(cursor, 'priority'));
+      else if (query.sort === 'due') page = await duePage(rest, readCursor(cursor, 'due'));
+      else page = await issuePage(buildIssueFilter(rest), rest.limit, cursor, query.sort === 'created' ? 'createdAt' : 'updatedAt');
+      const nodes = key ? [...named, ...page.nodes.filter((n) => !isNamedBy(query.text, n.identifier))] : page.nodes;
+      const counts = await subIssueCounts(nodes);
       return {
-        issues: page.nodes.map((n) => withProgress(toIssue(n), n, counts)),
+        issues: nodes.map((n) => withProgress(toIssue(n), n, counts)),
         next: page.next && typeof page.next === 'object' ? JSON.stringify(page.next) : page.next,
       };
     },
