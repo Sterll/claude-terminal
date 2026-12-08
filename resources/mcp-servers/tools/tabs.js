@@ -188,14 +188,14 @@ const tools = [
   },
   {
     name: 'tab_wait',
-    description: 'Block until a tab reaches any of the target statuses (default: idle, awaiting_permission, error). Subscribe-based on the renderer side, no polling. Returns the final status snapshot. Useful for fan-out orchestration: kick work with tab_send, then tab_wait until each tab goes idle or stops on a permission prompt.',
+    description: 'Block until a tab reaches any of the target statuses (default: idle, awaiting_permission, error). Subscribe-based on the renderer side, no polling. Returns the final status snapshot. A tab that is closed during the wait ends it with status "closed", whether or not that status is listed, so list only "closed" to wait for a tab to go away. Useful for fan-out orchestration: kick work with tab_send, then tab_wait until each tab goes idle or stops on a permission prompt.',
     inputSchema: {
       type: 'object',
       properties: {
         tabId: { type: 'string', description: 'Stable tab identifier' },
         targetStatuses: {
           type: 'array',
-          items: { type: 'string', enum: ['idle', 'running', 'awaiting_permission', 'awaiting_input', 'error', 'done'] },
+          items: { type: 'string', enum: ['idle', 'running', 'awaiting_permission', 'awaiting_input', 'error', 'done', 'closed'] },
           description: 'Statuses that resolve the wait (default: idle, awaiting_permission, error).',
         },
         timeoutMs: { type: 'number', description: 'Max wait in ms (default 60000, max 600000).' },
@@ -205,14 +205,14 @@ const tools = [
   },
   {
     name: 'tab_wait_any',
-    description: 'Block until ANY of the given tabs reaches a target status. Returns the first tab that matched. Ideal for parallel orchestration: start N tabs, then tab_wait_any to grab the first that completes.',
+    description: 'Block until ANY of the given tabs reaches a target status. Returns the first tab that matched. A watched tab that is closed during the wait ends it with status "closed" and that tab\'s id, whether or not that status is listed. Every id must exist when the call starts. Ideal for parallel orchestration: start N tabs, then tab_wait_any to grab the first that completes.',
     inputSchema: {
       type: 'object',
       properties: {
         tabIds: { type: 'array', items: { type: 'string' }, description: 'Stable tab IDs to watch' },
         targetStatuses: {
           type: 'array',
-          items: { type: 'string', enum: ['idle', 'running', 'awaiting_permission', 'awaiting_input', 'error', 'done'] },
+          items: { type: 'string', enum: ['idle', 'running', 'awaiting_permission', 'awaiting_input', 'error', 'done', 'closed'] },
           description: 'Statuses that resolve the wait (default: idle, awaiting_permission, error).',
         },
         timeoutMs: { type: 'number', description: 'Max wait in ms (default 60000, max 600000).' },

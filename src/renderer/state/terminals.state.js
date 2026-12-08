@@ -293,11 +293,27 @@ function tabWaitMatches(td, targetStatuses, now = Date.now()) {
 }
 
 /**
+ * What a wait answers for a watched tab that is no longer there. A closed tab
+ * ends every wait, whatever `targetStatuses` says: it will never reach any of
+ * them, so waiting on would only turn a close into a timeout that reads as a
+ * slow tab.
+ * @param {string} tabId
+ * @returns {{ ok: true, tabId: string, status: 'closed', timedOut: false }}
+ */
+function closedWaitResult(tabId) {
+  return { ok: true, tabId, status: 'closed', timedOut: false };
+}
+
+/**
  * Block until a tab reaches one of `targetStatuses` (subscribe-based, no poll).
  *
  * A held-back `idle` schedules its own re-evaluation at the end of the grace
  * window, so a tab whose status never changes again still resolves promptly
  * instead of sitting until the caller's timeout.
+ *
+ * A tab that is unknown when the wait starts is an error (a wrong id, or a tab
+ * gone before the caller asked); one that disappears during the wait resolves
+ * it with status `closed`.
  *
  * @param {string} tabId
  * @param {{ targetStatuses?: string[], timeoutMs?: number }} [opts]
@@ -327,7 +343,7 @@ function waitForTabStatus(tabId, { targetStatuses = ['idle', 'awaiting_permissio
       if (done) return true;
       const current = getTerminalByTabId(tabId);
       if (!current) {
-        finish({ ok: false, error: `Tab closed while waiting: ${tabId}`, tabId });
+        finish(closedWaitResult(tabId));
         return true;
       }
       const m = tabWaitMatches(current.data, targetStatuses);
@@ -350,11 +366,14 @@ function waitForTabStatus(tabId, { targetStatuses = ['idle', 'awaiting_permissio
     unsubscribe = terminalsState.subscribe(() => { evaluate(); });
 
     timer = setTimeout(() => {
+      // State notifications are batched, so the tab may have closed or
+      // matched since the last one: look once more before calling it a timeout.
+      if (evaluate()) return;
       const current = getTerminalByTabId(tabId);
       finish({
         ok: true,
         tabId,
-        status: current ? deriveTabStatus(current.data) : 'done',
+        status: deriveTabStatus(current && current.data),
         timedOut: true,
       });
     }, Math.max(500, Math.min(Number(timeoutMs) || 60000, 10 * 60 * 1000)));
@@ -363,6 +382,14 @@ function waitForTabStatus(tabId, { targetStatuses = ['idle', 'awaiting_permissio
 
 /**
  * Block until ANY of `tabIds` reaches one of `targetStatuses`. First match wins.
+ *
+ * A watched tab that disappears during the wait is a match too, with status
+ * `closed`: skipping it used to leave a wait on tabs that were all closed
+ * sitting until its timeout, which read as slowness. An id that is unknown
+ * when the wait starts fails at once, as it does for `waitForTabStatus`: it is
+ * a wrong id or a tab the caller already lost, and either way the caller is
+ * better told now than left waiting on the others.
+ *
  * @param {string[]} tabIds
  * @param {{ targetStatuses?: string[], timeoutMs?: number }} [opts]
  * @returns {Promise<{ ok: boolean, tabId: string|null, status: string|null, timedOut?: boolean, error?: string }>}
@@ -371,6 +398,10 @@ function waitForAnyTabStatus(tabIds, { targetStatuses = ['idle', 'awaiting_permi
   const ids = Array.isArray(tabIds) ? tabIds.filter(Boolean) : [];
   return new Promise((resolve) => {
     if (!ids.length) return resolve({ ok: false, error: 'No tabIds provided' });
+    const missing = ids.filter(tid => !getTerminalByTabId(tid));
+    if (missing.length) {
+      return resolve({ ok: false, error: `Tab not found: ${missing.join(', ')}`, tabId: missing[0], status: null });
+    }
 
     let done = false;
     let timer = null;
@@ -391,7 +422,10 @@ function waitForAnyTabStatus(tabIds, { targetStatuses = ['idle', 'awaiting_permi
       let nextSettleAt = null;
       for (const tid of ids) {
         const f = getTerminalByTabId(tid);
-        if (!f) continue;
+        if (!f) {
+          finish(closedWaitResult(tid));
+          return true;
+        }
         const m = tabWaitMatches(f.data, targetStatuses);
         if (m.status !== 'idle') clearTabSend(f.data);
         if (m.matched) {
@@ -411,6 +445,7 @@ function waitForAnyTabStatus(tabIds, { targetStatuses = ['idle', 'awaiting_permi
     unsubscribe = terminalsState.subscribe(() => { evaluate(); });
 
     timer = setTimeout(() => {
+      if (evaluate()) return;
       finish({ ok: true, timedOut: true, status: null, tabId: null });
     }, Math.max(500, Math.min(Number(timeoutMs) || 60000, 10 * 60 * 1000)));
   });
