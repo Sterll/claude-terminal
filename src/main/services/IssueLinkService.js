@@ -23,9 +23,17 @@
  * that moved lands on the key it moved to, where the tab now listens. A
  * provisional entry that never moved (its tab closed before its first
  * message) is dropped after a week: nothing will ever read it again.
+ *
+ * The file is not this process's alone: a Claude session asked to link a
+ * ticket has no tool for it and edits the file itself. `watch()` follows such
+ * writes, so the tab sees them without being reopened: the file is polled,
+ * and each session whose entry changed since the last look is broadcast like
+ * a change of ours. Our own writes are remembered as they are made, so they
+ * are not broadcast twice.
  */
 
-const fsp = require('fs').promises;
+const fs = require('fs');
+const fsp = fs.promises;
 const path = require('path');
 const { dataDir } = require('../utils/paths');
 const { parseRef } = require('../../shared/issue-trackers');
@@ -39,6 +47,7 @@ const MAX_EVIDENCE = 300;
 const PROVISIONAL = 'tab:';
 const PROVISIONAL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_ALIASES = 500;
+const WATCH_INTERVAL_MS = 2000;
 
 function cleanKey(key) {
   return typeof key === 'string' && KEY.test(key) ? key : null;
@@ -62,6 +71,45 @@ function cleanLink(raw) {
 function createIssueLinkService({ storePath, now = () => new Date().toISOString(), broadcast = () => {} }) {
   let queue = Promise.resolve();
   const aliases = new Map(); // provisional key → the session id it moved to
+  let seen = null; // session key → its entry as JSON, as last written or noticed; null until watch()
+  let retry = null;
+
+  /** Our own writes to these keys: not news when the file is next looked at. */
+  function remember(store, ...keys) {
+    if (!seen) return;
+    for (const key of keys) {
+      if (store.sessions[key]) seen.set(key, JSON.stringify(store.sessions[key]));
+      else seen.delete(key);
+    }
+  }
+
+  /**
+   * Compare the file with what was last seen and broadcast each session whose
+   * entry differs. A read that fails (a writer caught mid-write) is retried
+   * rather than taken for an empty store.
+   */
+  function checkOutsideWrites() {
+    return exclusive(async () => {
+      let store;
+      try {
+        store = await readStore();
+      } catch {
+        clearTimeout(retry);
+        retry = setTimeout(checkOutsideWrites, WATCH_INTERVAL_MS);
+        retry.unref?.();
+        return [];
+      }
+      const current = new Map(Object.entries(store.sessions).map(([key, entry]) => [key, JSON.stringify(entry)]));
+      const changed = [];
+      if (seen) {
+        for (const [key, json] of current) if (seen.get(key) !== json) changed.push(key);
+        for (const key of seen.keys()) if (!current.has(key)) changed.push(key);
+      }
+      seen = current;
+      changed.forEach((key) => broadcast(key));
+      return changed;
+    });
+  }
 
   /** Where writes to `key` go: the key it was rekeyed to, if it was. */
   function resolveKey(key) {
@@ -135,6 +183,7 @@ function createIssueLinkService({ storePath, now = () => new Date().toISOString(
         store.sessions[key] = session;
         store.version = STORE_VERSION;
         await writeStore(store);
+        remember(store, key);
         broadcast(key);
       }
       return session.links.slice();
@@ -236,6 +285,7 @@ function createIssueLinkService({ storePath, now = () => new Date().toISOString(
         store.sessions[b] = target;
         delete store.sessions[a];
         await writeStore(store);
+        remember(store, a, b);
         broadcast(b);
         return true;
       });
@@ -262,6 +312,7 @@ function createIssueLinkService({ storePath, now = () => new Date().toISOString(
         target.updatedAt = now();
         store.sessions[b] = target;
         await writeStore(store);
+        remember(store, b);
         broadcast(b);
         return true;
       });
@@ -278,6 +329,21 @@ function createIssueLinkService({ storePath, now = () => new Date().toISOString(
       }
       return counts;
     },
+
+    /** Follow writes made to the file by other processes. Returns a stop function. */
+    watch({ intervalMs = WATCH_INTERVAL_MS } = {}) {
+      const onChange = (curr, prev) => {
+        if (curr.mtimeMs !== prev.mtimeMs || curr.size !== prev.size) checkOutsideWrites();
+      };
+      checkOutsideWrites(); // what is there now is the baseline, not news
+      fs.watchFile(storePath, { interval: intervalMs, persistent: false }, onChange);
+      return () => {
+        fs.unwatchFile(storePath, onChange);
+        clearTimeout(retry);
+      };
+    },
+
+    checkOutsideWrites,
   };
 }
 
