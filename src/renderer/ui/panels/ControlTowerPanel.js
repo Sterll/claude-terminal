@@ -21,6 +21,7 @@ const { t } = require('../../i18n');
 const { mountEmptyState } = require('../components/EmptyState');
 const { escapeHtml } = require('../../utils');
 const { icon, sectionHeadHtml } = require('../../services/dashboard/briefing');
+const { createModal, showModal, closeModal } = require('../components/Modal');
 
 // ── Internal state ──────────────────────────────────────────────────────────
 
