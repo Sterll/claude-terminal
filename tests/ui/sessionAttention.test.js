@@ -255,3 +255,111 @@ describe('chat status reaching the tab (ChatView)', () => {
     expect(last()).toEqual(['working', 'waiting']);
   });
 });
+
+// A chat tab whose turn is over while a background task still runs for it is
+// not at rest: its dot says so, and its project counts it as working. A tab
+// waiting on `request_user_action` gets its own tooltip.
+describe('background work on a tab (TerminalManager)', () => {
+  let manager, state, projectsState, rendered;
+
+  const seedTab = (id, data = {}) => {
+    state.addTerminal(id, {
+      name: 'Tab',
+      project: { id: 'p1', name: 'Test', path: '/tmp/test' },
+      projectIndex: 0,
+      mode: 'chat',
+      status: 'ready',
+      ...data,
+    });
+    const tab = document.createElement('div');
+    tab.className = 'terminal-tab status-ready';
+    tab.dataset.id = id;
+    tab.innerHTML = '<span class="status-dot"></span><span class="tab-name">Tab</span>';
+    document.getElementById('terminals-tabs').appendChild(tab);
+    return tab;
+  };
+
+  beforeEach(() => {
+    jest.resetModules();
+    window.electron_api = makeApiMock({}, []);
+    document.body.innerHTML = `
+      <div id="terminals-tabs"></div>
+      <div id="terminals-container"></div>
+      <div id="empty-terminals"></div>
+      <div id="terminals-filter"><span id="filter-project-name"></span></div>
+    `;
+    state = require('../../src/renderer/state/terminals.state');
+    ({ projectsState } = require('../../src/renderer/state/projects.state'));
+    projectsState.set({ ...projectsState.get(), projects: [{ id: 'p1', name: 'Test', path: '/tmp/test' }] });
+    const { TerminalManager } = require('../../src/renderer/ui/components/TerminalManager');
+    manager = new TerminalManager();
+    rendered = 0;
+    manager._callbacks.onRenderProjects = () => { rendered++; };
+  });
+
+  afterEach(() => {
+    try { state.clearAllTerminals(() => {}); } catch (_) { /* best effort */ }
+  });
+
+  it('marks the tab and titles its dot while background work runs', () => {
+    const tab = seedTab('t1');
+    manager.setTerminalBackgroundTasks('t1', 2);
+
+    expect(state.getTerminal('t1').backgroundTasks).toBe(2);
+    expect(tab.classList.contains('background-running')).toBe(true);
+    expect(tab.querySelector('.status-dot').title).toBe('Background work still running: 2');
+    expect(rendered).toBeGreaterThan(0);
+  });
+
+  it('goes back to rest when the count falls to 0', () => {
+    const tab = seedTab('t1');
+    manager.setTerminalBackgroundTasks('t1', 1);
+    manager.setTerminalBackgroundTasks('t1', 0);
+
+    expect(state.getTerminal('t1').backgroundTasks).toBe(0);
+    expect(tab.classList.contains('background-running')).toBe(false);
+    expect(tab.querySelector('.status-dot').hasAttribute('title')).toBe(false);
+  });
+
+  it('leaves the attention tooltip alone while the tab waits on the user', () => {
+    const tab = seedTab('t1');
+    manager.setTerminalAttention('t1', 'input');
+    manager.setTerminalBackgroundTasks('t1', 1);
+
+    expect(tab.classList.contains('background-running')).toBe(true);
+    expect(tab.querySelector('.status-dot').title).toBe('Waiting for your answer');
+  });
+
+  it('falls back to the background tooltip once the wait is over', () => {
+    const tab = seedTab('t1');
+    manager.setTerminalBackgroundTasks('t1', 1);
+    manager.setTerminalAttention('t1', 'input');
+    manager.setTerminalAttention('t1', null);
+
+    expect(tab.querySelector('.status-dot').title).toBe('Background work still running: 1');
+  });
+
+  it('gives a wait on request_user_action its own tooltip', () => {
+    const tab = seedTab('t1', { pendingPermission: { requestId: 'r1', tool: 'mcp__claude-terminal__request_user_action', summary: null } });
+    manager.setTerminalAttention('t1', 'input');
+
+    expect(tab.querySelector('.status-dot').title).toBe('Waiting for you to do something');
+  });
+
+  it('counts a tab with background work as working in its project', () => {
+    seedTab('t1');
+    seedTab('t2');
+    expect(manager.getTerminalStatsForProject(0)).toEqual({ total: 2, working: 0, input: 0, error: 0 });
+
+    manager.setTerminalBackgroundTasks('t1', 1);
+    expect(manager.getTerminalStatsForProject(0)).toEqual({ total: 2, working: 1, input: 0, error: 0 });
+
+    manager.setTerminalBackgroundTasks('t1', 0);
+    expect(manager.getTerminalStatsForProject(0)).toEqual({ total: 2, working: 0, input: 0, error: 0 });
+  });
+
+  it('ignores a tab that is gone', () => {
+    expect(() => manager.setTerminalBackgroundTasks('nope', 1)).not.toThrow();
+    expect(rendered).toBe(0);
+  });
+});
