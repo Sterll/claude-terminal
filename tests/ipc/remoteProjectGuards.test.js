@@ -191,3 +191,57 @@ describe('chat-start', () => {
     expect(mockChatService.startSession).toHaveBeenCalledWith(params);
   });
 });
+
+// The account-switch summary forks a session in a folder the renderer names:
+// main takes three non-empty strings and a cwd inside a granted local folder.
+describe('chat-handoff-summary', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { grant } = require('../../src/main/utils/rendererSecurity');
+  let project;
+  let valid;
+
+  beforeAll(() => {
+    project = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-handoff-ipc-'));
+    grant(project);
+  });
+  afterAll(() => fs.rmSync(project, { recursive: true, force: true }));
+  beforeEach(() => {
+    mockChatService.writeHandoffSummary = jest.fn(async () => 'the summary');
+    valid = { cwd: project, accountId: 'acc-2', resumeSessionId: 'sess-1', prompt: 'Summarize' };
+  });
+
+  test('writes the summary for a granted project folder', async () => {
+    await expect(invoke('chat-handoff-summary', valid)).resolves.toEqual({ success: true, summary: 'the summary' });
+    expect(mockChatService.writeHandoffSummary).toHaveBeenCalledWith(valid);
+  });
+
+  test.each([
+    ['a folder outside every grant', () => path.dirname(project)],
+    ['a remote project', () => URI],
+  ])('refuses %s as cwd', async (_label, cwd) => {
+    const res = await invoke('chat-handoff-summary', { ...valid, cwd: cwd() });
+    expect(res).toEqual({ success: false, error: expect.any(String) });
+    expect(mockChatService.writeHandoffSummary).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['cwd', 42],
+    ['cwd', ''],
+    ['resumeSessionId', { id: 'x' }],
+    ['resumeSessionId', '  '],
+    ['prompt', null],
+    ['prompt', ['a']],
+  ])('refuses a %s of %p', async (field, value) => {
+    const res = await invoke('chat-handoff-summary', { ...valid, [field]: value });
+    expect(res).toEqual({ success: false, error: expect.any(String) });
+    expect(mockChatService.writeHandoffSummary).not.toHaveBeenCalled();
+  });
+
+  test('refuses a missing payload', async () => {
+    const res = await invoke('chat-handoff-summary');
+    expect(res.success).toBe(false);
+    expect(mockChatService.writeHandoffSummary).not.toHaveBeenCalled();
+  });
+});
