@@ -1,0 +1,140 @@
+/**
+ * `terminal_create` (MCP) names a tab, gives it its first message and links
+ * its ticket in the same call.
+ *
+ * An agent opening a session used to get a tab named after the project and
+ * empty, then had to tab_send its first message and leave the ticket for the
+ * user to link. The tool now forwards `name`, `prompt` and `ticket` on the
+ * tabs/triggers pipeline; renderer.js passes them to
+ * TerminalManager.createTerminal, and the ticket key is resolved to a link by
+ * features/mcpTabTicket.js. Covered here minus the processes: the tool
+ * against a real data dir, the lookup against a fake tracker bridge.
+ */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { ticketForNewTab } = require('../../src/renderer/features/mcpTabTicket');
+
+const project = { id: 'p1', name: 'demo-app', path: '/code/demo-app' };
+
+describe('the MCP tool (resources/mcp-servers/tools/terminal.js)', () => {
+  let dataDir;
+  let terminal;
+  const triggerDir = () => path.join(dataDir, 'tabs', 'triggers');
+
+  /** Plays main and the renderer: takes the trigger the tool wrote and answers it. */
+  async function answerNextTrigger(payload) {
+    for (let i = 0; i < 100; i++) {
+      const [file] = fs.existsSync(triggerDir()) ? fs.readdirSync(triggerDir()) : [];
+      if (file) {
+        const trigger = JSON.parse(fs.readFileSync(path.join(triggerDir(), file), 'utf8'));
+        fs.unlinkSync(path.join(triggerDir(), file));
+        const respDir = path.join(dataDir, 'tabs', 'responses');
+        fs.mkdirSync(respDir, { recursive: true });
+        fs.writeFileSync(path.join(respDir, `${trigger.requestId}.json`), JSON.stringify(payload));
+        return trigger;
+      }
+      await new Promise(r => setTimeout(r, 20));
+    }
+    throw new Error('the tool never wrote a trigger');
+  }
+
+  beforeEach(() => {
+    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-mcp-create-'));
+    fs.writeFileSync(path.join(dataDir, 'projects.json'), JSON.stringify({ projects: [project], folders: [], rootOrder: ['p1'] }));
+    process.env.CT_DATA_DIR = dataDir;
+    jest.resetModules();
+    terminal = require('../../resources/mcp-servers/tools/terminal.js');
+  });
+
+  afterEach(() => {
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  });
+
+  test('it offers name, prompt and ticket', () => {
+    const props = terminal.tools.find(t => t.name === 'terminal_create').inputSchema.properties;
+    expect(Object.keys(props)).toEqual(expect.arrayContaining(['name', 'prompt', 'ticket']));
+  });
+
+  test('it forwards them to the app, and answers with the ticket it linked', async () => {
+    const call = terminal.handle('terminal_create', { project: 'demo-app', mode: 'chat', name: '  Release notes  ', prompt: 'Draft the notes', ticket: ' DEMO-101 ' });
+    const trigger = await answerNextTrigger({ ok: true, tabId: 'tab-9', mode: 'chat', projectId: 'p1', ticket: 'DEMO-101' });
+    expect(trigger).toMatchObject({ action: 'create', projectId: 'p1', mode: 'chat', name: 'Release notes', prompt: 'Draft the notes', ticket: 'DEMO-101' });
+    const res = await call;
+    expect(res.isError).toBeUndefined();
+    expect(JSON.parse(res.content[0].text)).toMatchObject({ tabId: 'tab-9', ticket: 'DEMO-101' });
+  });
+
+  test('a ticket the app could not link is said in the answer, the tab open all the same', async () => {
+    const call = terminal.handle('terminal_create', { project: 'demo-app', mode: 'chat', ticket: 'DEMO-999' });
+    await answerNextTrigger({ ok: true, tabId: 'tab-9', mode: 'chat', projectId: 'p1', ticketNote: 'Ticket DEMO-999 was not found in any connected tracker. The tab was opened without it.' });
+    const answer = JSON.parse((await call).content[0].text);
+    expect(answer.tabId).toBe('tab-9');
+    expect(answer).not.toHaveProperty('ticket');
+    expect(answer.ticketNote).toMatch(/DEMO-999 was not found/);
+  });
+
+  test('without them, the trigger is what it was', async () => {
+    const call = terminal.handle('terminal_create', { project: 'demo-app', mode: 'chat', name: '  ', prompt: '' });
+    const trigger = await answerNextTrigger({ ok: true, tabId: 'tab-9', mode: 'chat', projectId: 'p1' });
+    for (const key of ['name', 'prompt', 'ticket']) expect(trigger).not.toHaveProperty(key);
+    expect(JSON.parse((await call).content[0].text)).not.toHaveProperty('ticket');
+  });
+
+  test('a terminal tab takes a name, but a first message or a ticket is refused before anything opens', async () => {
+    const named = terminal.handle('terminal_create', { project: 'demo-app', name: 'Server' });
+    expect(await answerNextTrigger({ ok: true, tabId: 'tab-9', mode: 'terminal', projectId: 'p1' })).toMatchObject({ mode: 'terminal', name: 'Server' });
+    await named;
+
+    for (const extra of [{ prompt: 'npm test' }, { ticket: 'DEMO-101' }]) {
+      const res = await terminal.handle('terminal_create', { project: 'demo-app', mode: 'terminal', ...extra });
+      expect(res.isError).toBe(true);
+      expect(res.content[0].text).toMatch(/only apply to a chat tab/);
+    }
+    expect(fs.readdirSync(triggerDir())).toHaveLength(0);
+  });
+});
+
+describe('the ticket a new tab is linked to (features/mcpTabTicket.js)', () => {
+  const issue = { ref: 'linear:DEMO-101', key: 'DEMO-101', title: 'Release notes' };
+  const trackers = (found = { 'conn-b': issue }, connections = [{ id: 'conn-a' }, { id: 'conn-b' }]) => ({
+    connections: jest.fn(async () => ({ ok: true, connections })),
+    getIssue: jest.fn(async (connectionId, key) => (found[connectionId]?.key === key
+      ? { ok: true, issue: found[connectionId] }
+      : { ok: false, error: 'not found' })),
+  });
+
+  test('each connected tracker is asked in turn; the one that knows the key gives the link', async () => {
+    const issueTrackers = trackers();
+    const res = await ticketForNewTab(issueTrackers, ' demo-101 ');
+    expect(issueTrackers.getIssue.mock.calls).toEqual([['conn-a', 'DEMO-101'], ['conn-b', 'DEMO-101']]);
+    // The shape the Tickets panel passes as initialTickets.
+    expect(res).toEqual({ link: { ref: 'linear:DEMO-101', connectionId: 'conn-b', title: 'Release notes' }, key: 'DEMO-101', note: null });
+  });
+
+  test('a tracker that throws does not stop the others', async () => {
+    const issueTrackers = trackers();
+    issueTrackers.getIssue.mockImplementationOnce(async () => { throw new Error('offline'); });
+    expect((await ticketForNewTab(issueTrackers, 'DEMO-101')).link).toMatchObject({ connectionId: 'conn-b' });
+  });
+
+  test('a key no tracker knows, or no tracker at all: no link, and a note that says which', async () => {
+    const missing = await ticketForNewTab(trackers({}), 'DEMO-999');
+    expect(missing).toMatchObject({ link: null, key: 'DEMO-999' });
+    expect(missing.note).toMatch(/DEMO-999 was not found in any connected tracker/);
+
+    const none = await ticketForNewTab(trackers({}, []), 'DEMO-101');
+    expect(none.link).toBeNull();
+    expect(none.note).toMatch(/no ticket tracker is connected/);
+
+    const unreadable = await ticketForNewTab({ connections: async () => { throw new Error('store'); } }, 'DEMO-101');
+    expect(unreadable.note).toMatch(/no ticket tracker is connected/);
+  });
+
+  test('no key, nothing asked', async () => {
+    const issueTrackers = trackers();
+    expect(await ticketForNewTab(issueTrackers, '  ')).toEqual({ link: null, key: null, note: null });
+    expect(issueTrackers.connections).not.toHaveBeenCalled();
+  });
+});

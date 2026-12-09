@@ -121,6 +121,7 @@ const { mergeTranslations } = require('./src/renderer/i18n');
 const ModalComponent = require('./src/renderer/ui/components/Modal');
 const WhatsNew = require('./src/renderer/ui/components/WhatsNew');
 const { createFileLinkHistory } = require('./src/renderer/features/FileLinkHistory');
+const { ticketForNewTab } = require('./src/renderer/features/mcpTabTicket');
 const Discovery = require('./src/renderer/services/discovery');
 const { MemoryEditor, GitChangesPanel, ShortcutsManager, SettingsPanel, SkillsAgentsPanel, PluginsPanel, MarketplacePanel, McpPanel, CloudPanel, ConnectivityPanel, WorkspacePanel, ErrorLogPanel, FilesPanel, ArtifactsPanel, CostPanel } = require('./src/renderer/ui/panels');
 // Not re-exported by the panels index: ConnectivityPanel embeds it as a sub-tab,
@@ -1716,6 +1717,11 @@ if (api.mcpTab) {
         return;
       }
       const mode = data.mode === 'chat' ? 'chat' : 'terminal';
+      // The ticket the new session works on, looked up before the tab opens
+      // so it is linked from the start, as the Tickets panel links one.
+      const ticket = mode === 'chat' && data.ticket
+        ? await ticketForNewTab(api.issueTrackers, data.ticket)
+        : { link: null, key: null, note: null };
       const existingTabIds = new Set(
         Array.from(terminalsState.get().terminals.values())
           .map(t => t.tabId)
@@ -1736,6 +1742,10 @@ if (api.mcpTab) {
         runClaude: mode === 'chat',
         skipPermissions,
         background: true,
+        // A name the agent gave is kept: the first message does not rename it.
+        ...(data.name ? { name: data.name, nameCustom: true } : {}),
+        ...(mode === 'chat' && data.prompt ? { initialPrompt: data.prompt } : {}),
+        ...(ticket.link ? { initialTickets: [ticket.link] } : {}),
       });
 
       // Find the tabId that was just created (the new one for this project).
@@ -1751,7 +1761,11 @@ if (api.mcpTab) {
         _writeTabResponse(requestId, { ok: false, error: 'Tab was created but tabId could not be resolved' });
         return;
       }
-      _writeTabResponse(requestId, { ok: true, tabId: newTabId, mode, projectId: project.id, skipPermissions });
+      _writeTabResponse(requestId, {
+        ok: true, tabId: newTabId, mode, projectId: project.id, skipPermissions,
+        ...(ticket.link ? { ticket: ticket.key } : {}),
+        ...(ticket.note ? { ticketNote: ticket.note } : {}),
+      });
     } catch (e) {
       console.error('[MCP Tab] create error:', e);
       _writeTabResponse(requestId, { ok: false, error: e.message });

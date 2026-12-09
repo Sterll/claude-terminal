@@ -105,12 +105,15 @@ const tools = [
   },
   {
     name: 'terminal_create',
-    description: 'Open a new terminal tab in Claude Terminal for a project. Returns the newly created tab\'s stable `tabId` that can be passed to tab_send / tab_status / tab_close. When `skipPermissions` is omitted, the user\'s global setting is used (same behavior as creating a tab from the UI).',
+    description: 'Open a new terminal tab in Claude Terminal for a project. Returns the newly created tab\'s stable `tabId` that can be passed to tab_send / tab_status / tab_close. When `skipPermissions` is omitted, the user\'s global setting is used (same behavior as creating a tab from the UI). A chat tab can be named, started on a first message and linked to a ticket in the same call (`name`, `prompt`, `ticket`), so a session you open is recognisable in the tab bar and already at work.',
     inputSchema: {
       type: 'object',
       properties: {
         project: { type: 'string', description: 'Project name or ID' },
         mode: { type: 'string', enum: ['terminal', 'chat'], description: 'Terminal mode (default: terminal)' },
+        name: { type: 'string', description: 'Name of the new tab, kept as given (the first message does not rename it)' },
+        prompt: { type: 'string', description: 'First message the new Claude session starts with (chat mode only)' },
+        ticket: { type: 'string', description: 'Key of the ticket the new session works on (e.g. "ENG-312"), looked up in the connected ticket trackers and linked to the session, as its Tickets tab would (chat mode only). A key no tracker knows leaves the tab open without it, and the result says so.' },
         skipPermissions: {
           type: 'boolean',
           description: 'Bypass Claude permission prompts for this tab (chat mode only). If omitted, the global user setting is applied.',
@@ -211,6 +214,16 @@ async function handle(name, args) {
         projectPath: p.path,
         mode,
       };
+      const prompt = typeof args.prompt === 'string' && args.prompt.trim() ? args.prompt : null;
+      const ticket = typeof args.ticket === 'string' && args.ticket.trim() ? args.ticket.trim().slice(0, 40) : null;
+      // Only a Claude session reads a first message or works on a ticket: a
+      // shell would drop both without a word.
+      if ((prompt || ticket) && mode !== 'chat') {
+        return fail('`prompt` and `ticket` only apply to a chat tab: pass mode "chat", or open the terminal and type into it with tab_send.');
+      }
+      if (typeof args.name === 'string' && args.name.trim()) triggerPayload.name = args.name.trim().slice(0, 80);
+      if (prompt) triggerPayload.prompt = prompt;
+      if (ticket) triggerPayload.ticket = ticket;
       // Forward skipPermissions only when explicitly set; the renderer falls
       // back to the user's global setting when this field is undefined.
       if (typeof args.skipPermissions === 'boolean') {
@@ -225,6 +238,8 @@ async function handle(name, args) {
           mode,
           projectName: p.name || path.basename(p.path || ''),
           ...(typeof resp.skipPermissions === 'boolean' ? { skipPermissions: resp.skipPermissions } : {}),
+          ...(resp.ticket ? { ticket: resp.ticket } : {}),
+          ...(resp.ticketNote ? { ticketNote: resp.ticketNote } : {}),
         }, null, 2));
       }
       return fail(`Failed to create terminal: ${resp.error || 'unknown error'}`);

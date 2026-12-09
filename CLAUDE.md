@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 371 test files)
+npm test                 # Run Jest tests (jsdom, 372 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -444,6 +444,7 @@ The dashboard has three sub-views, switched by `_dashViews` and rendered from `D
 | `QuickPicker.js` | Command Palette - fuzzy search over projects, commands, quick actions |
 | `DragDrop.js` | HTML5 drag-drop for projects/folders + files-from-explorer into chat |
 | `FileLinkHistory.js` | Back / forward for the jump a clicked terminal path makes into the Files screen: Alt+Left or the mouse back button returns to the terminal, Alt+Right or forward reopens the file. Listens in the capture phase (xterm eats keydown otherwise) and only consumes a gesture when there is a step to take from the current screen |
+| `mcpTabTicket.js` | The ticket an agent passes `terminal_create`, turned into the link a new chat tab starts with: the `{ ref, connectionId, title }` the Tickets panel passes as `initialTickets`. Each connected tracker is asked for the key in turn; one no tracker knows gives a note for the tool's answer instead of a link |
 
 **Global shortcuts** (main process): `Ctrl+Shift+P` quick picker, `Ctrl+Shift+T` new terminal.
 
@@ -835,7 +836,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 371 unit test files (jsdom environment)
+npm test                    # Run all 372 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -844,13 +845,13 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 371 test files
+- **Framework:** Jest with jsdom, 372 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**
   - `core/` - BaseComponent, BasePanel, ApiProvider, ServiceContainer
   - `events/` - hook session routing, permission-notification suppression by permission mode, a terminal tab's waiting flag read off the hooks (remote tabs and the scraping provider alongside the hooks are in `ui/terminalRemoteTab`)
-  - `features/` - shortcuts, the control tower board (sections by what a session needs, the three inline actions, and the status derivation behind each row: a restored session that must not read as working, a stuck "working" title demoting without turning green, a finished session holding its green until it is opened, one row per tab when a chat tab switches to terminal mode), files dock, setup wizard, tab focus, ui_navigate, the account binding + project attribution every `terminal.create` call has to send, the trigger wire that makes an MCP `project_create`/`update`/`delete` reach a running window, and the MCP tab tools (`terminal_create`, `tab_send`, `tab_close`, `chat_respond_permission`) running in the background: the active tab, the shown project, the focus and the caret stay the user's
+  - `features/` - shortcuts, the control tower board (sections by what a session needs, the three inline actions, and the status derivation behind each row: a restored session that must not read as working, a stuck "working" title demoting without turning green, a finished session holding its green until it is opened, one row per tab when a chat tab switches to terminal mode), files dock, setup wizard, tab focus, ui_navigate, the account binding + project attribution every `terminal.create` call has to send, the trigger wire that makes an MCP `project_create`/`update`/`delete` reach a running window, and the MCP tab tools (`terminal_create`, `tab_send`, `tab_close`, `chat_respond_permission`) running in the background: the active tab, the shown project, the focus and the caret stay the user's, and the `name` / `prompt` / `ticket` `terminal_create` forwards, with the ticket lookup behind it
   - `i18n/` - i18n, coherence across the 6 locales, unused/missing key usage
   - `integration/` - state persistence
   - `issue-trackers/` - adapter discovery and the contract suite every ticket provider adapter must pass, run against a fake tracker deliberately unlike Linear; the Linear adapter's filter translation (end to end, against a fixture that evaluates the filter), error mapping and MCP tool-call detection
@@ -1033,7 +1034,7 @@ Files prefixed with `_` are shared helpers, not tool modules — the loader igno
 | `knowledge.js` | `knowledge_list`, `knowledge_get`, `knowledge_search`, `knowledge_write`, `knowledge_delete` — cross-project facts, available in every session |
 | `control-tower.js` | `control_tower_agents`, `control_tower_interrupt` |
 | `kanban.js` | Kanban columns + tasks (add / move / update / filter / stats) |
-| `terminal.js` | `terminal_create`, `terminal_list`, `terminal_send_command`, `terminal_read_output`, `terminal_close` |
+| `terminal.js` | `terminal_create`, `terminal_list`, `terminal_send_command`, `terminal_read_output`, `terminal_close`. `terminal_create` takes a `name` for the new tab (kept as given, the first message does not rename it) and, for a chat tab, a first message (`prompt`) and a ticket key (`ticket`), looked up in each connected tracker by `features/mcpTabTicket.js` and linked from the start; a key no tracker knows is said in the answer, and the tab opens all the same |
 | `tabs.js` | Tab orchestration with permission control |
 | `user-action.js` | `request_user_action`: a session waits for the user to do something only they can do (create an API key, run a command on their machine, sign in). The wait is the permission prompt, which `UserWaitGuard` forces and the chat draws as an action card: Done lets the call through with the user's note, "I can't" refuses it with their reason. A call not marked `shown` was seen by nobody (a terminal tab) and says so |
 | `sidebar.js` | `ui_navigate` (switch the displayed panel, live via the `tabs/triggers` pipeline), `ui_state` (read back which panel is showing), `sidebar_get_pinned`, `sidebar_set_pinned` |
