@@ -48,6 +48,7 @@ const { createTicketsTab } = require('./chat/ticketsTab');
 const { createTicketsWiring } = require('./chat/ticketsWiring');
 const { formatTokenCount, contextSummaryText, contextSummaryHtml, contextUsageRows } = require('./chat/contextUsage');
 const { createContextHandoff, normalizeHandoffThreshold, autoCompactWindowFor, buildHandoffSeed, parseHandoffSeed, parseHandoffRequest } = require('./chat/contextHandoff');
+const { carryWorthOffering } = require('./accountSwitchCarry');
 const { createIdleHibernation, hibernateDelayMs } = require('./chat/idleHibernation');
 const { createSessionBrief } = require('./chat/sessionBrief');
 const { createSidePanel } = require('./chat/sidePanel');
@@ -181,6 +182,9 @@ class ChatView extends BaseComponent {
   let pendingDropsTurn = resumeDropsTurn || null;
   let lastStartOpts = null; // cached so we can re-launch the SDK after an account switch
   let switchingAccount = false; // suppress error UI while we hot-swap credentials
+  // An account switch carried by a handoff summary, while that summary is being
+  // written: { accountId, resumeTurn, queued, via: 'session'|'elsewhere', held }
+  let pendingSwitch = null;
 
   /**
    * The account this conversation runs on: the one its session was started
@@ -3812,7 +3816,11 @@ class ChatView extends BaseComponent {
           // machine-wide login, which is what keeps `claude /login` capturable.
           // A session woken from sleep goes back to the account it ran on,
           // which an account switch may have moved away from the binding.
-          accountId: wakingFromHibernation ? conversationAccountId() : getProjectAccount(project.id),
+          // A summary carried over by an account switch opens on the account
+          // the switch moved to, whatever the binding says by now.
+          accountId: handoffSeed && handoffSeed.accountId !== undefined
+            ? handoffSeed.accountId
+            : (wakingFromHibernation ? conversationAccountId() : getProjectAccount(project.id)),
           prompt: enhancedText || '',
           // Per conversation: the footer's mode picker owns it. skipPermissions
           // (cloud tabs, quick actions, per-project override) seeded it with
@@ -7315,11 +7323,13 @@ class ChatView extends BaseComponent {
       mentions: [],
       userMessageUuid: crypto.randomUUID(),
     }),
-    onSummarizing({ tokens, threshold }) {
-      appendSystemNotice(t('chat.handoffStarting', {
-        tokens: formatTokenCount(tokens),
-        threshold: formatTokenCount(threshold),
-      }), 'handoff');
+    onSummarizing({ tokens, threshold, reason }) {
+      appendSystemNotice(reason === 'account'
+        ? t('accounts.switchSummaryWriting', { tokens: formatTokenCount(tokens) })
+        : t('chat.handoffStarting', {
+          tokens: formatTokenCount(tokens),
+          threshold: formatTokenCount(threshold),
+        }), 'handoff');
       turnHadAssistantContent = false;
       turnErrorShown = false;
       setStreaming(true);
@@ -7328,25 +7338,35 @@ class ChatView extends BaseComponent {
     },
     onReady(seed, held) {
       // Forget the old session before closing it, so its last events (the
-      // interrupted `done` a close sends) find no tab to land in.
+      // interrupted `done` a close sends) find no tab to land in. A summary
+      // written elsewhere comes after the switch has closed it already.
       const previous = sessionId;
       sessionId = null;
       sdkSessionId = null;
       sessionBrief.sync();
-      api.chat.close({ sessionId: previous });
+      if (previous) api.chat.close({ sessionId: previous });
       // A mirror to claude.ai belonged to that session and ended with it
       if (remoteMirrored) paintRemoteBtn(false, null);
       // The new session starts from nothing but the summary; its first frame
       // reports what that comes to.
       inputTokens = 0;
       updateStatusInfo();
-      messagesEl.appendChild(buildHandoffDivider(seed));
+      // Written elsewhere, the summary is on screen nowhere else
+      messagesEl.appendChild(buildHandoffDivider(seed, { withSummary: !!seed.elsewhere }));
       scrollToBottom();
+      if (seed.reason === 'account' && pendingSwitch) {
+        openSwitchedSession(seed, held);
+        return;
+      }
       if (held.length) startHandedOffSession(contextHandoff.takeSeed(), held);
     },
-    async onFailed(held) {
+    async onFailed(held, { reason } = {}) {
       removeThinkingIndicator();
       if (isStreaming) setStreaming(false);
+      if (reason === 'account' && pendingSwitch) {
+        await switchSummaryFailed(held);
+        return;
+      }
       appendSystemNotice(t('chat.handoffFailed'), 'handoff');
       // The old session is still there: what was typed meanwhile goes to it.
       for (const m of held) {
@@ -8453,12 +8473,20 @@ class ChatView extends BaseComponent {
    *
    * @param {string} newId - the account to run as
    * @param {boolean} resumeTurn - whether a turn was cut off mid-flight
-   * @param {{ reconnected?: boolean }} [opts] - the same account signed back
-   *   in rather than another one, which the notice says instead of "switched"
+   * @param {Object} [opts]
+   * @param {boolean} [opts.reconnected] - the same account signed back in
+   *   rather than another one, which the notice says instead of "switched"
+   * @param {'full'|'summary'} [opts.carry] - what the conversation takes along:
+   *   its whole history, or a summary the new account writes (moveOnSummary)
+   * @param {Object[]} [opts.held] - messages typed during an earlier attempt,
+   *   to send on the new session
    * @returns {Promise<boolean>} whether the tab is now on `newId`
    */
-  async function restartOnAccount(newId, resumeTurn, { reconnected = false } = {}) {
+  async function restartOnAccount(newId, resumeTurn, { reconnected = false, carry = 'full', held = [] } = {}) {
     if (destroyed) return false;
+    // Decided before the close below, while the tab still knows its size
+    const onSummary = carry === 'summary' && !reconnected && canCarryOnSummary();
+    const tokens = inputTokens;
     // Tell main to close the SDK process so the new credentials take effect
     const prep = await api.chat.prepareSwitchAccount({ sessionId });
     if (destroyed) return false;
@@ -8508,7 +8536,13 @@ class ChatView extends BaseComponent {
     //
     // Their uuids ride along so the bubbles already on screen stay matched to
     // the messages that finally get recorded.
-    const queued = prep.context?.pendingUserMessages || [];
+    let queued = [...(prep.context?.pendingUserMessages || []), ...held];
+    if (onSummary && realSid) {
+      const moved = await moveOnSummary(newId, realSid, tokens, resumeTurn, queued);
+      if (destroyed || moved.ok) return !destroyed;
+      // No summary: the full history it is, with what was typed meanwhile
+      queued = moved.queued;
+    }
     const replayOpeningTurn = !realSid && queued.length === 0;
     const first = queued[0] || (replayOpeningTurn ? lastStartOpts : null);
     const continueTurn = !first && Boolean(realSid) && resumeTurn;
@@ -8635,13 +8669,129 @@ class ChatView extends BaseComponent {
     return true;
   }
 
-  async function switchAccountAndRestart(accountId, { resumeTurn = turnCutByLimit, reconnected = false } = {}) {
+  /**
+   * Whether this conversation can move to another account on a summary
+   * rather than with its whole history (components/accountSwitchCarry.js).
+   * It needs a transcript on this machine to summarize, and enough context for
+   * the full reload to cost something.
+   */
+  function canCarryOnSummary() {
+    if (destroyed || remoteChat.isRemote || project?.isCloud) return false;
+    if (!(sdkSessionId || resumeSessionId) || lastStartOpts?.persistSession === false) return false;
+    return carryWorthOffering(inputTokens);
+  }
+
+  /**
+   * Move to `accountId` on a summary the new account writes: the old account
+   * has no budget left to write it (a limit), or its session is mid-turn.
+   *
+   * A forked resume of the session runs on the new account with a light model
+   * and no prompt cache (ChatService.writeHandoffSummary), which costs a
+   * fraction of the full reload it replaces. Main has already closed the old
+   * session; what is typed meanwhile is held for the new one.
+   *
+   * @returns {Promise<{ok: boolean, queued: Object[]}>} `ok` once the new
+   *   session is open or waits on the next message; otherwise the messages
+   *   the full-history fallback has to send
+   */
+  async function moveOnSummary(accountId, cliSessionId, tokens, resumeTurn, queued) {
+    const handle = sessionId;
+    // Its last events are over: the done the close sends would find no tab
+    settleCutTurn();
+    sessionId = null;
+    pendingSwitch = { accountId: accountId ?? null, resumeTurn, queued, via: 'elsewhere', held: [] };
+    const ok = await contextHandoff.summarizeElsewhere({
+      tokens,
+      previousSessionId: cliSessionId,
+      interrupted: resumeTurn,
+      write: async (prompt) => {
+        const res = await api.chat.handoffSummary({
+          cwd: lastStartOpts?.cwd || project.path,
+          accountId: accountId ?? null,
+          resumeSessionId: cliSessionId,
+          prompt,
+        });
+        return res?.success ? res.summary : null;
+      },
+    });
+    if (ok) return { ok: true, queued: [] };
+    const held = pendingSwitch?.held || [];
+    pendingSwitch = null;
+    if (destroyed) return { ok: false, queued };
+    sessionId = handle;
+    return { ok: false, queued: [...queued, ...held] };
+  }
+
+  /**
+   * The summary of a switch is in: the tab now runs on the new account, from
+   * that summary. A turn the limit cut off, or messages still waiting, open
+   * the new session at once; otherwise it opens on the next message.
+   */
+  function openSwitchedSession(seed, held) {
+    const target = pendingSwitch;
+    pendingSwitch = null;
+    seed.accountId = target.accountId;
+    lastStartOpts = { ...lastStartOpts, accountId: target.accountId };
+    turnCutByLimit = false;
+    const opening = [...(target.queued || []), ...held];
+    if (!opening.length && target.resumeTurn) opening.push({ text: RESUME_TURN_PROMPT });
+    appendSystemNotice(opening.length ? t('accounts.switchedOnSummaryResumed') : t('accounts.switchedOnSummary'), 'info');
+    if (opening.length) {
+      // A summary written in this session ended its turn already; one written
+      // elsewhere still has the tab spinning.
+      removeThinkingIndicator();
+      startHandedOffSession(contextHandoff.takeSeed(), opening);
+    } else if (seed.elsewhere) {
+      removeThinkingIndicator();
+      if (isStreaming) setStreaming(false);
+    }
+  }
+
+  /**
+   * No summary came back. Written by this session, the new account is asked
+   * for one instead (moveOnSummary); written there, restartOnAccount carries on
+   * with the full history itself.
+   */
+  async function switchSummaryFailed(held) {
+    const target = pendingSwitch;
+    if (target.via === 'elsewhere') {
+      target.held = held;
+      appendSystemNotice(t('accounts.switchSummaryFailed'), 'handoff');
+      return;
+    }
+    pendingSwitch = null;
+    // The summary request is not a turn to pick back up
+    turnCutByLimit = false;
+    await switchAccountAndRestart(target.accountId, { resumeTurn: false, carry: 'summary', inSession: false, held });
+  }
+
+  /**
+   * @param {string|null} accountId
+   * @param {Object} [opts]
+   * @param {boolean} [opts.resumeTurn] - defaults to whether a limit cut the
+   *   last turn short
+   * @param {boolean} [opts.reconnected]
+   * @param {'full'|'summary'} [opts.carry] - what the conversation takes along
+   * @param {boolean} [opts.inSession] - whether this session may write the
+   *   summary itself; off once it tried and failed
+   * @param {Object[]} [opts.held] - messages to send on the new session
+   * @returns {Promise<boolean>}
+   */
+  async function switchAccountAndRestart(accountId, { resumeTurn = turnCutByLimit, reconnected = false, carry = 'full', inSession = true, held = [] } = {}) {
     // `null` is a target of its own — the project following the default account
     // rather than pinning one — so only an absent argument is refused.
-    if (destroyed || accountId === undefined || switchingAccount) return false;
+    if (destroyed || accountId === undefined || switchingAccount || pendingSwitch) return false;
+    // The cheapest summary is the one this session writes while its account
+    // can still answer: the whole history is in that account's cache. The
+    // session goes on until the summary is in (contextHandoff's onReady).
+    if (carry === 'summary' && inSession && !reconnected && !resumeTurn && canCarryOnSummary()) {
+      pendingSwitch = { accountId: accountId ?? null, resumeTurn: false, queued: held, via: 'session' };
+      if (contextHandoff.startNow()) return true;
+      pendingSwitch = null;
+    }
     switchingAccount = true;
     try {
-      return await restartOnAccount(accountId, resumeTurn, { reconnected });
+      return await restartOnAccount(accountId, resumeTurn, { reconnected, carry, held });
     } finally {
       switchingAccount = false;
     }
@@ -8691,17 +8841,20 @@ class ChatView extends BaseComponent {
       const limitedProject = ctx.projectId
         ? require('../../state').getProject(ctx.projectId)
         : null;
-      const newId = await showAccountSwitchModal({
+      const picked = await showAccountSwitchModal({
         reason: ctx.error || t('accounts.limitReached') || 'Usage limit reached on the active account.',
         activeAccountId: ctx.activeAccountId,
         projectId: ctx.projectId || null,
         projectName: limitedProject?.name || '',
         // A limit scoped to one model only rules an account out for a
         // conversation on that model.
-        model: selectedModel || null
+        model: selectedModel || null,
+        // What moving costs, and whether a summary can stand in for it
+        contextTokens: inputTokens,
+        canSummarize: canCarryOnSummary(),
       });
-      if (destroyed || !newId) return false;
-      return await restartOnAccount(newId, true);
+      if (destroyed || !picked) return false;
+      return await restartOnAccount(picked.accountId, true, { carry: picked.carry });
     } finally {
       switchingAccount = false;
     }
@@ -8718,7 +8871,10 @@ class ChatView extends BaseComponent {
     // A switch already under way owns the tab. Without this, the limit the
     // outgoing account reports on its way out would put a second offer — and
     // then a second banner — on top of the one being acted on.
-    if (switchingAccount) return;
+    //
+    // Same while the old account writes a switch's summary: if the limit stops
+    // it, the switch falls back to a summary written by the new account.
+    if (switchingAccount || pendingSwitch) return;
     const ctx = { error, activeAccountId, projectId };
     if (await offerAccountSwitch(ctx)) return;
     // Closing the offer used to be a dead end: the banner said what went wrong
@@ -8733,6 +8889,19 @@ class ChatView extends BaseComponent {
 
   // ── IPC: Done ──
 
+  /** A turn the switch closed: over, but not an interruption to mark. */
+  function settleCutTurn() {
+    isAborting = false;
+    finalizeStreamBlock();
+    resolveAllPendingCards();
+    for (const [, card] of toolCards) completeToolCard(card);
+    toolCards.clear();
+    for (const [idx, info] of taskToolIndices) {
+      completeSubagentCard(info.card);
+      taskToolIndices.delete(idx);
+    }
+  }
+
   const unsubDone = api.chat.onDone(({ sessionId: sid, interrupted }) => {
     if (sid !== sessionId) return;
     // A limit reported in-band leaves the session alive, so the switch has to
@@ -8743,15 +8912,7 @@ class ChatView extends BaseComponent {
     // different matter — they really are over, and leaving them spinning is
     // what the plain `return` used to do.
     if (switchingAccount) {
-      isAborting = false;
-      finalizeStreamBlock();
-      resolveAllPendingCards();
-      for (const [, card] of toolCards) completeToolCard(card);
-      toolCards.clear();
-      for (const [idx, info] of taskToolIndices) {
-        completeSubagentCard(info.card);
-        taskToolIndices.delete(idx);
-      }
+      settleCutTurn();
       return;
     }
     const wasInterrupted = interrupted || isAborting;
@@ -9599,8 +9760,8 @@ class ChatView extends BaseComponent {
 
         } else if (msg.role === 'user' && parseHandoffRequest(msg.text)) {
           // The old session's last prompt, which the user never typed
-          const { tokens } = parseHandoffRequest(msg.text);
-          const el = buildSystemNotice(t('chat.handoffRequested', { tokens: formatTokenCount(tokens) }), 'handoff');
+          const { tokens, reason } = parseHandoffRequest(msg.text);
+          const el = buildSystemNotice(t(reason === 'account' ? 'chat.handoffRequestedSwitch' : 'chat.handoffRequested', { tokens: formatTokenCount(tokens) }), 'handoff');
           el.classList.add('history');
           fragment.appendChild(el);
 
@@ -9999,8 +10160,21 @@ class ChatView extends BaseComponent {
      * @param {string} accountId
      * @returns {Promise<boolean>}
      */
-    switchAccount(accountId) {
-      return switchAccountAndRestart(accountId);
+    /**
+     * @param {string|null} accountId
+     * @param {{carry?: 'full'|'summary'}} [opts] - what the conversation takes
+     *   along (components/accountSwitchCarry.js)
+     */
+    switchAccount(accountId, { carry = 'full' } = {}) {
+      return switchAccountAndRestart(accountId, { carry: carry === 'summary' ? 'summary' : 'full' });
+    },
+    /** Tokens in the context window now: what a move to another account re-reads. */
+    getContextTokens() {
+      return inputTokens;
+    },
+    /** Whether a move to another account can carry a summary instead. */
+    canCarryOnSummary() {
+      return canCarryOnSummary();
     },
     focus() {
       inputEl?.focus({ preventScroll: true });

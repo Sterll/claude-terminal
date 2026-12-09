@@ -555,6 +555,7 @@ contextBridge.exposeInMainWorld('electron_api', {
     onError: createListener('chat-error'),
     onAccountLimit: createListener('chat-account-limit'),
     prepareSwitchAccount: (params) => ipcRenderer.invoke('chat-prepare-switch-account', params),
+    handoffSummary: (params) => ipcRenderer.invoke('chat-handoff-summary', params),
     onDone: createListener('chat-done'),
     onIdle: createListener('chat-idle'),
     onInitializing: createListener('chat-initializing'),

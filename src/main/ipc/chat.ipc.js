@@ -10,6 +10,7 @@ const modelAccess = require('../services/ModelAccessService');
 const { sendFeaturePing } = require('../services/TelemetryService');
 const { isRemotePath } = require('../../shared/remote-path');
 const { prepareRemoteChat } = require('../utils/sshClaudeSpawn');
+const { permitted } = require('../utils/rendererSecurity');
 
 function broadcast(channel, payload) {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -130,6 +131,21 @@ function registerChatHandlers() {
     } catch (err) {
       return { success: false, error: err.message };
     }
+  });
+
+  // The summary an account switch carries, written on the new account
+  // (ChatService.writeHandoffSummary). Never rejects: no summary means the
+  // conversation moves with its full history.
+  // The renderer names the folder the fork runs in: only a granted local
+  // project folder is accepted, never an arbitrary path.
+  ipcMain.handle('chat-handoff-summary', async (_event, { cwd, accountId = null, resumeSessionId, prompt } = {}) => {
+    const nonEmpty = (v) => typeof v === 'string' && v.trim() !== '';
+    if (!nonEmpty(cwd) || !nonEmpty(resumeSessionId) || !nonEmpty(prompt)) {
+      return { success: false, error: 'Invalid handoff summary request' };
+    }
+    if (!permitted(cwd)) return { success: false, error: 'Project folder is not authorized' };
+    const summary = await chatService.writeHandoffSummary({ cwd, accountId, resumeSessionId, prompt });
+    return summary ? { success: true, summary } : { success: false, error: 'No handoff summary' };
   });
 
   // Enable always-allow mode for a session

@@ -36,7 +36,7 @@ describe('context handoff prompts', () => {
   });
 
   it('recognizes its own request, and nothing else', () => {
-    expect(parseHandoffRequest(buildHandoffRequest(612345))).toEqual({ tokens: 612345 });
+    expect(parseHandoffRequest(buildHandoffRequest(612345))).toEqual({ tokens: 612345, reason: 'context' });
     expect(parseHandoffRequest('please summarize <context-handoff-request />')).toBeNull();
     expect(parseHandoffRequest(undefined)).toBeNull();
   });
@@ -55,6 +55,7 @@ describe('context handoff prompts', () => {
       summary: '## Goal\nShip it.\n\n## Next steps\n- Test',
       previousSessionId: 'abc-123',
       tokens: 512000,
+      reason: 'context',
     });
   });
 
@@ -199,7 +200,7 @@ describe('chat context handoff', () => {
     const start = lastStart();
     expect(start.resumeSessionId).toBeUndefined();
     const seed = parseHandoffSeed(start.prompt);
-    expect(seed).toEqual({ text: 'now test it', summary: '## Goal\nBuild the thing.', previousSessionId: 'real-uuid-1', tokens: 600010 });
+    expect(seed).toEqual({ text: 'now test it', summary: '## Goal\nBuild the thing.', previousSessionId: 'real-uuid-1', tokens: 600010, reason: 'context' });
     expect(view.getSessionId()).not.toBe(oldSession);
     // The bubble shows what was typed, not the summary
     expect(wrapper.querySelectorAll('.chat-msg-user')[1].textContent).toContain('now test it');
@@ -247,5 +248,98 @@ describe('chat context handoff', () => {
     await flush();
     await turn(600000);
     expect(requests()).toHaveLength(0);
+  });
+});
+
+/**
+ * The summary an account switch carries. Usually forced by a usage limit that
+ * cut a turn short, so the brief inverts the context handoff's: what was done
+ * stays short, what was interrupted is spelled out in enough detail to
+ * relaunch it without guessing.
+ */
+describe('account switch summary', () => {
+  const { createContextHandoff } = require('../../src/renderer/ui/components/chat/contextHandoff');
+
+  it('asks for the interrupted actions in full and the rest in brief', () => {
+    const request = buildHandoffRequest(612345, { reason: 'account' });
+    expect(parseHandoffRequest(request)).toEqual({ tokens: 612345, reason: 'account' });
+    expect(request).toContain('moving to another Claude account');
+    expect(request).toContain('- Done: what was completed and verified. Keep it short');
+    expect(request).toContain('- Interrupted actions to relaunch:');
+    expect(request).toContain('the exact command or tool call with its arguments');
+    expect(request).toContain('how to check that it succeeded');
+    expect(request).not.toContain('cut off by a usage limit');
+  });
+
+  it('says when a limit cut the last turn off', () => {
+    expect(buildHandoffRequest(1000, { reason: 'account', interrupted: true }))
+      .toContain('The last turn was cut off by a usage limit before it finished.');
+  });
+
+  it('opens the new session on the interrupted actions first', () => {
+    const prompt = buildHandoffSeed({ text: '', summary: 'S', previousSessionId: 'abc', tokens: 5, reason: 'account' });
+    expect(prompt).toContain('moved to this Claude account');
+    expect(prompt).toContain('pick that up first');
+    expect(parseHandoffSeed(prompt)).toEqual({ text: '', summary: 'S', previousSessionId: 'abc', tokens: 5, reason: 'account' });
+  });
+
+  function machine(overrides = {}) {
+    const events = [];
+    const handoff = createContextHandoff({
+      getThreshold: () => 0,
+      getUsedTokens: () => 600000,
+      canStart: () => true,
+      getCliSessionId: () => 'cli-1',
+      sendRequest: async (text) => { events.push(['request', text]); return { success: true }; },
+      onSummarizing: (info) => events.push(['summarizing', info]),
+      onReady: (seed, held) => events.push(['ready', seed, held]),
+      onFailed: (held, info) => events.push(['failed', held, info]),
+      defer: (fn) => fn(),
+      ...overrides,
+    });
+    return { handoff, events };
+  }
+
+  it('asks this session for it whatever the threshold says', async () => {
+    const { handoff, events } = machine();
+    expect(handoff.startNow({ interrupted: false })).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    const request = events.find(e => e[0] === 'request')[1];
+    expect(parseHandoffRequest(request)).toEqual({ tokens: 600000, reason: 'account' });
+    handoff.onTurnResult({ type: 'result', subtype: 'success', result: 'the summary' });
+    const ready = events.find(e => e[0] === 'ready');
+    expect(ready[1]).toEqual({ summary: 'the summary', previousSessionId: 'cli-1', tokens: 600000, reason: 'account' });
+  });
+
+  it('takes one written elsewhere, holding what is typed meanwhile', async () => {
+    const { handoff, events } = machine();
+    let answer;
+    const done = handoff.summarizeElsewhere({
+      tokens: 600000,
+      previousSessionId: 'cli-1',
+      interrupted: true,
+      write: (request) => new Promise((resolve) => { answer = { request, resolve }; }),
+    });
+    await Promise.resolve();
+    expect(answer.request).toContain('cut off by a usage limit');
+    expect(handoff.isSummarizing()).toBe(true);
+    handoff.hold({ text: 'typed meanwhile' });
+    answer.resolve('  the summary  ');
+    await expect(done).resolves.toBe(true);
+    const [, seed, held] = events.find(e => e[0] === 'ready');
+    expect(seed).toEqual({ summary: 'the summary', previousSessionId: 'cli-1', tokens: 600000, reason: 'account', elsewhere: true });
+    expect(held).toEqual([{ text: 'typed meanwhile' }]);
+    expect(handoff.takeSeed()).toBe(seed);
+  });
+
+  it('fails without turning the automatic handoff off', async () => {
+    const { handoff, events } = machine({ getThreshold: () => 500000 });
+    await expect(handoff.summarizeElsewhere({ tokens: 1, previousSessionId: 'x', write: async () => null })).resolves.toBe(false);
+    expect(events.find(e => e[0] === 'failed')[2]).toEqual({ reason: 'account' });
+    expect(handoff.phase).toBe('idle');
+    // A context handoff can still fire afterwards
+    handoff.afterTurn();
+    expect(handoff.isSummarizing()).toBe(true);
   });
 });

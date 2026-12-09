@@ -70,16 +70,51 @@ function safeId(value) {
   return String(value || '').replace(/[^A-Za-z0-9_-]/g, '');
 }
 
+/** Why a session is handed off: its window grew large, or it moves to another account. */
+const REASONS = new Set(['context', 'account']);
+
+function safeReason(value) {
+  return REASONS.has(value) ? value : 'context';
+}
+
 /**
  * What the old session is asked, as its last turn.
  *
+ * Two reasons, two briefs. A context handoff wants the whole picture. An
+ * account switch is usually forced by a usage limit that cut a turn short, so
+ * what the next session needs most is not a history of what was done but the
+ * exact state of what was not: the brief keeps the done part short and asks for
+ * every interrupted action in enough detail to relaunch it without guessing.
+ *
  * @param {number} tokens - the window's occupancy when the handoff started
+ * @param {{reason?: 'context'|'account', interrupted?: boolean}} [opts]
+ *   `interrupted`: a turn was cut off (by a limit) before it finished
  * @returns {string}
  */
-function buildHandoffRequest(tokens) {
+function buildHandoffRequest(tokens, { reason = 'context', interrupted = false } = {}) {
+  const count = tokenCount(tokens);
+  if (safeReason(reason) === 'account') {
+    return [
+      `<${REQUEST_TAG} tokens="${count}" reason="account" />`,
+      `This conversation (about ${count} tokens of context) is moving to another Claude account, which has none of it in its cache. A fresh session takes over on that account and will see nothing of this one except what you write now.`
+        + (interrupted ? ' The last turn was cut off by a usage limit before it finished.' : ''),
+      '',
+      'Write the handoff summary for it. Do not use any tools for this. Write in the language the user has been using.',
+      '',
+      'Use these sections:',
+      '- Goal: what the user is trying to achieve overall, in a few lines.',
+      '- Done: what was completed and verified. Keep it short: outcomes, not the steps that led to them.',
+      '- Interrupted actions to relaunch: everything that was in progress or cut off when the conversation stopped, including the last request if it was not finished, tool calls or commands whose result never came back, and background tasks that were still running. For each one give the full detail needed to relaunch it without guessing: the exact command or tool call with its arguments, the files, branches and ids involved, how far it got, what remains to do, and how to check that it succeeded. Write "None" if nothing was interrupted.',
+      '- Decisions and constraints: what was decided and why, including what was tried and rejected.',
+      '- Next steps: what remains after the interrupted actions, in order, and any open question for the user.',
+      '- Anything the user explicitly asked to keep in mind.',
+      '',
+      'Be specific, but do not pad it: no greeting, no closing remark, only the content.',
+    ].join('\n');
+  }
   return [
-    `<${REQUEST_TAG} tokens="${tokenCount(tokens)}" />`,
-    `This conversation's context window has reached about ${tokenCount(tokens)} tokens, so it is being handed off to a fresh session. That session will see nothing of this one except what you write now.`,
+    `<${REQUEST_TAG} tokens="${count}" />`,
+    `This conversation's context window has reached about ${count} tokens, so it is being handed off to a fresh session. That session will see nothing of this one except what you write now.`,
     '',
     'Write the handoff summary for it. Do not use any tools for this. Write in the language the user has been using.',
     '',
@@ -97,12 +132,12 @@ function buildHandoffRequest(tokens) {
 
 /**
  * @param {string} text - a user message
- * @returns {{tokens: number}|null} the request's details when it is one
+ * @returns {{tokens: number, reason: string}|null} the request's details when it is one
  */
 function parseHandoffRequest(text) {
   const match = typeof text === 'string'
-    && text.trimStart().match(new RegExp(`^<${REQUEST_TAG}(?:\\s+tokens="(\\d+)")?\\s*/>`));
-  return match ? { tokens: tokenCount(match[1]) } : null;
+    && text.trimStart().match(new RegExp(`^<${REQUEST_TAG}(?:\\s+tokens="(\\d+)")?(?:\\s+reason="([a-z]+)")?\\s*/>`));
+  return match ? { tokens: tokenCount(match[1]), reason: safeReason(match[2]) } : null;
 }
 
 /**
@@ -111,14 +146,18 @@ function parseHandoffRequest(text) {
  * The user's text comes first because the session list titles a conversation
  * by its first prompt, and a title made of the handoff tag would say nothing.
  *
- * @param {{text?: string, summary: string, previousSessionId?: string, tokens?: number}} seed
+ * @param {{text?: string, summary: string, previousSessionId?: string, tokens?: number, reason?: string}} seed
  * @returns {string}
  */
-function buildHandoffSeed({ text = '', summary, previousSessionId = '', tokens = 0 }) {
+function buildHandoffSeed({ text = '', summary, previousSessionId = '', tokens = 0, reason = 'context' }) {
   const id = safeId(previousSessionId);
+  const why = safeReason(reason);
+  const note = why === 'account'
+    ? 'This conversation continues a previous Claude Code session that moved to this Claude account. A summary of that session is below. Treat it as what you already know about this work. Its "Interrupted actions to relaunch" section lists work that was cut off and still has to be done: pick that up first, unless the user\'s message says otherwise.'
+    : 'This conversation continues a previous Claude Code session that was handed off when its context window grew large. The previous session wrote the summary below for you. Treat it as what you already know about this work.';
   const block = [
-    `<${SEED_TAG} previous-session="${id}" tokens="${tokenCount(tokens)}">`,
-    'This conversation continues a previous Claude Code session that was handed off when its context window grew large. The previous session wrote the summary below for you. Treat it as what you already know about this work.'
+    `<${SEED_TAG} previous-session="${id}" tokens="${tokenCount(tokens)}"${why === 'account' ? ' reason="account"' : ''}>`,
+    note
       + (id ? ` If you need a detail it left out, the full transcript of that session is the file ${id}.jsonl in this project's Claude Code session directory (~/.claude/projects/).` : ''),
     '',
     String(summary || '').trim(),
@@ -130,11 +169,11 @@ function buildHandoffSeed({ text = '', summary, previousSessionId = '', tokens =
 
 /**
  * @param {string} text - a user message
- * @returns {{text: string, summary: string, previousSessionId: string, tokens: number}|null}
+ * @returns {{text: string, summary: string, previousSessionId: string, tokens: number, reason: string}|null}
  */
 function parseHandoffSeed(text) {
   if (typeof text !== 'string') return null;
-  const open = text.match(new RegExp(`<${SEED_TAG} previous-session="([A-Za-z0-9_-]*)" tokens="(\\d+)">\\n`));
+  const open = text.match(new RegExp(`<${SEED_TAG} previous-session="([A-Za-z0-9_-]*)" tokens="(\\d+)"(?: reason="([a-z]+)")?>\\n`));
   if (!open) return null;
   const close = text.lastIndexOf(`</${SEED_TAG}>`);
   if (close < open.index) return null;
@@ -147,6 +186,7 @@ function parseHandoffSeed(text) {
     summary,
     previousSessionId: open[1],
     tokens: tokenCount(open[2]),
+    reason: safeReason(open[3]),
   };
 }
 
@@ -155,6 +195,12 @@ function parseHandoffSeed(text) {
  *
  *   idle -> summarizing -> ready -> (the next message takes the seed) -> idle
  *                       \-> off   (failed or stopped: not tried again in this tab)
+ *
+ * An account switch drives the same machine by hand: `startNow` asks for the
+ * summary whatever the threshold says, and a switch that failed goes back to
+ * idle rather than off, since it says nothing about the next automatic one.
+ * A summary written elsewhere (by the new account, when the old one is out of
+ * budget) comes through `summarizeElsewhere`.
  *
  * @param {Object} deps
  * @param {() => number} deps.getThreshold - tokens, 0 when the feature is off
@@ -171,29 +217,35 @@ function createContextHandoff(deps) {
   const defer = deps.defer || ((fn) => setTimeout(fn, 0));
   let phase = 'idle';
   let tokens = 0;
+  let reason = 'context';
   let seed = null;
   let held = [];
+
+  function begin(used, why, request, info) {
+    phase = 'summarizing';
+    tokens = used;
+    reason = why;
+    deps.onSummarizing(info);
+    Promise.resolve()
+      .then(() => deps.sendRequest(request))
+      .then((res) => { if (!res?.success) fail(); })
+      .catch(() => fail());
+  }
 
   function start() {
     if (phase !== 'idle') return;
     const threshold = deps.getThreshold();
     const used = deps.getUsedTokens();
     if (!(threshold > 0) || !(used >= threshold) || !deps.canStart()) return;
-    phase = 'summarizing';
-    tokens = used;
-    deps.onSummarizing({ tokens: used, threshold });
-    Promise.resolve()
-      .then(() => deps.sendRequest(buildHandoffRequest(used)))
-      .then((res) => { if (!res?.success) fail(); })
-      .catch(() => fail());
+    begin(used, 'context', buildHandoffRequest(used), { tokens: used, threshold, reason: 'context' });
   }
 
   function fail() {
     if (phase !== 'summarizing') return;
-    phase = 'off';
+    phase = reason === 'account' ? 'idle' : 'off';
     const pending = held;
     held = [];
-    deps.onFailed(pending);
+    deps.onFailed(pending, { reason });
   }
 
   return {
@@ -214,7 +266,58 @@ function createContextHandoff(deps) {
         return true;
       }
       phase = 'ready';
-      seed = { summary, previousSessionId: deps.getCliSessionId() || '', tokens };
+      seed = { summary, previousSessionId: deps.getCliSessionId() || '', tokens, reason };
+      const pending = held;
+      held = [];
+      deps.onReady(seed, pending);
+      return true;
+    },
+
+    /**
+     * Ask for the summary now, for an account switch: no threshold, but the
+     * same conditions as an automatic handoff (nothing running or waiting).
+     *
+     * @param {{interrupted?: boolean}} [opts]
+     * @returns {boolean} whether the request went out
+     */
+    startNow({ interrupted = false } = {}) {
+      if ((phase !== 'idle' && phase !== 'off') || !deps.canStart()) return false;
+      const used = deps.getUsedTokens();
+      begin(used, 'account', buildHandoffRequest(used, { reason: 'account', interrupted }), { tokens: used, threshold: 0, reason: 'account' });
+      return true;
+    },
+
+    /**
+     * The summary of an account switch, written outside this session: by the
+     * new account, when the old one has no budget left to write it. `write`
+     * gets the request and answers with the summary, or null. Messages typed
+     * meanwhile are held, as during a summary turn.
+     *
+     * @param {{tokens: number, previousSessionId: string, interrupted?: boolean,
+     *   write: (request: string) => Promise<string|null>}} opts
+     * @returns {Promise<boolean>} whether the seed is ready (onReady has run)
+     */
+    async summarizeElsewhere({ tokens: used, previousSessionId, interrupted = false, write }) {
+      if (phase === 'summarizing') return false;
+      phase = 'summarizing';
+      tokens = used;
+      reason = 'account';
+      deps.onSummarizing({ tokens: used, threshold: 0, reason: 'account' });
+      let summary;
+      try {
+        summary = await write(buildHandoffRequest(used, { reason: 'account', interrupted }));
+      } catch {
+        summary = null;
+      }
+      // Stopped meanwhile: fail() has already run
+      if (phase !== 'summarizing') return false;
+      summary = typeof summary === 'string' ? summary.trim() : '';
+      if (!summary) {
+        fail();
+        return false;
+      }
+      phase = 'ready';
+      seed = { summary, previousSessionId: previousSessionId || '', tokens: used, reason: 'account', elsewhere: true };
       const pending = held;
       held = [];
       deps.onReady(seed, pending);

@@ -8,7 +8,8 @@
  */
 
 const { showContextMenu } = require('./ContextMenu');
-const { showConfirm } = require('./Modal');
+const { showConfirm, createModal, showModal, closeModal } = require('./Modal');
+const { carryWorthOffering, carryChoiceHtml, readCarryChoice, rememberCarry } = require('./accountSwitchCarry');
 const { sanitizeColor } = require('../../utils/color');
 const { escapeHtml } = require('../../utils/dom');
 const { t } = require('../../i18n');
@@ -137,6 +138,56 @@ function liveSessionCount(projectId) {
 }
 
 /**
+ * Ask before moving running sessions, and what the conversations take along.
+ *
+ * The carry choice only shows when a conversation is large enough for the move
+ * to cost something (accountSwitchCarry.js): the new account has none of it in
+ * its cache, so re-reading the full history is where a switch used to eat a
+ * chunk of the 5-hour budget in one go.
+ *
+ * @param {Object} opts
+ * @param {string} opts.message - what happens to the running sessions
+ * @param {number} opts.tokens - context of the conversations a summary could carry
+ * @returns {Promise<{carry: 'full'|'summary'}|null>} null when cancelled
+ */
+function confirmMove({ message, tokens }) {
+  const title = t('accounts.switchWhileRunningTitle') || 'Sessions are running';
+  if (!carryWorthOffering(tokens)) {
+    return showConfirm({ title, message }).then(ok => (ok ? { carry: 'full' } : null));
+  }
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      resolve(value);
+    };
+    const modal = createModal({
+      id: 'account-move-modal',
+      title,
+      size: 'small',
+      content: `<div class="account-switch-scope">${escapeHtml(message)}</div>${carryChoiceHtml({ tokens })}`,
+      buttons: [
+        { label: t('common.cancel'), action: 'cancel', onClick: (m) => { closeModal(m); finish(null); } },
+        {
+          label: t('common.confirm'),
+          action: 'confirm',
+          primary: true,
+          onClick: (m) => {
+            const carry = readCarryChoice(m) || 'full';
+            rememberCarry(carry);
+            closeModal(m);
+            finish({ carry });
+          },
+        },
+      ],
+      onClose: () => finish(null),
+    });
+    showModal(modal);
+  });
+}
+
+/**
  * Apply a binding change, and carry the running chat tabs over with it.
  *
  * The account is resolved when a CLI is spawned, so the binding alone only
@@ -155,28 +206,34 @@ function liveSessionCount(projectId) {
 async function applyProjectAccount(projectId, accountId) {
   if (refuseRemoteBinding(projectId)) return false;
   const { chats, terminals } = liveSessions(projectId);
+  let carry = 'full';
   if (chats.length || terminals) {
     const parts = [];
     if (chats.length) parts.push(t('accounts.switchWhileRunningChats', { count: chats.length }));
     if (terminals) parts.push(t('accounts.switchWhileRunning', { count: terminals }));
-    const ok = await showConfirm({
-      title: t('accounts.switchWhileRunningTitle') || 'Sessions are running',
-      // One paragraph: the confirm dialog escapes its message and does not
-      // honour line breaks.
-      message: parts.join(' ')
-    });
-    if (!ok) return false;
+    // Only the conversations a summary could stand in for: the others move
+    // with their history whatever is picked.
+    const tokens = chats
+      .filter(term => term.chatView.canCarryOnSummary?.())
+      .reduce((sum, term) => sum + (Number(term.chatView.getContextTokens?.()) || 0), 0);
+    // One paragraph: the confirm dialog escapes its message and does not
+    // honour line breaks.
+    const answer = await confirmMove({ message: parts.join(' '), tokens });
+    if (!answer) return false;
+    carry = answer.carry;
   }
   setProjectAccount(projectId, accountId);
   // The binding first, so each restart reads the account it is about to run on
-  // even if the tab rebuilds its own start options.
-  for (const term of chats) {
+  // even if the tab rebuilds its own start options. Side by side: a tab whose
+  // summary the new account writes takes a while, and the others need not
+  // wait behind it.
+  await Promise.all(chats.map(async (term) => {
     try {
-      await term.chatView.switchAccount(accountId);
+      await term.chatView.switchAccount(accountId, { carry });
     } catch (err) {
       console.warn('[AccountMenu] chat tab could not be moved:', err?.message);
     }
-  }
+  }));
   return true;
 }
 
