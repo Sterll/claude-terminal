@@ -21,6 +21,7 @@ const themeStudio = new ThemeStudio();
 const { normalizeHandoffThreshold, MIN_HANDOFF_THRESHOLD } = require('../components/chat/contextHandoff');
 const { hibernateDelayMs } = require('../components/chat/idleHibernation');
 const { EFFORT_OPTIONS, SUBAGENT_EFFORT_LEVELS, normalizeSubagentEffort } = require('../../../shared/model-options');
+const { bilingualMatch } = require('../components/settingsSearchMatching');
 
 // ── Settings search ──
 //
@@ -34,8 +35,6 @@ const { EFFORT_OPTIONS, SUBAGENT_EFFORT_LEVELS, normalizeSubagentEffort } = requ
 // wherever the user finds it.
 
 /** Rows the filter operates on. Everything else is group-level furniture. */
-const { bilingualMatch } = require('../components/settingsSearchMatching');
-
 const SETTINGS_ROW_SELECTOR = '.settings-row, .settings-toggle-row';
 
 /** Attribute holding a node's pre-highlight text, so highlighting is reversible. */
