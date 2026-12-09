@@ -21,6 +21,16 @@ function setSkipExplorerCapture(value) {
   _skipExplorerCapture = value;
 }
 
+// The tabs of the last run are all in memory only once the startup restore has
+// finished. Before that a save writes away the ones not restored yet, and all
+// of them when the app quits before the restore even starts. Both savers wait
+// for it; renderer.js settles it once the restore is over, failed or not.
+let _restoreSettled = false;
+
+function setRestoreSettled() {
+  _restoreSettled = true;
+}
+
 // Saved tabs of remote (SSH) projects, held from startup until the user opens
 // the project: nothing may connect before then, so they are not restored at
 // boot. Kept in the saved file meanwhile, or the first save of the session
@@ -246,7 +256,7 @@ function _sessionData({ projectSessions, currentProject, explorer }, existingDat
 async function saveTerminalSessionsImmediate() {
   clearTimeout(saveTimer);
   try {
-    if (!_restoreEnabled()) return;
+    if (!_restoreEnabled() || !_restoreSettled) return;
     const snapshot = _snapshotSessions();
     const sessionData = _sessionData(snapshot, await loadSessionData());
 
@@ -273,7 +283,7 @@ async function saveTerminalSessionsImmediate() {
 function saveTerminalSessionsSync() {
   clearTimeout(saveTimer);
   try {
-    if (!_restoreEnabled()) return;
+    if (!_restoreEnabled() || !_restoreSettled) return;
     const snapshot = _snapshotSessions();
     const filePath = getSessionFilePath();
     let existingData = null;
@@ -284,7 +294,9 @@ function saveTerminalSessionsSync() {
       // as in the async save.
     }
     const sessionData = _sessionData(snapshot, existingData);
-    const tmpPath = filePath + '.tmp';
+    // Not the async saver's `.tmp`: one still in flight would interleave with
+    // this write, and the rename would publish a torn file.
+    const tmpPath = filePath + '.quit.tmp';
     fs.writeFileSync(tmpPath, JSON.stringify(sessionData, null, 2), 'utf8');
     fs.renameSync(tmpPath, filePath);
   } catch (e) {
@@ -335,6 +347,7 @@ module.exports = {
   clearProjectSessions,
   clearAllSessions,
   setSkipExplorerCapture,
+  setRestoreSettled,
   setSplitLayoutProvider,
   stashRemoteTabs,
   takeRemoteTabs,

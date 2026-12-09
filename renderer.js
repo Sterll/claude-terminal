@@ -690,8 +690,11 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
   }
   // Re-enable explorer state capture after restore loop completes
   try {
-    const { setSkipExplorerCapture: clearSkip } = require('./src/renderer/services/TerminalSessionService');
+    const { setSkipExplorerCapture: clearSkip, setRestoreSettled } = require('./src/renderer/services/TerminalSessionService');
     clearSkip(false);
+    // Saves were held while the restore ran: write what it produced.
+    setRestoreSettled();
+    saveTerminalSessions();
   } catch (e) { /* ignore */ }
 
   // Restored tabs with nothing active would leave the bar looking selected-less

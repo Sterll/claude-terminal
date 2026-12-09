@@ -12,7 +12,11 @@ jest.mock('../../src/renderer/state/settings.state', () => ({
   getSetting: () => true, // restoreTerminalSessions
 }));
 
-const { loadSessionData } = require('../../src/renderer/services/TerminalSessionService');
+const { loadSessionData, setRestoreSettled } = require('../../src/renderer/services/TerminalSessionService');
+
+// The startup restore is over in every test below but the ones about it, which
+// load a module of their own.
+setRestoreSettled();
 
 const readFile = window.electron_nodeModules.fs.promises.readFile;
 
@@ -190,7 +194,7 @@ describe('quitting the app', () => {
     handler(fakeRequire, { cleanup: () => {} });
   }
 
-  const sessionWrite = () => nodeFs.writeFileSync.mock.calls.find(([p]) => /terminal-sessions\.json\.tmp$/.test(p));
+  const sessionWrite = () => nodeFs.writeFileSync.mock.calls.find(([p]) => /terminal-sessions\.json\.quit\.tmp$/.test(p));
 
   beforeEach(() => {
     nodeFs.writeFileSync.mockReset();
@@ -217,10 +221,40 @@ describe('quitting the app', () => {
     expect(write).toBeDefined();
     const [tmpPath, json] = write;
     expect(JSON.parse(json).projects.p1.tabs[0].name).toBe('Renamed just before quitting');
-    expect(nodeFs.renameSync).toHaveBeenCalledWith(tmpPath, tmpPath.replace(/\.tmp$/, ''));
+    expect(nodeFs.renameSync).toHaveBeenCalledWith(tmpPath, tmpPath.replace(/\.quit\.tmp$/, ''));
     // The pending debounced save is dropped rather than left to run later.
     jest.advanceTimersByTime(5000);
     expect(nodeFs.promises.writeFile).not.toHaveBeenCalled();
+  });
+
+  test('nothing is saved before the startup restore is over, so the tabs not restored yet stay on disk', async () => {
+    // A module of its own, whose restore has not settled; the state it reads is
+    // the shared one, required when it saves.
+    let fresh;
+    jest.isolateModules(() => {
+      fresh = require('../../src/renderer/services/TerminalSessionService');
+    });
+    // Two of the eight saved tabs are back when the user quits.
+    terminalsState.set({ terminals: new Map([[1, { project, mode: 'chat' }], [2, { project, mode: 'chat' }]]), activeTerminal: 1 });
+
+    fresh.saveTerminalSessionsSync();
+    await fresh.saveTerminalSessionsImmediate();
+    expect(nodeFs.writeFileSync).not.toHaveBeenCalled();
+    expect(nodeFs.promises.writeFile).not.toHaveBeenCalled();
+
+    fresh.setRestoreSettled();
+    fresh.saveTerminalSessionsSync();
+    expect(JSON.parse(sessionWrite()[1]).projects.p1.tabs).toHaveLength(2);
+  });
+
+  test('the quit save has a temporary file of its own, so an async save still writing cannot tear it', async () => {
+    terminalsState.set({ terminals: new Map([[1, { project, mode: 'terminal' }]]), activeTerminal: 1 });
+    await service.saveTerminalSessionsImmediate();
+    service.saveTerminalSessionsSync();
+    const asyncTmp = nodeFs.promises.writeFile.mock.calls[0][0];
+    const syncTmp = sessionWrite()[0];
+    expect(asyncTmp).toMatch(/terminal-sessions\.json\.tmp$/);
+    expect(syncTmp).not.toBe(asyncTmp);
   });
 
   test("the quit save keeps another project's explorer state from the file on disk", () => {
