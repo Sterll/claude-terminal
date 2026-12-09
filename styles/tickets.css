@@ -944,6 +944,7 @@
   font-size: var(--font-sm);
 }
 .issues-start-check { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.issues-start-check[hidden] { display: none; }
 .issues-start-check input { margin-top: 2px; accent-color: var(--accent); }
 .issues-start-check code { font-size: var(--font-xs); color: var(--text-secondary); word-break: break-all; }
 .issues-start-note { margin: 0; color: var(--text-muted); font-size: var(--font-xs); }
