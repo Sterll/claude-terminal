@@ -213,6 +213,7 @@
     "attentionInput": "Waiting for your answer",
     "attentionAction": "Waiting for you to do something",
     "attentionError": "Ended on an error",
+    "attentionResult": "Finished while you were elsewhere",
     "backgroundRunning": "Background work still running: {count}",
     "notifBtnShow": "Show",
     "notifBtnAllow": "Allow",

@@ -279,7 +279,7 @@ class TerminalManager extends BaseComponent {
       toast: (opts) => {
         try { require('./Toast').showToast(opts); } catch (_) { /* no toast container yet */ }
       },
-      onCloseTab: (tabId) => self.closeTerminal(tabId),
+      onCloseTab: (tabId) => self.closeTerminal(tabId, { closedBy: 'user' }),
     });
   }
 
@@ -1307,6 +1307,7 @@ class TerminalManager extends BaseComponent {
 
     const termData = getTerminal(id);
     if (!termData) return;
+    const wasWorking = termData.status === 'working';
 
     const tab = document.querySelector(`.terminal-tab[data-id="${id}"]`);
 
@@ -1324,8 +1325,10 @@ class TerminalManager extends BaseComponent {
     }
 
     // Read off the same stream: a permission, question or plan card is
-    // `waiting`, a turn that ended on an error banner is `error`. Any new turn
-    // supersedes both; going idle only drops a question that is gone.
+    // `waiting`, a turn that ended on an error banner is `error`, and one that
+    // ended cleanly on a tab the user was not looking at left a `result`. Any
+    // new turn supersedes all three; going idle only drops a question that is
+    // gone.
     if (substatus === 'waiting') this.setTerminalAttention(id, 'input');
     else if (substatus === 'error') this.setTerminalAttention(id, 'error');
     // A prompt still open: whatever else streams meanwhile (a background
@@ -1333,12 +1336,14 @@ class TerminalManager extends BaseComponent {
     // tab_status says (terminals.state reads the same field).
     // Answering clears pendingPermission before the next turn reports in.
     else if (termData.pendingPermission) this.setTerminalAttention(id, 'input');
+    else if (status === 'ready' && wasWorking && !this.isTerminalShown(id)) this.setTerminalAttention(id, 'result');
     else if (status === 'working' || termData.attention === 'input') this.setTerminalAttention(id, null);
   }
 
   /**
    * Flag a tab as needing the user: `input` while its session waits on an
-   * answer (permission, question, plan), `error` after a turn that failed.
+   * answer (permission, question, plan), `error` after a turn that failed,
+   * `result` after a chat turn that finished while the tab was not on screen.
    *
    * Kept apart from `status` on purpose. A failed chat turn is still ready for
    * the next message, and MCP's `tab_wait` reads `status === 'ready'` as
@@ -1346,7 +1351,7 @@ class TerminalManager extends BaseComponent {
    * the tab, the project list and the project bar draw from.
    *
    * @param {number|string} id
-   * @param {'input'|'error'|null} kind
+   * @param {'input'|'error'|'result'|null} kind
    */
   setTerminalAttention(id, kind) {
     const termData = getTerminal(id);
@@ -1358,15 +1363,29 @@ class TerminalManager extends BaseComponent {
     if (tab) {
       tab.classList.toggle('attention-input', next === 'input');
       tab.classList.toggle('attention-error', next === 'error');
+      tab.classList.toggle('attention-result', next === 'result');
       const dot = tab.querySelector('.status-dot');
-      if (dot) {
-        if (next === 'input' && isUserActionTool(termData.pendingPermission?.tool)) dot.title = t('terminals.attentionAction');
-        else if (next) dot.title = t(next === 'input' ? 'terminals.attentionInput' : 'terminals.attentionError');
-        else if (termData.backgroundTasks > 0) dot.title = t('terminals.backgroundRunning', { count: termData.backgroundTasks });
-        else dot.removeAttribute('title');
-      }
+      if (dot) this._titleStatusDot(dot, getTerminal(id));
     }
     if (this._callbacks.onRenderProjects) this._callbacks.onRenderProjects();
+  }
+
+  /**
+   * A tab's status dot tooltip, in the order the dot itself is drawn: waiting
+   * on the user or failed first, then background work still running (its
+   * ring wins over the one of a result left unseen), then that result.
+   * @param {HTMLElement} dot
+   * @param {Object} termData
+   */
+  _titleStatusDot(dot, termData) {
+    const kind = termData?.attention || null;
+    let title = null;
+    if (kind === 'input') title = t(isUserActionTool(termData.pendingPermission?.tool) ? 'terminals.attentionAction' : 'terminals.attentionInput');
+    else if (kind === 'error') title = t('terminals.attentionError');
+    else if (termData?.backgroundTasks > 0) title = t('terminals.backgroundRunning', { count: termData.backgroundTasks });
+    else if (kind === 'result') title = t('terminals.attentionResult');
+    if (title) dot.title = title;
+    else dot.removeAttribute('title');
   }
 
   /**
@@ -1388,10 +1407,7 @@ class TerminalManager extends BaseComponent {
     if (tab) {
       tab.classList.toggle('background-running', next > 0);
       const dot = tab.querySelector('.status-dot');
-      if (dot && !termData.attention) {
-        if (next) dot.title = t('terminals.backgroundRunning', { count: next });
-        else dot.removeAttribute('title');
-      }
+      if (dot) this._titleStatusDot(dot, getTerminal(id));
     }
     if (this._callbacks.onRenderProjects) this._callbacks.onRenderProjects();
   }
@@ -1718,14 +1734,14 @@ class TerminalManager extends BaseComponent {
         {
           label: t('tabs.close'),
           icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
-          onClick: () => self.closeTerminal(id)
+          onClick: () => self.closeTerminal(id, { closedBy: 'user' })
         },
         {
           label: t('tabs.closeOthers'),
           icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
           disabled: closableOthers.length === 0,
           onClick: () => {
-            closableOthers.forEach(tab => self.closeTerminal(tab.dataset.id));
+            closableOthers.forEach(tab => self.closeTerminal(tab.dataset.id, { closedBy: 'user' }));
           }
         },
         {
@@ -1733,7 +1749,7 @@ class TerminalManager extends BaseComponent {
           icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
           disabled: closableLeft.length === 0,
           onClick: () => {
-            closableLeft.forEach(tab => self.closeTerminal(tab.dataset.id));
+            closableLeft.forEach(tab => self.closeTerminal(tab.dataset.id, { closedBy: 'user' }));
           }
         },
         {
@@ -1741,7 +1757,7 @@ class TerminalManager extends BaseComponent {
           icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
           disabled: closableRight.length === 0,
           onClick: () => {
-            closableRight.forEach(tab => self.closeTerminal(tab.dataset.id));
+            closableRight.forEach(tab => self.closeTerminal(tab.dataset.id, { closedBy: 'user' }));
           }
         },
         { separator: true },
@@ -1750,7 +1766,7 @@ class TerminalManager extends BaseComponent {
           icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
           disabled: closableAll.length === 0,
           onClick: () => {
-            closableAll.forEach(tab => self.closeTerminal(tab.dataset.id));
+            closableAll.forEach(tab => self.closeTerminal(tab.dataset.id, { closedBy: 'user' }));
           }
         }
       ]
@@ -1809,9 +1825,9 @@ class TerminalManager extends BaseComponent {
         }
       }
 
-      // Opening the tab is reading the error. A pending answer stays flagged:
-      // looking at the question does not answer it.
-      if (prevActiveId !== id && termData.attention === 'error') {
+      // Opening the tab is reading the error or the result. A pending answer
+      // stays flagged: looking at the question does not answer it.
+      if (prevActiveId !== id && (termData.attention === 'error' || termData.attention === 'result')) {
         this.setTerminalAttention(id, null);
       }
 
@@ -1917,11 +1933,14 @@ class TerminalManager extends BaseComponent {
   }
 
   /**
-   * @param {{ background?: boolean }} [opts] - `background`: closed by an agent
-   *   (tab_close). Closing a tab the user is not on then leaves the active tab
-   *   and the shown project alone.
+   * @param {{ background?: boolean, closedBy?: string }} [opts] - `background`:
+   *   closed by an agent (tab_close). Closing a tab the user is not on then
+   *   leaves the active tab and the shown project alone. `closedBy`: what
+   *   closed it, kept in the tab's trace so `tab_status` and the waits can say
+   *   it instead of `Tab not found`. Only the user's own gestures pass 'user';
+   *   left out, the close is recorded as 'unknown'.
    */
-  closeTerminal(id, { background = false } = {}) {
+  closeTerminal(id, { background = false, closedBy = 'unknown' } = {}) {
     const termData = getTerminal(id);
     const wasActive = String(getActiveTerminal()) === String(id);
     const closedProjectIndex = termData?.projectIndex;
@@ -1929,7 +1948,7 @@ class TerminalManager extends BaseComponent {
     const closedProjectId = termData?.project?.id;
 
     if (termData && termData.type && this._typeConsoleIds.has(`${termData.type}-${closedProjectIndex}`)) {
-      this._closeTypeConsole(id, closedProjectIndex, termData.type);
+      this._closeTypeConsole(id, closedProjectIndex, termData.type, { closedBy });
       return;
     }
 
@@ -1956,17 +1975,17 @@ class TerminalManager extends BaseComponent {
       if (termData.chatView) {
         termData.chatView.destroy();
       }
-      removeTerminal(id);
+      removeTerminal(id, { closedBy });
     } else if (termData && termData.type === 'file') {
       if (termData.mdCleanup) termData.mdCleanup();
       if (termData.viewerCleanup) termData.viewerCleanup();
-      removeTerminal(id);
+      removeTerminal(id, { closedBy });
     } else {
       // Not `id`: a tab that switched out of chat mode owns a PTY under a
       // different key, and killing `id` there would leave `claude` running.
       this._api.terminal.kill({ id: ptyIdOf(termData, id) });
       this._cleanupTerminalResources(termData);
-      removeTerminal(id);
+      removeTerminal(id, { closedBy });
     }
     document.querySelector(`.terminal-tab[data-id="${id}"]`)?.remove();
     document.querySelector(`.terminal-wrapper[data-id="${id}"]`)?.remove();
@@ -2300,8 +2319,8 @@ class TerminalManager extends BaseComponent {
         if (td?.project?.id) heartbeat(td.project.id, 'terminal');
       },
       remoteSessionKey
-        ? (data) => { self._remoteTabs.onExit(id, data); self.closeTerminal(id); }
-        : () => self.closeTerminal(id)
+        ? (data) => { self._remoteTabs.onExit(id, data); self.closeTerminal(id, { closedBy: 'exit' }); }
+        : () => self.closeTerminal(id, { closedBy: 'exit' })
     );
 
     const storedTermData = getTerminal(id);
@@ -2317,7 +2336,7 @@ class TerminalManager extends BaseComponent {
         hasOutput: () => (getTerminal(id)?.terminal?.buffer?.active?.length || 0) > 1,
         onStale: () => {
           console.warn(`[TerminalManager] Resume watchdog fired for remote terminal ${id} (session ${resumeSessionId}), starting fresh`);
-          self.closeTerminal(id);
+          self.closeTerminal(id, { closedBy: 'resume-failed' });
           self.createTerminal(project, {
             runClaude,
             cwd: overrideCwd || project.path,
@@ -2346,7 +2365,7 @@ class TerminalManager extends BaseComponent {
         if (!td) return;
         if (resumeDataReceived) return;
         console.warn(`[TerminalManager] Resume watchdog fired for terminal ${id} (session ${resumeSessionId}) — starting fresh`);
-        self.closeTerminal(id);
+        self.closeTerminal(id, { closedBy: 'resume-failed' });
         self.createTerminal(project, {
           runClaude,
           cwd: overrideCwd || project.path,
@@ -2415,7 +2434,7 @@ class TerminalManager extends BaseComponent {
 
     tab.onclick = (e) => { if (!e.target.closest('.tab-close') && !e.target.closest('.tab-name-input') && !e.target.closest('.tab-mode-toggle')) self.setActiveTerminal(id); };
     tab.querySelector('.tab-name').ondblclick = (e) => { e.stopPropagation(); self._startRenameTab(id); };
-    tab.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); self._confirmCloseTab(id, () => self.closeTerminal(id)); };
+    tab.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); self._confirmCloseTab(id, () => self.closeTerminal(id, { closedBy: 'user' })); };
     tab.oncontextmenu = (e) => self._showTabContextMenu(e, id);
 
     const modeToggleBtn = tab.querySelector('.tab-mode-toggle');
@@ -2692,7 +2711,7 @@ class TerminalManager extends BaseComponent {
 
     tab.onclick = (e) => { if (!e.target.closest('.tab-close') && !e.target.closest('.tab-name-input')) self.setActiveTerminal(id); };
     tab.querySelector('.tab-name').ondblclick = (e) => { e.stopPropagation(); self._startRenameTab(id); };
-    tab.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); self._confirmCloseTab(id, () => self._closeTypeConsole(id, projectIndex, typeId)); };
+    tab.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); self._confirmCloseTab(id, () => self._closeTypeConsole(id, projectIndex, typeId, { closedBy: 'user' })); };
     tab.oncontextmenu = (e) => self._showTabContextMenu(e, id);
 
     this._setupTabDragDrop(tab);
@@ -2700,7 +2719,7 @@ class TerminalManager extends BaseComponent {
     return id;
   }
 
-  _closeTypeConsole(id, projectIndex, typeId) {
+  _closeTypeConsole(id, projectIndex, typeId, { closedBy = 'unknown' } = {}) {
     const termData = getTerminal(id);
     const closedProjectPath = termData?.project?.path;
 
@@ -2712,7 +2731,7 @@ class TerminalManager extends BaseComponent {
     }
 
     this._cleanupTerminalResources(termData);
-    removeTerminal(id);
+    removeTerminal(id, { closedBy });
     this._typeConsoleIds.delete(`${typeId}-${projectIndex}`);
 
     if (typeId === 'fivem') this._fivemConsoleIds.delete(projectIndex);
@@ -3819,8 +3838,8 @@ class TerminalManager extends BaseComponent {
         if (td?.project?.id) heartbeat(td.project.id, 'terminal');
       },
       remoteSessionKey
-        ? (data) => { self._remoteTabs.onExit(id, data); self.closeTerminal(id); }
-        : () => self.closeTerminal(id)
+        ? (data) => { self._remoteTabs.onExit(id, data); self.closeTerminal(id, { closedBy: 'exit' }); }
+        : () => self.closeTerminal(id, { closedBy: 'exit' })
     );
 
     const storedResumeTermData = getTerminal(id);
@@ -3864,7 +3883,7 @@ class TerminalManager extends BaseComponent {
 
     tab.onclick = (e) => { if (!e.target.closest('.tab-close') && !e.target.closest('.tab-name-input')) self.setActiveTerminal(id); };
     tab.querySelector('.tab-name').ondblclick = (e) => { e.stopPropagation(); self._startRenameTab(id); };
-    tab.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); self._confirmCloseTab(id, () => self.closeTerminal(id)); };
+    tab.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); self._confirmCloseTab(id, () => self.closeTerminal(id, { closedBy: 'user' })); };
     tab.oncontextmenu = (e) => self._showTabContextMenu(e, id);
 
     this._setupTabDragDrop(tab);
@@ -4002,8 +4021,8 @@ class TerminalManager extends BaseComponent {
         resetOutputSilenceTimer(id);
       },
       remoteSessionKey
-        ? (data) => { self._remoteTabs.onExit(id, data); self.closeTerminal(id); }
-        : () => self.closeTerminal(id)
+        ? (data) => { self._remoteTabs.onExit(id, data); self.closeTerminal(id, { closedBy: 'exit' }); }
+        : () => self.closeTerminal(id, { closedBy: 'exit' })
     );
 
     const storedTermData = getTerminal(id);
@@ -4046,7 +4065,7 @@ class TerminalManager extends BaseComponent {
 
     tab.onclick = (e) => { if (!e.target.closest('.tab-close') && !e.target.closest('.tab-name-input')) self.setActiveTerminal(id); };
     tab.querySelector('.tab-name').ondblclick = (e) => { e.stopPropagation(); self._startRenameTab(id); };
-    tab.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); self._confirmCloseTab(id, () => self.closeTerminal(id)); };
+    tab.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); self._confirmCloseTab(id, () => self.closeTerminal(id, { closedBy: 'user' })); };
     tab.oncontextmenu = (e) => self._showTabContextMenu(e, id);
 
     this._setupTabDragDrop(tab);
@@ -4517,7 +4536,7 @@ class TerminalManager extends BaseComponent {
     const self = this;
     tab.onclick = (e) => { if (!e.target.closest('.tab-close') && !e.target.closest('.tab-name-input')) self.setActiveTerminal(id); };
     tab.querySelector('.tab-name').ondblclick = (e) => { e.stopPropagation(); self._startRenameTab(id); };
-    tab.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); self._confirmCloseTab(id, () => self.closeTerminal(id)); };
+    tab.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); self._confirmCloseTab(id, () => self.closeTerminal(id, { closedBy: 'user' })); };
     tab.oncontextmenu = (e) => self._showTabContextMenu(e, id);
 
     this._setupTabDragDrop(tab);
@@ -4766,7 +4785,7 @@ class TerminalManager extends BaseComponent {
 
     tab.onclick = (e) => { if (!e.target.closest('.tab-close') && !e.target.closest('.tab-name-input') && !e.target.closest('.tab-mode-toggle')) self.setActiveTerminal(id); };
     tab.querySelector('.tab-name').ondblclick = (e) => { e.stopPropagation(); self._startRenameTab(id); };
-    tab.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); self._confirmCloseTab(id, () => self.closeTerminal(id)); };
+    tab.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); self._confirmCloseTab(id, () => self.closeTerminal(id, { closedBy: 'user' })); };
     tab.oncontextmenu = (e) => self._showTabContextMenu(e, id);
     const modeToggleBtn = tab.querySelector('.tab-mode-toggle');
     if (modeToggleBtn) {
@@ -5006,7 +5025,7 @@ class TerminalManager extends BaseComponent {
           const td = getTerminal(id);
           if (td?.project?.id) heartbeat(td.project.id, 'terminal');
         },
-        () => self.closeTerminal(id),
+        () => self.closeTerminal(id, { closedBy: 'exit' }),
         id
       );
 
@@ -5198,11 +5217,11 @@ class TerminalManager extends BaseComponent {
     return base;
   }
 
-  closeTabByTabId(tabId, { background = false } = {}) {
+  closeTabByTabId(tabId, { background = false, closedBy = 'unknown' } = {}) {
     const found = getTerminalByTabId(tabId);
     if (!found) return { ok: false, error: `Tab not found: ${tabId}` };
     try {
-      this.closeTerminal(found.id, { background });
+      this.closeTerminal(found.id, { background, closedBy });
       return { ok: true, tabId };
     } catch (e) {
       return { ok: false, error: e.message };

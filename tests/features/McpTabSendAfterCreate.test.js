@@ -83,9 +83,9 @@ function startApp() {
   let seq = 1;
 
   const terminalsState = { get: () => ({ terminals, activeTerminal: 1 }) };
-  const writeTabsSnapshot = new Function('terminalsState', 'deriveTabStatus', 'path', 'dataDir', 'fs', 'fsp',
+  const writeTabsSnapshot = new Function('terminalsState', 'deriveTabStatus', 'getClosedTabs', 'path', 'dataDir', 'fs', 'fsp',
     `${extractFunction('_buildTabsSnapshot')}\n${extractFunction('_writeTabsSnapshot')}\nreturn _writeTabsSnapshot;`
-  )(terminalsState, deriveTabStatus, path, DATA_DIR, fs, fs.promises);
+  )(terminalsState, deriveTabStatus, () => [], path, DATA_DIR, fs, fs.promises);
   const writeTabResponse = new Function('path', 'dataDir', 'fs', 'fsp',
     `${extractFunction('_writeTabResponse')}\nreturn _writeTabResponse;`
   )(path, DATA_DIR, fs, fs.promises);

@@ -899,6 +899,14 @@
   animation: none;
 }
 
+/* A turn that finished while the tab was not on screen: the green of a
+   session at rest, as a ring, until the tab is opened. The quietest of the
+   three, and background work still running for it outranks it. */
+.terminal-tab.attention-result .status-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--success);
+}
+
 /* Off-screen tabs are the ones that need it most: tint them so they read
    from across the strip, not only from their dot. */
 .terminal-tab.attention-input:not(.active) {
