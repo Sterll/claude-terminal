@@ -1103,6 +1103,7 @@
       "rateLimited": "Trop de requêtes vers {provider}. Nouvel essai dans un instant.",
       "network": "Impossible de joindre {provider}.",
       "notFound": "Introuvable dans {provider}.",
+      "noConnection": "{provider} n'est plus connecté. Reconnectez-le dans les réglages.",
       "provider": "{provider} a renvoyé une erreur : {message}",
       "openSettings": "Ouvrir les réglages",
       "updateFailed": "Impossible de modifier {key}"
@@ -2565,6 +2566,7 @@
       "empty": "Aucun ticket lié à cette session. Liez-en un, ou mentionnez-le avec @tickets dans un message.",
       "unlink": "Délier",
       "loadFailed": "Chargement impossible",
+      "notConnected": "Non connecté",
       "sourceManual": "lié à la main",
       "sourceMention": "mentionné dans un message",
       "sourceStart": "session démarrée depuis ce ticket",

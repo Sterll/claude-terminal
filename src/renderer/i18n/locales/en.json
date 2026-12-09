@@ -1008,6 +1008,7 @@
       "rateLimited": "Too many requests to {provider}. It will retry shortly.",
       "network": "Could not reach {provider}.",
       "notFound": "Not found in {provider}.",
+      "noConnection": "{provider} is no longer connected. Connect it again in the settings.",
       "provider": "{provider} returned an error: {message}",
       "openSettings": "Open the settings",
       "updateFailed": "Could not change {key}"
@@ -2565,6 +2566,7 @@
       "empty": "No ticket is linked to this session. Link one, or mention it with @tickets in a message.",
       "unlink": "Unlink",
       "loadFailed": "Could not load",
+      "notConnected": "Not connected",
       "sourceManual": "linked by hand",
       "sourceMention": "mentioned in a message",
       "sourceStart": "session started from this ticket",

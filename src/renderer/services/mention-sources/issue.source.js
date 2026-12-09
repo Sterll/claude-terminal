@@ -21,6 +21,9 @@ const DESCRIPTION_CHARS = 6000;
 const COMMENTS = 5;
 
 let cache = { at: 0, items: [] };
+// Subscribed on first use: a tracker connected or disconnected empties the
+// cache, or the list would offer a removed workspace's tickets for 30 s.
+let watching = false;
 
 function t(key, params) {
   try { return require('../../i18n').t(key, params); } catch { return key; }
@@ -82,6 +85,10 @@ module.exports = {
   async getData() {
     const api = bridge();
     if (!api) return [];
+    if (!watching && api.onConnectionsChanged) {
+      watching = true;
+      api.onConnectionsChanged(() => { cache = { at: 0, items: [] }; });
+    }
     if (Date.now() - cache.at < CACHE_MS) return cache.items;
     const conns = await api.connections();
     const conn = conns?.ok ? conns.connections.find((c) => c.available) : null;
@@ -131,6 +138,6 @@ module.exports = {
   },
 
   /** Tests only. */
-  _reset() { cache = { at: 0, items: [] }; },
+  _reset() { cache = { at: 0, items: [] }; watching = false; },
   issueAsText,
 };

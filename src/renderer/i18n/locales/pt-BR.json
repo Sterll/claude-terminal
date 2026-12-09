@@ -1008,6 +1008,7 @@
       "rateLimited": "Requisições demais para o {provider}. Uma nova tentativa será feita em breve.",
       "network": "Não foi possível acessar o {provider}.",
       "notFound": "Não encontrado no {provider}.",
+      "noConnection": "{provider} não está mais conectado. Conecte de novo nas configurações.",
       "provider": "O {provider} retornou um erro: {message}",
       "openSettings": "Abrir as configurações",
       "updateFailed": "Não foi possível alterar {key}"
@@ -2565,6 +2566,7 @@
       "empty": "Nenhum ticket está vinculado a esta sessão. Vincule um, ou mencione-o com @tickets em uma mensagem.",
       "unlink": "Desvincular",
       "loadFailed": "Falha ao carregar",
+      "notConnected": "Não conectado",
       "sourceManual": "vinculado manualmente",
       "sourceMention": "mencionado em uma mensagem",
       "sourceStart": "sessão iniciada a partir deste ticket",
