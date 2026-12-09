@@ -179,6 +179,7 @@
     "attentionInput": "Aguardando sua resposta",
     "attentionAction": "Aguardando uma ação sua",
     "attentionError": "Encerrada com um erro",
+    "attentionResult": "Concluída enquanto você estava em outro lugar",
     "backgroundRunning": "Trabalho em segundo plano em andamento: {count}",
     "notifBtnShow": "Mostrar",
     "notifBtnAllow": "Permitir",
