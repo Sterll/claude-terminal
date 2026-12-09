@@ -133,6 +133,7 @@ const defaultSettings = {
   // Every tab is pinned by default: the grouped sidebar fits without overflow,
   // so the More menu is now opt-in rather than the default state.
   pinnedTabs: ['claude', 'dashboard', 'files', 'git', 'tickets', 'session-replay', 'tasks', 'control-tower', 'workspace', 'memory', 'timetracking', 'cost', 'database', 'skills', 'agents', 'plugins', 'mcp', 'workflows', 'errorlog', 'connectivity'],
+  pinnedTabsBackfilled: ['workspace', 'errorlog', 'files', 'cost', 'tickets'], // Tabs already offered to pinnedTabs by _migrateSettings, never re-added after an unpin
   // Last filters of the Tickets screen (connection, status, people, grouping...). Never a key.
   ticketsView: null,
   activeTab: 'claude', // Last active sidebar tab (restored on restart)
@@ -227,6 +228,22 @@ function setSetting(key, value) {
 }
 
 /**
+ * Sidebar tabs that arrived after pin lists already existed, each with the
+ * tab it slots under (null: the end of the list). A new tab goes here, and
+ * into `defaultSettings.pinnedTabsBackfilled` so a fresh profile, which
+ * already starts with it pinned, does not count it as pending.
+ * Workspace and Error Log were never in the default pinned set, so nobody
+ * could have unpinned them; the grouped sidebar has room for them now.
+ */
+const PINNED_TAB_BACKFILLS = [
+  { id: 'workspace', after: null },
+  { id: 'errorlog', after: null },
+  { id: 'files', after: 'dashboard' },     // the Project group
+  { id: 'cost', after: 'timetracking' },   // the All projects group
+  { id: 'tickets', after: 'git' },
+];
+
+/**
  * Load settings from file, with backup restore on corruption
  */
 /**
@@ -247,31 +264,23 @@ function _migrateSettings(saved) {
     saved.activeTab = 'connectivity';
   }
 
-  // Workspaces and Error Log were never in the default pinned set, so nobody
-  // could have deliberately unpinned them. The grouped sidebar has room now.
-  // Artifacts is no longer back-filled: its nav button is hidden, so pinning it
+  // Tabs added to the sidebar after a profile's pin list was saved get pinned
+  // once, so they do not arrive hidden. Once only: `pinnedTabsBackfilled`
+  // records each id as it is offered, and an id on that list is never put
+  // back, so unpinning one afterwards sticks. Without the latch this ran on
+  // every load and undid the unpin at each launch.
+  // Artifacts is not back-filled: its nav button is hidden, so pinning it
   // would only widen the More dropdown with a tab that cannot be opened.
   if (Array.isArray(saved.pinnedTabs)) {
-    for (const id of ['workspace', 'errorlog']) {
-      if (!saved.pinnedTabs.includes(id)) saved.pinnedTabs.push(id);
+    const done = Array.isArray(saved.pinnedTabsBackfilled) ? saved.pinnedTabsBackfilled.slice() : [];
+    for (const { id, after } of PINNED_TAB_BACKFILLS) {
+      if (done.includes(id)) continue;
+      done.push(id);
+      if (saved.pinnedTabs.includes(id)) continue;
+      const at = after ? saved.pinnedTabs.indexOf(after) : -1;
+      saved.pinnedTabs.splice(at === -1 ? saved.pinnedTabs.length : at + 1, 0, id);
     }
-    // Files is new, so an existing array cannot have deliberately excluded it.
-    // Slot it under Dashboard, where it sits in the Project group.
-    if (!saved.pinnedTabs.includes('files')) {
-      const after = saved.pinnedTabs.indexOf('dashboard');
-      saved.pinnedTabs.splice(after === -1 ? saved.pinnedTabs.length : after + 1, 0, 'files');
-    }
-    // Cost is new as well: slot it under Time Tracking, its neighbour in the
-    // All projects group.
-    if (!saved.pinnedTabs.includes('cost')) {
-      const after = saved.pinnedTabs.indexOf('timetracking');
-      saved.pinnedTabs.splice(after === -1 ? saved.pinnedTabs.length : after + 1, 0, 'cost');
-    }
-    // Tickets is new too, and belongs under Git.
-    if (!saved.pinnedTabs.includes('tickets')) {
-      const after = saved.pinnedTabs.indexOf('git');
-      saved.pinnedTabs.splice(after === -1 ? saved.pinnedTabs.length : after + 1, 0, 'tickets');
-    }
+    saved.pinnedTabsBackfilled = done;
   }
 
   // Same for a custom nav order. _applyTabsOrder re-inserts the tabs it knows
