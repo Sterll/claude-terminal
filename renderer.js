@@ -2210,15 +2210,25 @@ function createTerminalForProject(project) {
 /**
  * A chat started from the Tickets screen: on the chosen project, shown as if
  * picked in the sidebar, with the ticket linked and its content in the
- * composer, unsent.
+ * composer, unsent. With `worktree`, in its own git worktree, its brief in
+ * the composer all the same (services/TicketSessions.js).
  */
-function startChatFromTicket(project, { draftPrompt, initialTickets }) {
+async function startChatFromTicket(project, { draftPrompt, initialTickets, worktree = null }) {
   const projectIndex = projectsState.get().projects.findIndex((p) => p.id === project.id);
   document.querySelector('[data-tab="claude"]')?.click();
   if (projectIndex !== -1) {
     setSelectedProjectFilter(projectIndex);
     ProjectList.render();
     TerminalManager.filterByProject(projectIndex);
+  }
+  if (worktree) {
+    try {
+      const { id } = await require('./src/renderer/services/TicketSessions').launch({ project, ...worktree });
+      return id;
+    } catch (e) {
+      showToast({ type: 'error', title: t('ticketSessions.worktreeFailed'), message: e.message });
+      return null;
+    }
   }
   return TerminalManager.createTerminal(project, {
     mode: 'chat',

@@ -124,6 +124,7 @@
     "sectionPath": "Ruta",
     "pathMissingTitle": "Ruta no encontrada en esta máquina",
     "locatePath": "Localizar carpeta...",
+    "tooltipTerminals": "{working}/{total} terminales",
     "pathUpdated": "Ruta actualizada para \"{name}\"",
     "dragToReorder": "Arrastrar para reordenar",
     "dropInvalidNesting": "No se puede mover una carpeta dentro de su propio contenido",
@@ -1039,7 +1040,8 @@
       "cancel": "Cancelar",
       "draftIntro": "Trabaja en el ticket {key}. Aquí está:",
       "branchFailed": "No se pudo cambiar a la rama",
-      "noProject": "Añade primero un proyecto: una sesión se ejecuta en un proyecto."
+      "noProject": "Añade primero un proyecto: una sesión se ejecuta en un proyecto.",
+      "worktree": "En su propio worktree, en"
     }
   },
   "settings": {
@@ -5834,5 +5836,8 @@
     "add": "Añadir ({count})",
     "skip": "Ahora no",
     "added": "Proyectos añadidos: {count}"
+  },
+  "ticketSessions": {
+    "worktreeFailed": "No se pudo abrir el worktree del ticket"
   }
 }

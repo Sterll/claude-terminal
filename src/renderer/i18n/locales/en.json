@@ -143,6 +143,7 @@
     "sectionPath": "Path",
     "pathMissingTitle": "Path not found on this machine",
     "locatePath": "Locate folder...",
+    "tooltipTerminals": "{working}/{total} terminals",
     "pathUpdated": "Path updated for \"{name}\"",
     "openProject": "Open a project",
     "noOpenProjects": "No project open",
@@ -1042,7 +1043,8 @@
       "cancel": "Cancel",
       "draftIntro": "Work on ticket {key}. Here it is:",
       "branchFailed": "The branch was not checked out",
-      "noProject": "Add a project first: a session runs in a project."
+      "noProject": "Add a project first: a session runs in a project.",
+      "worktree": "In its own worktree, on"
     }
   },
   "settings": {
@@ -5834,5 +5836,8 @@
     "add": "Add ({count})",
     "skip": "Not now",
     "added": "Projects added: {count}"
+  },
+  "ticketSessions": {
+    "worktreeFailed": "Could not open the ticket's worktree"
   }
 }
