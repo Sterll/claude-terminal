@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 371 test files)
+npm test                 # Run Jest tests (jsdom, 373 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -835,7 +835,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 371 unit test files (jsdom environment)
+npm test                    # Run all 373 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -844,13 +844,13 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 371 test files
+- **Framework:** Jest with jsdom, 373 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**
   - `core/` - BaseComponent, BasePanel, ApiProvider, ServiceContainer
   - `events/` - hook session routing, permission-notification suppression by permission mode, a terminal tab's waiting flag read off the hooks (remote tabs and the scraping provider alongside the hooks are in `ui/terminalRemoteTab`)
-  - `features/` - shortcuts, the control tower board (sections by what a session needs, the three inline actions, and the status derivation behind each row: a restored session that must not read as working, a stuck "working" title demoting without turning green, a finished session holding its green until it is opened, one row per tab when a chat tab switches to terminal mode), files dock, setup wizard, tab focus, ui_navigate, the account binding + project attribution every `terminal.create` call has to send, the trigger wire that makes an MCP `project_create`/`update`/`delete` reach a running window, and the MCP tab tools (`terminal_create`, `tab_send`, `tab_close`, `chat_respond_permission`) running in the background: the active tab, the shown project, the focus and the caret stay the user's
+  - `features/` - shortcuts, the control tower board (sections by what a session needs, the three inline actions, and the status derivation behind each row: a restored session that must not read as working, a stuck "working" title demoting without turning green, a finished session holding its green until it is opened, one row per tab when a chat tab switches to terminal mode), files dock, setup wizard, tab focus, ui_navigate, the account binding + project attribution every `terminal.create` call has to send, the trigger wire that makes an MCP `project_create`/`update`/`delete` reach a running window, and the MCP tab tools (`terminal_create`, `tab_send`, `tab_close`, `chat_respond_permission`) running in the background: the active tab, the shown project, the focus and the caret stay the user's, and the closed-tab trace: the reason each close path records (only the user's own gestures say `user`) and what `tab_status` / `tab_send` / `tab_wait` answer from it
   - `i18n/` - i18n, coherence across the 6 locales, unused/missing key usage
   - `integration/` - state persistence
   - `issue-trackers/` - adapter discovery and the contract suite every ticket provider adapter must pass, run against a fake tracker deliberately unlike Linear; the Linear adapter's filter translation (end to end, against a fixture that evaluates the filter), error mapping and MCP tool-call detection
@@ -1034,7 +1034,7 @@ Files prefixed with `_` are shared helpers, not tool modules — the loader igno
 | `control-tower.js` | `control_tower_agents`, `control_tower_interrupt` |
 | `kanban.js` | Kanban columns + tasks (add / move / update / filter / stats) |
 | `terminal.js` | `terminal_create`, `terminal_list`, `terminal_send_command`, `terminal_read_output`, `terminal_close` |
-| `tabs.js` | Tab orchestration with permission control |
+| `tabs.js` | Tab orchestration with permission control. A tab closed in the last 10 minutes is answered from its trace (`closed` in `tabs.json`: who closed it, when) instead of `Tab not found`; the reason codes and their phrases are in `CLOSED_BY_PHRASES` |
 | `user-action.js` | `request_user_action`: a session waits for the user to do something only they can do (create an API key, run a command on their machine, sign in). The wait is the permission prompt, which `UserWaitGuard` forces and the chat draws as an action card: Done lets the call through with the user's note, "I can't" refuses it with their reason. A call not marked `shown` was seen by nobody (a terminal tab) and says so |
 | `sidebar.js` | `ui_navigate` (switch the displayed panel, live via the `tabs/triggers` pipeline), `ui_state` (read back which panel is showing), `sidebar_get_pinned`, `sidebar_set_pinned` |
 | `marketplace.js` | Skill marketplace tools. `marketplace_install` takes the `owner/repo/skill` Install id `marketplace_search` prints (a bare id only when one repository publishes it) and waits for the app to clone it; `marketplace_uninstall` only removes a skill `marketplace.json` records, never one written by hand |

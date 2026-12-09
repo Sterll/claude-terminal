@@ -1676,7 +1676,7 @@ if (api.mcpTerminal) {
         return;
       }
       console.log(`[MCP Terminal] Closing terminal ${targetId}`);
-      TerminalManager.closeTerminal(targetId, { background: true });
+      TerminalManager.closeTerminal(targetId, { background: true, closedBy: 'mcp-terminal' });
     } catch (e) {
       console.error('[MCP Terminal] Close error:', e);
     }
@@ -1764,7 +1764,7 @@ if (api.mcpTab) {
   api.mcpTab.onClose((data) => {
     const requestId = data.requestId;
     try {
-      const result = TerminalManager.closeTabByTabId(data.tabId, { background: true });
+      const result = TerminalManager.closeTabByTabId(data.tabId, { background: true, closedBy: 'mcp' });
       _writeTabResponse(requestId, result);
     } catch (e) {
       console.error('[MCP Tab] close error:', e);
@@ -1921,7 +1921,7 @@ if (api.mcpTab) {
 // `terminals.json` is kept for the legacy `terminal_*` tools (backward compat).
 // `tabs.json` is the rich state consumed by the `tab_*` orchestration tools.
 let _termSyncTimer = null;
-const { deriveTabStatus } = require('./src/renderer/state/terminals.state');
+const { deriveTabStatus, getClosedTabs } = require('./src/renderer/state/terminals.state');
 
 function _buildTabsSnapshot() {
   const termState = terminalsState.get();
@@ -1977,16 +1977,18 @@ function _buildTabsSnapshot() {
   // lastActivityAt is NOT a substitute: a tab building in the background beats
   // the tab the user is actually looking at.
   const activeTd = termState.activeTerminal != null ? terminals.get(termState.activeTerminal) : null;
-  return { legacy, rich, activeTabId: activeTd?.tabId || null };
+  // Tabs closed in the last few minutes, with who closed them, so the tab
+  // tools can answer that rather than `Tab not found`.
+  return { legacy, rich, activeTabId: activeTd?.tabId || null, closed: getClosedTabs() };
 }
 
 function _writeTabsSnapshot() {
   try {
-    const { legacy, rich, activeTabId } = _buildTabsSnapshot();
+    const { legacy, rich, activeTabId, closed } = _buildTabsSnapshot();
     const legacyPath = path.join(dataDir, 'terminals.json');
     const richPath = path.join(dataDir, 'tabs.json');
     fsp.writeFile(legacyPath, JSON.stringify(legacy, null, 2)).catch(() => {});
-    fsp.writeFile(richPath, JSON.stringify({ updatedAt: Date.now(), activeTabId, tabs: rich }, null, 2)).catch(() => {});
+    fsp.writeFile(richPath, JSON.stringify({ updatedAt: Date.now(), activeTabId, tabs: rich, closed }, null, 2)).catch(() => {});
   } catch (_) {}
 }
 
@@ -2145,7 +2147,7 @@ async function deleteProjectUI(projectId) {
     }
   });
   terminalIdsToClose.forEach(id => {
-    TerminalManager.closeTerminal(id);
+    TerminalManager.closeTerminal(id, { closedBy: 'project-removed' });
     closedTerminalCount++;
   });
   if (closedTerminalCount > 0) {
@@ -3193,7 +3195,7 @@ async function _checkCloudDeletedProjects() {
       const terminals = terminalsState.get().terminals;
       terminals.forEach((term, id) => {
         const proj = localProjects.find(p => getProjectIndex(p.id) === term.projectIndex);
-        if (proj && removedIds.has(proj.id)) TerminalManager.closeTerminal(id);
+        if (proj && removedIds.has(proj.id)) TerminalManager.closeTerminal(id, { closedBy: 'project-removed' });
       });
 
       const projects = projectsState.get().projects.filter(p => !removedIds.has(p.id));
@@ -3425,7 +3427,7 @@ async function closeProjectFromBar(project, { skipConfirm = false } = {}) {
     if (!confirmed) return;
   }
 
-  openTerminalIds.forEach(id => TerminalManager.closeTerminal(id));
+  openTerminalIds.forEach(id => TerminalManager.closeTerminal(id, { closedBy: 'project-closed' }));
 
   const nextIndex = closeProjectTab(project.id);
   TerminalManager.filterByProject(nextIndex);

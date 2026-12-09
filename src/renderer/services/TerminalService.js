@@ -157,13 +157,14 @@ function fitTerminal(id) {
 /**
  * Kill a terminal
  * @param {number} id - Terminal ID
+ * @param {{ closedBy?: string }} [opts] - Why, for the tab's trace (see removeTerminal).
  */
-function killTerminal(id) {
+function killTerminal(id, { closedBy = 'unknown' } = {}) {
   const termData = getTerminal(id);
   if (termData) {
     termData.terminal.dispose();
     api.terminal.kill({ id });
-    removeTerminal(id);
+    removeTerminal(id, { closedBy });
   }
 }
 
@@ -198,7 +199,7 @@ function writeToTerminal(id, data) {
  * @param {number} id - Terminal ID
  */
 function handleTerminalExit(id) {
-  removeTerminal(id);
+  removeTerminal(id, { closedBy: 'exit' });
 }
 
 /**
