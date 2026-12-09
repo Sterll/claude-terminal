@@ -201,7 +201,7 @@ describe('starting a session from a ticket', () => {
     { id: 'p-acme', name: 'acme-app', path: '/repo/acme' },
   ];
 
-  async function startSetup({ git = {} } = {}) {
+  async function startSetup({ git = {}, worktree = false } = {}) {
     await setup();
     panel._reset();
     api.git = {
@@ -217,6 +217,12 @@ describe('starting a session from a ticket', () => {
     root.querySelector('.issue-row[data-key="ENG-151"]').click(); // Todo, so it can move to started
     await flush();
     root.querySelector('[data-action="start-session"]').click();
+    // In its own worktree by default: these cases are about the other way, a branch checked out in the project.
+    if (!worktree) {
+      const box = root.querySelector('.issues-start-worktree');
+      box.checked = false;
+      box.dispatchEvent(new Event('change'));
+    }
   }
 
   test('the options: the opened project first, the branch, the move to started', async () => {
