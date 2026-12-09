@@ -126,10 +126,22 @@ describe('the ticket a new tab is linked to (features/mcpTabTicket.js)', () => {
 
     const none = await ticketForNewTab(trackers({}, []), 'DEMO-101');
     expect(none.link).toBeNull();
-    expect(none.note).toMatch(/no ticket tracker is connected/);
+    expect(none.note).toMatch(/No ticket tracker is connected in Claude Terminal \(Settings > Tickets\)/);
+  });
 
-    const unreadable = await ticketForNewTab({ connections: async () => { throw new Error('store'); } }, 'DEMO-101');
-    expect(unreadable.note).toMatch(/no ticket tracker is connected/);
+  test('a connection whose tracker is gone counts as none, and is not asked', async () => {
+    const issueTrackers = trackers({ 'conn-a': issue }, [{ id: 'conn-a', available: false }]);
+    const res = await ticketForNewTab(issueTrackers, 'DEMO-101');
+    expect(res.link).toBeNull();
+    expect(res.note).toMatch(/No ticket tracker is connected/);
+    expect(issueTrackers.getIssue).not.toHaveBeenCalled();
+  });
+
+  test('a list that cannot be read is not reported as no tracker connected', async () => {
+    const thrown = await ticketForNewTab({ connections: async () => { throw new Error('store'); } }, 'DEMO-101');
+    expect(thrown.note).toMatch(/connections could not be read/);
+    const refused = await ticketForNewTab({ connections: async () => ({ ok: false, error: 'store' }) }, 'DEMO-101');
+    expect(refused.note).toMatch(/connections could not be read/);
   });
 
   test('no key, nothing asked', async () => {
