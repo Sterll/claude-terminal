@@ -2338,6 +2338,7 @@
     "subagentLaunching": "启动智能体...",
     "subagentFork": "此对话的分支",
     "subagentRunning": "智能体运行中...",
+    "subagentBackground": "后台智能体",
     "subagentThinking": "想着……",
     "compacting": "压缩对话...",
     "compacted": "对话已压缩（之前为 {tokens} 令牌）",

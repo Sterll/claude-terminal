@@ -33,6 +33,7 @@ const { heartbeat, skillsAgentsState, getProjectAccount } = require('../../state
 const { createTranscriptPruner } = require('./TranscriptPruner');
 const { ensureBgTaskSubscription, ensureWakeupTicker } = require('./chat/liveCards');
 const { extractResultText, parseResultJson, parseCreatedTaskId } = require('./chat/resultParsing');
+const { isCardFrame: isSubagentCardFrame, opensCard: opensOrphanCard, describeOrphan } = require('./chat/orphanSubagents');
 const { createContextSuggestions } = require('./chat/contextSuggestions');
 const { createFollowupChips } = require('./chat/followupChips');
 const { createGitTab, ciStatusText } = require('./chat/gitTab');
@@ -261,6 +262,10 @@ class ChatView extends BaseComponent {
   const toolInputBuffers = new Map(); // content_block index -> accumulated JSON string
   const todoToolIndices = new Map(); // block index -> { kind: 'TaskCreate'|'TaskUpdate'|'TaskList'|'TaskGet'|'TodoWrite', toolUseId }
   const taskToolIndices = new Map(); // block index -> { card, toolUseId } for Task (subagent) tools
+  // Agent call id -> the same info, for a subagent whose frames arrive after
+  // its taskToolIndices entry is gone (chat/orphanSubagents.js). Not tied to a
+  // turn, since a background agent is not.
+  const orphanSubagents = new Map();
   const parallelToolIndices = new Map(); // block index -> { toolUseId } for parallel_start_run
   const parallelRunWidgets = new Map(); // runId -> { el, cleanup, toolUseId }
   const parallelPendingWidgets = new Map(); // toolUseId -> widget (before runId is bound)
@@ -5859,7 +5864,40 @@ class ChatView extends BaseComponent {
     for (const [, info] of taskToolIndices) {
       if (info.toolUseId === parentToolUseId) return info;
     }
-    return null;
+    return orphanSubagents.get(parentToolUseId) || null;
+  }
+
+  /** What routing a subagent's frames into `card` needs. */
+  function subagentInfo(card, toolUseId) {
+    return {
+      card, toolUseId,
+      bodyEl: card.querySelector('.chat-subagent-body'),
+      activityEl: card.querySelector('.chat-subagent-activity'),
+      summaryEl: card.querySelector('.chat-subagent-summary'),
+      subTools: new Map(), subBuffers: new Map(), subBlockIndex: 0,
+      textEl: null, textBuffer: ''
+    };
+  }
+
+  /**
+   * A card for a subagent whose own is no longer known: a background agent
+   * past the turn that launched it, or one launched before the tab was
+   * restored (chat/orphanSubagents.js). Named from the background-task
+   * records, the persisted ones first since they survive a restart.
+   */
+  function adoptOrphanSubagent(toolUseId) {
+    const card = appendSubagentCard();
+    const { agentType, description } = describeOrphan(toolUseId, [tasksStore.listTasks(), bgTaskStore.all()]);
+    updateSubagentCard(card, { subagent_type: agentType || t('chat.subagentBackground'), description });
+    const info = subagentInfo(card, toolUseId);
+    orphanSubagents.set(toolUseId, info);
+    return info;
+  }
+
+  /** Close every adopted card, for a turn or session that ended badly. */
+  function settleOrphanSubagents() {
+    for (const [, info] of orphanSubagents) completeSubagentCard(info.card);
+    orphanSubagents.clear();
   }
 
   /**
@@ -7570,12 +7608,16 @@ class ChatView extends BaseComponent {
     // Route subagent messages to their card (messages with parent_tool_use_id)
     const parentId = message.parent_tool_use_id;
     if (parentId) {
-      const subInfo = findSubagentByParentId(parentId);
+      let subInfo = findSubagentByParentId(parentId);
+      if (!subInfo && opensOrphanCard(message)) subInfo = adoptOrphanSubagent(parentId);
       if (subInfo) {
         noteSubagentContext(subInfo, message);
         handleSubagentMessage(subInfo, message);
         return;
       }
+      // A subagent's own frame with no card to go to is still not the main
+      // thread's: drawing it there is what hid an open question.
+      if (isSubagentCardFrame(message)) return;
     }
 
     // Stream events (partial messages)
@@ -7674,6 +7716,12 @@ class ChatView extends BaseComponent {
         const subInfo = message.tool_use_id ? findSubagentByParentId(message.tool_use_id) : null;
         if (subInfo) {
           applySubagentProgress(subInfo, message);
+        }
+        // An adopted card has no Agent result to close it: this is its end.
+        const orphan = message.tool_use_id ? orphanSubagents.get(message.tool_use_id) : null;
+        if (orphan && !orphan.completed) {
+          completeSubagentCard(orphan.card);
+          orphan.completed = true;
         }
       } else if (message.subtype === 'task_updated') {
         const taskId = message.task_id;
@@ -7854,15 +7902,7 @@ class ChatView extends BaseComponent {
           if (block.name === 'TodoWrite' || block.name === 'TaskCreate' || block.name === 'TaskUpdate' || block.name === 'TaskList' || block.name === 'TaskGet') {
             todoToolIndices.set(blockIdx, { kind: block.name, toolUseId: block.id });
           } else if (block.name === 'Task' || block.name === 'Agent') {
-            const card = appendSubagentCard();
-            const bodyEl = card.querySelector('.chat-subagent-body');
-            const activityEl = card.querySelector('.chat-subagent-activity');
-            const summaryEl = card.querySelector('.chat-subagent-summary');
-            taskToolIndices.set(blockIdx, {
-              card, toolUseId: block.id, bodyEl, activityEl, summaryEl,
-              subTools: new Map(), subBuffers: new Map(), subBlockIndex: 0,
-              textEl: null, textBuffer: ''
-            });
+            taskToolIndices.set(blockIdx, subagentInfo(appendSubagentCard(), block.id));
             setStatus('working', t('chat.subagentRunning') || 'Agent running...');
           } else if (block.name === 'mcp__claude-terminal__parallel_start_run') {
             parallelToolIndices.set(blockIdx, { toolUseId: block.id });
@@ -8432,6 +8472,11 @@ class ChatView extends BaseComponent {
    * Mark all unresolved permission/question cards as failed
    */
   function resolveAllPendingCards() {
+    // The turn is over, so no prompt of it is still open. Main rejects them
+    // without telling the renderer (ChatService._rejectPendingPermissions),
+    // and the tab's flag holds as long as this field does (TerminalManager).
+    // Before the status moves, which is what reads it.
+    _clearTerminalPendingPermission();
     messagesEl.querySelectorAll('.chat-perm-card:not(.resolved), .chat-question-card:not(.resolved), .chat-plan-card:not(.resolved)').forEach(card => {
       card.classList.add('resolved');
       card.querySelectorAll('button').forEach(b => b.disabled = true);
@@ -8457,6 +8502,7 @@ class ChatView extends BaseComponent {
       completeSubagentCard(info.card);
       taskToolIndices.delete(idx);
     }
+    settleOrphanSubagents();
     // The dedicated chat-account-limit handler will surface the switch modal
     // and replay the turn — suppress the generic error banner in that case.
     if (!isAborting && !switchingAccount && errorType !== 'usage_limit') {
@@ -8915,6 +8961,7 @@ class ChatView extends BaseComponent {
       completeSubagentCard(info.card);
       taskToolIndices.delete(idx);
     }
+    settleOrphanSubagents();
   }
 
   const unsubDone = api.chat.onDone(({ sessionId: sid, interrupted }) => {
@@ -8958,6 +9005,9 @@ class ChatView extends BaseComponent {
       completeSubagentCard(info.card);
       taskToolIndices.delete(idx);
     }
+    // `chat-done` closes the stream, not a turn (a turn ends on its result):
+    // no frame reaches an adopted card after it, so it would spin for good.
+    settleOrphanSubagents();
     sessionBrief.onTurnEnd();
   });
   unsubscribers.push(unsubDone);
@@ -10139,6 +10189,7 @@ class ChatView extends BaseComponent {
       toolInputBuffers.clear();
       todoToolIndices.clear();
       taskToolIndices.clear();
+      orphanSubagents.clear();
       tasksMap.clear();
       pendingCreateByUseId.clear();
       taskIdByUseId.clear();
