@@ -236,8 +236,8 @@ describe('tabs.json', () => {
     const writes = {};
     const fsp = { writeFile: (file, text) => { writes[path.basename(file)] = JSON.parse(text); return Promise.resolve(); } };
 
-    new Function('_buildTabsSnapshot', 'path', 'dataDir', 'fsp',
-      extractBody('function _writeTabsSnapshot()'))(buildSnapshot, path, '/data', fsp);
+    new Function('_buildTabsSnapshot', 'path', 'dataDir', 'fsp', 'sync',
+      extractBody('function _writeTabsSnapshot({ sync = false } = {})'))(buildSnapshot, path, '/data', fsp, false);
 
     expect(writes['tabs.json'].closed).toEqual([{ tabId: gone.tabId, closedAt: expect.any(String), closedBy: 'user' }]);
   });

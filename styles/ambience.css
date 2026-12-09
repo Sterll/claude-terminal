@@ -1707,6 +1707,11 @@ body.ct-ambient .settings-card { background: color-mix(in srgb, var(--ct-bg) 70%
   font-weight: 500;
 }
 
+/* A worktree tab was marked by an accent top border, drawn for the old
+   square tabs. On a pill it bends round the corners and reads as an accent
+   outline, like the old active tab. The branch icon is the marker now. */
+.terminal-tab.worktree-tab { border-top: none; }
+
 .terminal-tab .tab-close { opacity: 0; border-radius: 6px; transition: opacity 0.15s ease; }
 .terminal-tab:hover .tab-close,
 .terminal-tab.active .tab-close { opacity: 0.7; }

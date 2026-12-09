@@ -51,6 +51,13 @@ const { loadProjects } = require('./_projectsCache');
 
 const RESPONSE_POLL_INTERVAL_MS = 150;
 const RESPONSE_TIMEOUT_MS = 10000;
+/**
+ * How long a tab missing from tabs.json is looked for again before it is
+ * called not found. The app rewrites the file a moment after its state
+ * settles, and later still while other sessions stream; past its periodic
+ * rewrite (3 s) a tab really is not there.
+ */
+const SNAPSHOT_WAIT_MS = 4000;
 
 // -- Logging ------------------------------------------------------------------
 
@@ -158,6 +165,25 @@ function waitResultText(resp) {
 
 function closedWaitResult(trace) {
   return { ok: true, tabId: trace.tabId, status: 'closed', timedOut: false, closedBy: trace.closedBy, closedAt: trace.closedAt };
+}
+
+/**
+ * A tab from tabs.json, waiting a moment for one the file does not list yet.
+ * An agent sends a tab its first message right after terminal_create; if the
+ * app had not rewritten the file since, tab_send answered "Tab not found", the
+ * message was never sent and the tab kept the project's name. A tab the file
+ * records as closed is answered at once: it is not coming back.
+ * @returns {Promise<{ tab: object|null, trace: object|null }>}
+ */
+async function findOpenTab(tabId, { waitMs = SNAPSHOT_WAIT_MS, intervalMs = RESPONSE_POLL_INTERVAL_MS } = {}) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const snap = loadSnapshot();
+    const tab = findTab(snap.tabs, tabId);
+    const trace = tab ? null : findClosedTab(snap.closed, tabId);
+    if (tab || trace || Date.now() >= deadline) return { tab, trace };
+    await new Promise(r => setTimeout(r, intervalMs));
+  }
 }
 
 function newRequestId() {
@@ -349,13 +375,13 @@ async function handle(name, args) {
 
     if (name === 'tab_status') {
       if (!args.tabId) return fail('Missing required parameter: tabId');
-      const snap = loadSnapshot();
-      const tab = findTab(snap.tabs, args.tabId);
+      const { tab, trace } = await findOpenTab(args.tabId);
       if (!tab) {
-        const trace = findClosedTab(snap.closed, args.tabId);
         if (!trace) return fail(`Tab not found: ${args.tabId}`);
         const status = { tabId: trace.tabId, status: 'closed', closedBy: trace.closedBy, closedAt: trace.closedAt };
-        return ok(`${describeClosedTab(trace)}\n\n${JSON.stringify(status, null, 2)}`);
+        return ok(`${describeClosedTab(trace)}
+
+${JSON.stringify(status, null, 2)}`);
       }
       return ok(JSON.stringify(tab, null, 2));
     }
@@ -364,10 +390,10 @@ async function handle(name, args) {
       if (!args.tabId) return fail('Missing required parameter: tabId');
       if (typeof args.content !== 'string') return fail('Missing required parameter: content');
 
-      // Validate existence locally first to fail fast before spending 10s waiting.
-      const snap = loadSnapshot();
-      if (!findTab(snap.tabs, args.tabId)) {
-        const trace = findClosedTab(snap.closed, args.tabId);
+      // Validate existence locally first to fail fast before spending 10s
+      // waiting, giving a tab just opened the moment tabs.json needs.
+      const { tab, trace } = await findOpenTab(args.tabId);
+      if (!tab) {
         if (trace) return fail(`${describeClosedTab(trace)} Nothing was sent. Use tab_list to see the open tabs.`);
         return fail(`Tab not found: ${args.tabId}. Use tab_list to see available tabs.`);
       }
@@ -388,11 +414,10 @@ async function handle(name, args) {
 
     if (name === 'tab_wait') {
       if (!args.tabId) return fail('Missing required parameter: tabId');
-      const snap = loadSnapshot();
-      if (!findTab(snap.tabs, args.tabId)) {
+      const { tab, trace } = await findOpenTab(args.tabId);
+      if (!tab) {
         // Already closed: the wait is over, as it would be for a tab closed
         // during it.
-        const trace = findClosedTab(snap.closed, args.tabId);
         if (trace) return ok(closedWaitText(closedWaitResult(trace)));
         return fail(`Tab not found: ${args.tabId}. Use tab_list to see available tabs.`);
       }

@@ -69,12 +69,20 @@ describe('tab_status', () => {
     expect(JSON.parse(json)).toEqual({ tabId: 't-123', status: 'closed', closedBy: 'mcp', closedAt: BY_AGENT.closedAt });
   });
 
+  it('answers for a closed tab at once, without the wait a tab just opened gets', async () => {
+    const started = Date.now();
+    await tabs.handle('tab_status', { tabId: 't-123' });
+    await tabs.handle('tab_send', { tabId: 't-123', content: 'hi' });
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
   it('still says Tab not found for a tab it knows nothing about', async () => {
+    // After the moment it gives a tab tabs.json does not list yet.
     const res = await tabs.handle('tab_status', { tabId: 't-typo' });
 
     expect(res.isError).toBe(true);
     expect(textOf(res)).toBe('Tab not found: t-typo');
-  });
+  }, 15000);
 
   it('reads a snapshot written before closed tabs were listed', async () => {
     writeSnapshot({ tabs: [OPEN] });

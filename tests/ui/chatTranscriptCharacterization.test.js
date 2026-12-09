@@ -46,6 +46,9 @@ Object.defineProperty(global, 'crypto', {
 // leaving an unstubbed one to fail whichever test happens to run next. Stubbed
 // here rather than in tests/setup.js to keep this suite self-contained.
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = function () {};
+// Nor CSS.escape, which the settle handler uses to find a card by request id.
+if (typeof global.CSS === 'undefined') global.CSS = {};
+if (!global.CSS.escape) global.CSS.escape = (s) => String(s).replace(/["\\]/g, '\\$&');
 
 describe('chat transcript rendering (characterization)', () => {
   let listeners, calls, wrapper, view, sessionId;
@@ -296,6 +299,41 @@ describe('chat transcript rendering (characterization)', () => {
 
       expect(permCard()).toBeNull();
       expect(wrapper.querySelector('.chat-question-card')).toBeTruthy();
+    });
+
+    describe('a question answered on another surface', () => {
+      const ask = () => listeners.onPermissionRequest({
+        sessionId,
+        requestId: 'req-q',
+        toolName: 'AskUserQuestion',
+        input: { questions: [{ question: 'Which design?', options: [{ label: 'A' }, { label: 'B' }] }] },
+      });
+      const card = () => wrapper.querySelector('.chat-question-card');
+
+      it('closes onto the answers it was given', () => {
+        ask();
+        listeners.onPermissionResolved({
+          sessionId, requestId: 'req-q', toolName: 'AskUserQuestion', reason: 'answered',
+          answers: { 'Which design?': 'B', 'Where?': ['Here', 'There'] },
+        });
+
+        expect(card().classList.contains('resolved')).toBe(true);
+        expect(card().classList.contains('stale')).toBe(false);
+        const pairs = Array.from(card().querySelectorAll('.chat-qa-pair')).map(p => [
+          p.querySelector('.chat-qa-question').textContent,
+          p.querySelector('.chat-qa-answer').textContent,
+        ]);
+        expect(pairs).toEqual([['Which design?', 'B'], ['Where?', 'Here, There']]);
+        expect(card().querySelectorAll('button')).toHaveLength(0);
+      });
+
+      it('says "Answered elsewhere" when no answers came with it', () => {
+        ask();
+        listeners.onPermissionResolved({ sessionId, requestId: 'req-q', toolName: 'AskUserQuestion', reason: 'answered' });
+
+        expect(card().classList.contains('stale')).toBe(true);
+        expect(card().querySelector('.chat-qa-pair')).toBeNull();
+      });
     });
 
     it('ignores a prompt addressed to another session', () => {

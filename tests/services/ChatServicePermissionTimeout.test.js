@@ -95,6 +95,28 @@ describe('ChatService permission prompts', () => {
     expect(settled()).toHaveLength(1);
   });
 
+  test('a question answered elsewhere is announced with its answers, a tool prompt without', async () => {
+    const p = request('AskUserQuestion');
+    const requestId = lastRequestId();
+    const answers = { 'Which design?': 'Two linked levels', 'Where?': ['Here', 'There'], junk: 3 };
+    expect(chatService.resolvePermission(requestId, { behavior: 'allow', updatedInput: { questions: [], answers } })).toBe(true);
+    await p;
+    expect(settled().at(-1)).toEqual({
+      sessionId: 's1', requestId, toolName: 'AskUserQuestion', reason: 'answered',
+      answers: { 'Which design?': 'Two linked levels', 'Where?': ['Here', 'There'] },
+    });
+
+    const q = request('AskUserQuestion');
+    chatService.resolvePermission(lastRequestId(), { behavior: 'deny', message: 'no' });
+    await q;
+    expect(settled().at(-1).answers).toBeUndefined();
+
+    const b = request('Bash');
+    chatService.resolvePermission(lastRequestId(), { behavior: 'allow', updatedInput: { answers } });
+    await b;
+    expect(settled().at(-1).answers).toBeUndefined();
+  });
+
   test('resolvePermission reports false when nothing is pending under that id', async () => {
     expect(chatService.resolvePermission('perm-unknown', { behavior: 'allow', updatedInput: {} })).toBe(false);
 
