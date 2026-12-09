@@ -636,7 +636,13 @@ const { loadSessionData, clearProjectSessions, saveTerminalSessions } = require(
           }
         }
 
-        if (saved.activeCwd) {
+        // The saved index names the tab. The cwd cannot once several tabs share
+        // the project folder (the last match won); it stays the fallback for
+        // files written before the index was saved.
+        const activeByIndex = Number.isInteger(saved.activeTabIndex) ? restoredIds[saved.activeTabIndex] : null;
+        if (activeByIndex != null) {
+          TerminalManager.setActiveTerminal(activeByIndex);
+        } else if (saved.activeCwd) {
           const terminals = terminalsState.get().terminals;
           let activeId = null;
           terminals.forEach((td, id) => {
@@ -7449,6 +7455,9 @@ if (timeElements.container) {
 api.lifecycle.onWillQuit(() => {
   const { saveAndShutdown } = require('./src/renderer');
   saveAndShutdown();
+  // Tab state is saved 2 s after it changes, which never happens once the app
+  // quits: a tab opened, renamed or pinned just before was lost.
+  require('./src/renderer/services/TerminalSessionService').saveTerminalSessionsSync();
   DashboardService.cleanup();
 });
 
