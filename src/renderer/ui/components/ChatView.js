@@ -2660,7 +2660,8 @@ class ChatView extends BaseComponent {
           mode: source.id,
           keyword: source.keyword,
           maxItems: 40,
-          emptyText: () => t('chat.mentionNoResults') || 'No results',
+          // A source may say why it is empty (no tracker connected for @tickets).
+          emptyText: () => source.emptyText?.() || t('chat.mentionNoResults') || 'No results',
           getData: async () => {
             const data = await Promise.resolve(source.getData({ project, query: '' })).catch(() => []);
             _sourceItemCache.set(source.id, data);

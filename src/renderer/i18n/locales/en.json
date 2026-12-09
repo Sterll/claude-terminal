@@ -2601,7 +2601,8 @@
       "filterClear": "Clear the filter"
     },
     "tabTickets": "Tickets",
-    "mentionTickets": "Tickets"
+    "mentionTickets": "Tickets",
+    "mentionTicketsNoTracker": "No ticket tracker is connected. Connect one in Settings, Tickets."
   },
   "hooks": {
     "consent": {

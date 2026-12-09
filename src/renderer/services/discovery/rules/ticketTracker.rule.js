@@ -4,8 +4,10 @@
  *
  * Signal: `project:opened`. The branch is read through the same git IPC every
  * other screen uses, so it works for a remote (SSH) project whose host is
- * connected and yields nothing otherwise. Connecting a tracker, or having
- * opened the Tickets screen at all, counts as knowing the feature.
+ * connected and yields nothing otherwise. Only a connected tracker counts as
+ * knowing the feature. Opening the Tickets screen does not: it is pinned by
+ * default, and with no tracker it only says that none is connected, so a
+ * visit is no sign the user knows where to connect one.
  */
 
 /**
@@ -41,7 +43,6 @@ function extractTicketKey(branch) {
 module.exports = {
   id: 'ticketTracker',
   triggers: ['project:opened'],
-  usedWhen: ['tab:tickets'],
   titleKey: 'discovery.rules.ticketTracker.title',
   bodyKey: 'discovery.rules.ticketTracker.body',
   action: { type: 'setting', tab: 'tickets' },
@@ -63,7 +64,8 @@ module.exports = {
   async isUsed(ctx) {
     try {
       const res = await ctx.api.issueTrackers.connections();
-      return !!(res && res.ok && Array.isArray(res.connections) && res.connections.length > 0);
+      // One whose adapter this build lacks is no tracker, as everywhere else.
+      return !!(res && res.ok && Array.isArray(res.connections) && res.connections.some((c) => c.available));
     } catch {
       return false;
     }
