@@ -393,6 +393,16 @@ describe('background work on a tab (TerminalManager)', () => {
     expect(tab.querySelector('.status-dot').title).toBe('Background work still running: 1');
   });
 
+  it('says background work over a result left unseen, as its ring does, then the result once it ends', () => {
+    const tab = seedTab('t1');
+    manager.setTerminalAttention('t1', 'result');
+    manager.setTerminalBackgroundTasks('t1', 1);
+    expect(tab.querySelector('.status-dot').title).toBe('Background work still running: 1');
+
+    manager.setTerminalBackgroundTasks('t1', 0);
+    expect(tab.querySelector('.status-dot').title).toBe(require('../../src/renderer/i18n').t('terminals.attentionResult'));
+  });
+
   it('gives a wait on request_user_action its own tooltip', () => {
     const tab = seedTab('t1', { pendingPermission: { requestId: 'r1', tool: 'mcp__claude-terminal__request_user_action', summary: null } });
     manager.setTerminalAttention('t1', 'input');

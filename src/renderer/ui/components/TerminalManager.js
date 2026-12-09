@@ -1353,15 +1353,27 @@ class TerminalManager extends BaseComponent {
       tab.classList.toggle('attention-error', next === 'error');
       tab.classList.toggle('attention-result', next === 'result');
       const dot = tab.querySelector('.status-dot');
-      if (dot) {
-        if (next === 'input' && isUserActionTool(termData.pendingPermission?.tool)) dot.title = t('terminals.attentionAction');
-        else if (next === 'result') dot.title = t('terminals.attentionResult');
-        else if (next) dot.title = t(next === 'input' ? 'terminals.attentionInput' : 'terminals.attentionError');
-        else if (termData.backgroundTasks > 0) dot.title = t('terminals.backgroundRunning', { count: termData.backgroundTasks });
-        else dot.removeAttribute('title');
-      }
+      if (dot) this._titleStatusDot(dot, getTerminal(id));
     }
     if (this._callbacks.onRenderProjects) this._callbacks.onRenderProjects();
+  }
+
+  /**
+   * A tab's status dot tooltip, in the order the dot itself is drawn: waiting
+   * on the user or failed first, then background work still running (its
+   * ring wins over the one of a result left unseen), then that result.
+   * @param {HTMLElement} dot
+   * @param {Object} termData
+   */
+  _titleStatusDot(dot, termData) {
+    const kind = termData?.attention || null;
+    let title = null;
+    if (kind === 'input') title = t(isUserActionTool(termData.pendingPermission?.tool) ? 'terminals.attentionAction' : 'terminals.attentionInput');
+    else if (kind === 'error') title = t('terminals.attentionError');
+    else if (termData?.backgroundTasks > 0) title = t('terminals.backgroundRunning', { count: termData.backgroundTasks });
+    else if (kind === 'result') title = t('terminals.attentionResult');
+    if (title) dot.title = title;
+    else dot.removeAttribute('title');
   }
 
   /**
@@ -1383,10 +1395,7 @@ class TerminalManager extends BaseComponent {
     if (tab) {
       tab.classList.toggle('background-running', next > 0);
       const dot = tab.querySelector('.status-dot');
-      if (dot && !termData.attention) {
-        if (next) dot.title = t('terminals.backgroundRunning', { count: next });
-        else dot.removeAttribute('title');
-      }
+      if (dot) this._titleStatusDot(dot, getTerminal(id));
     }
     if (this._callbacks.onRenderProjects) this._callbacks.onRenderProjects();
   }
