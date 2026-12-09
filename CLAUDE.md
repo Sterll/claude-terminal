@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 371 test files)
+npm test                 # Run Jest tests (jsdom, 375 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -86,8 +86,8 @@ Electron Main Process (Node.js)
 ├── main.js                          # Bootstrap, lifecycle, single-instance lock, global shortcuts
 ├── src/main/preload.js              # IPC bridge (window.electron_api)
 ├── src/main/preload-quickpicker.js  # Preload for Quick Picker window
-├── src/main/ipc/                    # 40 IPC files, 397 handlers total
-├── src/main/services/               # 48 services
+├── src/main/ipc/                    # 41 IPC files, 402 handlers total
+├── src/main/services/               # 50 services
 ├── src/main/windows/                # 5 window managers
 ├── src/main/utils/                  # 36 utilities
 ├── src/main/issue-trackers/         # Ticket provider adapters (*.tracker.js) + contract
@@ -98,7 +98,7 @@ Electron Renderer Process (Browser)
 ├── src/renderer/index.js            # Module loader & initialization
 ├── src/renderer/core/               # DI container, BaseService/Component/Panel, ApiProvider
 ├── src/renderer/state/              # 16 observable state modules
-├── src/renderer/services/           # 29 services + modular markdown renderer + mention sources
+├── src/renderer/services/           # 30 services + modular markdown renderer + mention sources
 ├── src/renderer/ui/companion/       # Claude companion desk pet: ClaudeCompanion (behaviour), sprite (pixel art, colours, accessories, props), sound (Web Audio), prompt (the first-launch question)
 ├── src/renderer/ambience/           # App themes: ThemeEngine, animated scenes (canvas), palette derivation, procedural ambient sound
 ├── src/renderer/ui/components/      # 31 UI components
@@ -108,14 +108,14 @@ Electron Renderer Process (Browser)
 ├── src/renderer/workflow-fields/    # 14 custom UI fields for workflow nodes
 ├── src/renderer/workflow-triggers/  # 12 trigger types (definition + configurator)
 ├── src/renderer/viewers/            # PDF viewer + 3D (three.js) viewer
-├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5049 keys each)
+├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5079 keys each)
 └── src/renderer/utils/              # DOM, color, format, paths, icons, syntax highlighting, editor launch, projectFs (local/remote fs facade), nestedRepos (sub-folder repositories of a folder project and the one picked), focusGuard (keeps the user's focus and caret across a tab update an agent made)
 
 Project Types (Plugin System)
 └── src/project-types/               # general, api, fivem, minecraft, python, webapp, discord
 
 Shared code
-└── src/shared/                      # 29 modules shared between main, renderer and the MCP server
+└── src/shared/                      # 30 modules shared between main, renderer and the MCP server
 
 Styles
 └── styles/                          # 38 modular CSS files (~66,900 lines total)
@@ -124,7 +124,7 @@ MCP Servers (shipped with the app)
 └── resources/mcp-servers/
     ├── claude-terminal-mcp.js       # Unified MCP server
     ├── database-mcp-server.js       # Specialized DB server
-    └── tools/                       # 25 tool modules (auto-registered) + 4 shared helpers
+    └── tools/                       # 26 tool modules (auto-registered) + 4 shared helpers
 
 Remote UI (PWA for mobile)
 └── remote-ui/                       # Web interface bundled as extraResources
@@ -174,11 +174,12 @@ Remote UI (PWA for mobile)
 | `project-types.ipc.js` | 2 | List declarative project-type extensions from `~/.claude-terminal/project-types/`, create that directory |
 | `ssh.ipc.js` | 13 | SSH host profiles (list/save/delete/test, identity file picker), "Verify host" (OpenSSH's own host key prompt in a local PTY whose argv main builds from the stored profile), connect/disconnect/status, network-online retry, and the Open Remote Project browser: list directories, mkdir, `git init`. `ssh-clone` goes through `cancellableOperation.handle`, so it is not in the count. Every handler takes a profile id, never a host, user or port. `ssh-fs` is the remote file API (`createSshFs`): one handler with an allowlisted `op` (stat, readdir, readFile, writeFile, mkdir, rm, rename, copy, listFiles, grep, cacheMedia, privatePaths) whose paths are URIs authorised in main: inside a registered project after POSIX normalisation, writes canonicalised with `cd -P` and refused outside the canonical root, the remote blocklist on the normalised and canonical paths, the project's private memory on the host as the one grant outside a root. Media previews are downloaded to `remote-cache/<projectId>/media/`, size capped |
 | `vault.ipc.js` | 12 | The notes vault (Obsidian-compatible), see `VaultService`: status, Obsidian's known vaults, connect (a folder dialog shown by main, or a vault id from Obsidian's list, never a path from the renderer), disconnect, options, search, read, resolve a link, append to the daily note, create a note, open in Obsidian, reveal in the file manager |
+| `session-wait.ipc.js` | 5 | Conversations on hold until a date (`SessionWaitService`): list, set (from the tab's menu, always `setBy: 'user'`), update what a wait says or whether it resumes on its own, clear, and rekey a conversation resumed under a new CLI id. A session sets its own wait in main (`SessionWaitGuard`), never through here |
 | `fivem.ipc.js` | - | Delegated to `src/project-types/fivem/` |
 | `cloud-shared.js` | - | Helpers shared by the three cloud IPC files |
 | `index.js` | - | Orchestrator - registers all handlers |
 
-**Total: 397 IPC handlers across 40 files.**
+**Total: 402 IPC handlers across 41 files.**
 
 ### Services (`src/main/services/`)
 
@@ -197,6 +198,8 @@ Remote UI (PWA for mobile)
 | `TerminalService.js` | node-pty management, adaptive output batching (4/16/32 ms), Claude CLI launch with `--resume`. A remote (SSH) project takes its own branch before any local check: node-pty runs the system ssh with `-tt` and one remote command `/bin/sh -c <q(script)>` (a login shell in the project directory, tmux when the profile opts in, or `claude` through the login shell), no `existsSync`, no account overlay. ssh exiting 255 is `terminal-disconnected`, never `terminal-exit`, fires no workflow trigger, and `respawn()` brings the tab back under the same id |
 | `ChatService.js` | Claude Agent SDK bridge: streaming input mode, `maxTurns: 100`, permission forwarding, persistent haiku naming session, fork/rewind. A remote (SSH) session is the same `sdk.query()` plus the SDK's `spawnClaudeCodeProcess` hook (`sshClaudeSpawn.js`): local home as cwd, no account overlay, no Claude in Chrome server, no model catalog ingestion, and ssh failures reported as sentences about the host, a lost connection as `errorType: 'connection_lost'` |
 | `UserWaitGuard.js` | A tab's chat session waits on the user through a tool, never in prose, because a turn ending on a question or on instructions leaves the tab looking at rest. Three parts, on tab sessions only (`tabId` passed by `ChatView`): a system-prompt paragraph (questions and decisions through `AskUserQuestion`, what only the user can do through `request_user_action`); a `PreToolUse` hook that sends every `request_user_action` call to the permission prompt (`permissionDecision: 'ask'` reaches `canUseTool` even under `bypassPermissions`) marked `shown`, where `ChatService` treats it like `AskUserQuestion`: never auto-approved, never timed out; and a `Stop` hook that sends a turn whose last two paragraphs ask something or hand a step to the user (`waitsOnUser`: a `?` outside code and URLs, or an English/French hand-off phrase) back once to ask it with the right tool. The model has the last word: the second stop of a turn (`stop_hook_active`) always ends it |
+| `SessionWaitGuard.js` | How a tab's chat session puts itself on hold until a date. A `PreToolUse` hook records a `session_wait_until` call for the calling conversation in `SessionWaitService` and lets it through marked `recorded` (refused, with what to send instead, for a date that is not one, already past or a year away). A `Stop` hook sends a turn whose last two paragraphs put the next step on a date still ahead (`futureDatesIn`: ISO days, dd/mm, written-out months in English and French; a date written without its year and recently past is a fact, not a plan) back once to set the wait, unless the conversation already waits or `UserWaitGuard` sends the turn back anyway. The instruction itself is a line of `UserWaitGuard`'s system-prompt paragraph |
+| `SessionWaitService.js` | Conversations on hold until a date, in `session-waits.json` keyed by CLI session id, so a wait survives its tab and a restart (a tab's id does not). The only writer. A check every 30 s marks each wait whose time has come `dueAt` (on disk first, then `session-wait-due`), which is how a wait that came due while the app was closed is picked up at the next launch; the renderer settles it. A session moving its own date keeps the user's choice to resume on its own. An unreadable file blocks every write instead of starting from empty |
 | `GitHubAuthService.js` | GitHub OAuth Device Flow + API, keytar storage, GitHub Enterprise support (Client ID: `Ov23liYfl42qwDVVk99l`, which GitHub answered 404 to on 2026-11-11, so the sign-in falls back to a personal access token). A 401 on any request made with the stored token drops that token (only if it is still the stored one) and is remembered in memory, and every exported read or write is wrapped (`withAuthState`) so it says so the same way: a read becomes `{ authenticated: false, expired: true }` instead of an `API error: 401` on an empty list, a write carries `code: GITHUB_TOKEN_EXPIRED` or `GITHUB_NOT_CONNECTED`. `getAuthStatus` only drops the token on a 401: a rate limit or an outage used to sign the user out. Starting a Device Flow supersedes the previous one, and `cancelDeviceFlow` wakes its poll |
 | `UsageService.js` | Claude usage via OAuth API (`api.anthropic.com/api/oauth/usage`) with PTY fallback, 5 min staleness. A credential store that gives back no usable token parks the account on an **escalating, bounded** backoff (5 min doubling to 1 h), not on `Infinity`: that never recovered, so one unreadable store or one token caught between two CLI rotations froze the chip for the life of the process. `getUsageData().retryAt` carries the next attempt so the tooltip can say "waiting" rather than leaving the user with a chip that stopped |
 | `SessionGitService.js` | Everything the chat's **Git tab** shows, read-only. `summary(cwd)`: branch, upstream and drift, uncommitted counts, the branch's own commits against its base, and its pull request with checks and reviews. The base comes from the remote the branch *tracks* first (a branch pushed to a fork is measured against the fork's main), and the PR is looked up on that repository under the fork's owner, then on origin; a 403 from an organization's SAML SSO (its `X-GitHub-SSO` page) or a repository GitHub hides is said as such, not read as "no pull request". `overview({ projectPath, sessionId })`: the worktrees one session worked in, from `SessionActivityService`, each with its summary, plus the pull requests it opened that no worktree carries. Only git calls that fail as control flow, so a tab polled every 30 s never fills the error log. A running GitHub Actions check carries the step its job is on (one `actions/jobs/:id` read each, four per read across all its pull requests, since a matrix can run dozens) and a failed one its job id, which the tab's Fix it uses to put the job's log in the session's composer |
@@ -373,6 +376,7 @@ Base class `State.js`: observable, `subscribe()`, batched notifications via `req
 | `IdleAnimationPauser.js` | Pauses every infinite CSS animation while the window is unfocused. A composited animation forces a compositor frame per vsync and the cost grows with document size - on a 68k-node transcript a single 13px spinner cost ~30% of a core. All perpetual animations here are "still working" indicators, so freezing them while the user is elsewhere changes nothing actionable |
 | `WorkflowSchemaCache.js` | Workflow schema cache |
 | `SessionRecapService.js` | Auto-generated session summaries |
+| `SessionWaits.js` | Dated waits, renderer side. Puts each wait on the chat tabs of its conversation (`termData.wait`, not saved with the tab: a restored tab gets it back from main), which is what the tab's clock and the chat's banner (`chat/waitBanner`) read. A due wait brings its conversation back: reopened in a background chat tab if closed, then its prompt sent (`auto`, the user's choice per wait) or a notification and a Resume in the banner. Settled once the conversation works again after being seen idle, or when the user closes its tab. Waits due at launch wait for `ready()`, after the restore, so a tab is never opened twice |
 | `ProjectTypeExtensionLoader.js` | Renderer side of third-party project types. Returns before the IPC call when `projectTypeExtensionsEnabled` is false, so a machine that has never opted in never looks at the directory, and folds every load failure into one Toast rather than a stack of them. Written not to reject: it runs on the boot path |
 | `TerminalSessionService.js` | Session naming, pins, history |
 | `BuiltinSystemPrompts.js` | Built-in system prompts |
@@ -470,7 +474,7 @@ The dashboard has three sub-views, switched by `_dashViews` and rendered from `D
 ### Internationalization (`src/renderer/i18n/locales/`)
 
 - **Languages:** French (default), English (fallback), Spanish, Indonesian, Simplified Chinese, Brazilian Portuguese (`fr.json`, `en.json`, `es.json`, `id.json`, `zh-CN.json`, `pt-BR.json`)
-- **Keys:** 5049 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
+- **Keys:** 5079 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
 - **Loading:** only `en.json` is bundled eagerly, as the guaranteed-loaded fallback for `t()`; the others are fetched by `initI18n()`
 - **Detection:** auto-detect from `navigator.language`, `DEFAULT_LANGUAGE` is `fr`
 - **Usage:** `t('projects.openFolder')`, `t('key', { count: 5 })`, `data-i18n="..."` for static HTML
@@ -677,7 +681,7 @@ mixes into the translucent pane tokens.
 
 Exposes API namespaces on `window.electron_api`:
 
-`terminal` | `git` (72 methods) | `github` | `chat` | `claude` | `accounts` | `mcp` | `mcpRegistry` | `mcpTerminal` | `mcpTab` | `marketplace` | `plugins` | `dialog` | `explorer` | `window` | `app` | `notification` | `usage` | `project` | `hooks` | `updates` | `setupWizard` | `lifecycle` | `quickPicker` | `tray` | `fivem` | `webapp` | `api` | `python` | `minecraft` | `discord` | `discordRpc` | `remote` | `remoteControl` | `workspace` | `workflow` | `parallel` | `database` | `time` | `telemetry` | `cloud` | `knowledge` | `artifacts` | `chrome` | `errorLog` | `voice` | `preview` | `controlTower` | `projectTypes` | `cost` | `ssh` | `issueTrackers` | `issueLinks` | `vault`
+`terminal` | `git` (72 methods) | `github` | `chat` | `claude` | `accounts` | `mcp` | `mcpRegistry` | `mcpTerminal` | `mcpTab` | `marketplace` | `plugins` | `dialog` | `explorer` | `window` | `app` | `notification` | `usage` | `project` | `hooks` | `updates` | `setupWizard` | `lifecycle` | `quickPicker` | `tray` | `fivem` | `webapp` | `api` | `python` | `minecraft` | `discord` | `discordRpc` | `remote` | `remoteControl` | `workspace` | `workflow` | `parallel` | `database` | `time` | `telemetry` | `cloud` | `knowledge` | `artifacts` | `chrome` | `errorLog` | `voice` | `preview` | `controlTower` | `projectTypes` | `cost` | `ssh` | `issueTrackers` | `issueLinks` | `vault` | `sessionWait`
 
 Also exposes `window.electron_nodeModules`: `path`, `fs` (sync + promises, guarded by a system-path blocklist in `preload.js`), `os.homedir()`, a small allowlist of `process.env` vars, and `__dirname`.
 
@@ -693,6 +697,7 @@ Also exposes `window.electron_nodeModules`: `path`, `fs` (sync + promises, guard
 ├── timetracking.json                  # Time tracking data (v2 format)
 ├── marketplace.json                   # Installed skills manifest
 ├── session-names.json                 # Session display names
+├── session-waits.json                 # Conversations on hold until a date, by CLI session id (SessionWaitService)
 ├── background-tasks.json              # Background task history, keyed by tab (owner), survives restarts
 ├── knowledge/
 │   ├── index.json                     # Global knowledge entry metadata
@@ -835,7 +840,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 371 unit test files (jsdom environment)
+npm test                    # Run all 375 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -844,7 +849,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 371 test files
+- **Framework:** Jest with jsdom, 375 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**
@@ -1013,7 +1018,7 @@ module.exports = {
 
 **Env vars available in MCP tools:** `CT_DATA_DIR` (`~/.claude-terminal/`), `CT_PROJECT_PATH` (current project).
 
-**Available tool modules (25):**
+**Available tool modules (26):**
 
 Files prefixed with `_` are shared helpers, not tool modules — the loader ignores them because they export no `tools`/`handle`. `_workflowStore.js` owns the single definitions.json writer protocol (cross-process lock, atomic write, reload signal) used by both `workflow.js` and `automation.js`. `_installRequests.js` is the request/response with the app that `plugins.js` and `marketplace.js` install through (see `InstallRequestService`): on timeout it takes a request back that the app has not picked up, so a closed app never runs it at its next start.
 
@@ -1036,6 +1041,7 @@ Files prefixed with `_` are shared helpers, not tool modules — the loader igno
 | `terminal.js` | `terminal_create`, `terminal_list`, `terminal_send_command`, `terminal_read_output`, `terminal_close` |
 | `tabs.js` | Tab orchestration with permission control |
 | `user-action.js` | `request_user_action`: a session waits for the user to do something only they can do (create an API key, run a command on their machine, sign in). The wait is the permission prompt, which `UserWaitGuard` forces and the chat draws as an action card: Done lets the call through with the user's note, "I can't" refuses it with their reason. A call not marked `shown` was seen by nobody (a terminal tab) and says so |
+| `session-wait.js` | `session_wait_until`: a session whose next step cannot happen before a date puts its conversation on hold until then, with why and the message to send then. The server cannot tell which session called it; `SessionWaitGuard` records the wait and marks the call `recorded`, and an unmarked call (a terminal tab, an automation) says nothing can bring it back |
 | `sidebar.js` | `ui_navigate` (switch the displayed panel, live via the `tabs/triggers` pipeline), `ui_state` (read back which panel is showing), `sidebar_get_pinned`, `sidebar_set_pinned` |
 | `marketplace.js` | Skill marketplace tools. `marketplace_install` takes the `owner/repo/skill` Install id `marketplace_search` prints (a bare id only when one repository publishes it) and waits for the app to clone it; `marketplace_uninstall` only removes a skill `marketplace.json` records, never one written by hand |
 | `plugins.js` | Plugin install / list / catalog. `plugin_list` and `plugin_catalog` read the files as the CLI writes them: `installed_plugins.json` v2 is an object keyed by `<name>@<marketplace>` holding an array of installs (the first is active), `known_marketplaces.json` an object keyed by marketplace name. `plugin_install` / `plugin_uninstall` resolve `name@marketplace` against those files first, then wait for the app's answer |

@@ -31,6 +31,9 @@ const PROMPT = [
   'This session runs in a Claude Terminal tab. The app shows the user which sessions wait on them, but only when the wait goes through a tool:',
   '- To ask the user anything (a question, a choice, a go-ahead), use the AskUserQuestion tool. Never end a turn on a question written in prose, and do not close with an offer such as "want me to...?": if the next step needs their go-ahead, ask for it with AskUserQuestion.',
   '- When only the user can do something (create an API key or an account, run a command on their own machine, sign in somewhere, change a setting in a web console), call the request_user_action tool with the steps. The session waits until they mark it done or say they cannot. Never ask them to paste a secret: tell them where to store it and read it from there.',
+  // The tool is services/SessionWaitGuard.js's; the line sits here so the
+  // section reads as one list, ending on its "otherwise".
+  '- When the work cannot go on before a given date (a measurement window, a deploy, a review planned for that day), call the session_wait_until tool with that date, why, and what to do then, and end your turn. The app shows the session as waiting and brings the conversation back on that date. Do not offer a reminder or an automation in prose instead.',
   '- Otherwise, end your turn without asking anything.',
 ].join('\n');
 
@@ -142,4 +145,18 @@ function createUserWaitGuard({ log = (...a) => console.warn(...a) } = {}) {
   return { hooks };
 }
 
-module.exports = { createUserWaitGuard, waitsOnUser, PROMPT, BLOCK_REASON };
+/**
+ * Two SDK hook maps as one: each event keeps every matcher of both.
+ * @param {...Object} maps
+ */
+function mergeHooks(...maps) {
+  const out = {};
+  for (const map of maps) {
+    for (const [event, matchers] of Object.entries(map || {})) {
+      out[event] = [...(out[event] || []), ...(matchers || [])];
+    }
+  }
+  return out;
+}
+
+module.exports = { createUserWaitGuard, mergeHooks, waitsOnUser, tailOf, PROMPT, BLOCK_REASON };

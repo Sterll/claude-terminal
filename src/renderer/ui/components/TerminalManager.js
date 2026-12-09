@@ -59,6 +59,9 @@ const { createChatView } = require('./ChatView');
 const projectFs = require('../../utils/projectFs');
 const { showContextMenu } = require('./ContextMenu');
 const { showConfirm } = require('./Modal');
+const sessionWait = require('./terminal/sessionWait');
+const { isDue: isWaitDue } = require('../../../shared/session-wait');
+const { waitTitle } = sessionWait;
 const ContextPromptService = require('../../services/ContextPromptService');
 const { registerOsc52Handler } = require('./terminal/osc52');
 const { attachProgramStatus, attentionOf, attentionSource } = require('./terminal/programStatus');
@@ -220,6 +223,10 @@ class TerminalManager extends BaseComponent {
     this._remoteTabs = this._createRemoteTabs();
     // Several tabs of one project side by side (terminal/splitLayout.js).
     this._split = this._createSplitLayout();
+    // A conversation on hold until a date shows it on its tab: the wait is set,
+    // comes due or is lifted through the tabs' state (State notifies once per
+    // frame).
+    terminalsState.subscribe(() => this._markWaits());
     this._callbacks = {
       onNotification: null,
       onRenderProjects: null,
@@ -1520,6 +1527,60 @@ class TerminalManager extends BaseComponent {
   }
 
   /**
+   * Each tab's dated wait, from the tabs' state (State notifies once per
+   * frame): a wait set, come due or lifted repaints its tab. Only touches a
+   * tab whose mark changed.
+   */
+  _markWaits() {
+    const { terminals } = terminalsState.get();
+    for (const tab of document.querySelectorAll('#terminals-tabs .terminal-tab')) {
+      this._markWait(tab, terminals.get(this._resolveTabId(tab.dataset.id)));
+    }
+  }
+
+  /**
+   * A conversation on hold until a date (services/SessionWaits.js): a clock
+   * instead of the dot while it waits, the "waits on you" ring once the date
+   * has come, and the date and reason on the dot's tooltip.
+   */
+  _markWait(tab, td) {
+    const wait = td?.wait || null;
+    const due = !!wait && isWaitDue(wait);
+    const waiting = !!wait && !due;
+    if (tab.classList.contains('waits-until') !== waiting) tab.classList.toggle('waits-until', waiting);
+    if (tab.classList.contains('wait-due') !== due) tab.classList.toggle('wait-due', due);
+    const dot = tab.querySelector('.status-dot');
+    if (!dot) return;
+    // A question or an error says more than the date: its tooltip stays
+    // (setTerminalAttention), and only a tooltip of ours is ever removed.
+    const blocked = tab.classList.contains('attention-input') || tab.classList.contains('attention-error');
+    if (wait && !blocked) {
+      const title = waitTitle(wait, due);
+      if (dot.title !== title) dot.title = title;
+      dot.dataset.waitTitle = '1';
+    } else if (dot.dataset.waitTitle) {
+      delete dot.dataset.waitTitle;
+      if (!blocked) dot.removeAttribute('title');
+    }
+  }
+
+  /** The tab menu's rows for a dated wait (terminal/sessionWait.js), behind a separator. */
+  _waitMenuItems(id) {
+    const termData = getTerminal(id);
+    const waits = () => require('../../services/SessionWaits');
+    const items = sessionWait.waitMenuItems(termData, {
+      onSet: () => {
+        const td = getTerminal(id);
+        if (!td || !window.electron_api?.sessionWait) return;
+        sessionWait.openWaitDialog(td, { api: window.electron_api.sessionWait, modal: require('./Modal') });
+      },
+      onResume: () => waits().resumeNow(id),
+      onClear: () => waits().clearFor(id),
+    });
+    return items.length ? [{ separator: true }, ...items] : [];
+  }
+
+  /**
    * Where a tab sits, as the tab it follows — `null` means "first".
    * Deliberately not a DOM index: the caller captures this to put a
    * *replacement* tab back, so every tab after this one shifts by the time the
@@ -1645,6 +1706,7 @@ class TerminalManager extends BaseComponent {
           icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>',
           onClick: () => self._startRenameTab(id)
         },
+        ...self._waitMenuItems(id),
         { separator: true },
         ...self._splitMenuItems(id),
         { separator: true },
@@ -3610,17 +3672,19 @@ class TerminalManager extends BaseComponent {
   // ── Resume session ──
 
   async resumeSession(project, sessionId, options = {}) {
-    const { skipPermissions = false, name: sessionName = null, nameCustom = false, cwd: overrideCwd = null } = options;
+    const { skipPermissions = false, name: sessionName = null, nameCustom = false, cwd: overrideCwd = null, mode: forcedMode = null, background = false } = options;
     // A worktree session keeps running where it ran; anything else is the project.
     const resumeCwd = overrideCwd && overrideCwd !== project.path ? overrideCwd : null;
 
-    const mode = getSetting('defaultTerminalMode') || 'terminal';
+    // `mode` overrides the setting: a dated wait brings its conversation back
+    // as a chat, the only kind a prompt can be sent into.
+    const mode = forcedMode || getSetting('defaultTerminalMode') || 'terminal';
     if (mode === 'chat') {
       console.log(`[TerminalManager] Resuming in chat mode — sessionId: ${sessionId}`);
       const chatProject = resumeCwd ? { ...project, path: resumeCwd } : project;
       return this._createChatTerminal(chatProject, {
         skipPermissions, resumeSessionId: sessionId, name: sessionName, nameCustom,
-        parentProjectId: resumeCwd ? project.id : null
+        parentProjectId: resumeCwd ? project.id : null, background
       });
     }
 

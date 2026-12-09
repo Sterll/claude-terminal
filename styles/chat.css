@@ -7141,3 +7141,118 @@ button.session-tickets-state:hover { background: var(--bg-hover); }
 .session-tickets-recap-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .session-tickets-recap-actions .btn-sm { flex: none; }
 .session-tickets-recap-actions .session-tickets-muted { margin-left: auto; font-size: var(--font-xs); }
+
+/* ── A conversation on hold until a date (chat/waitBanner.js) ─────────────── */
+
+.chat-wait-banner {
+  margin: 0 0 8px;
+}
+
+.chat-wait-banner[hidden] {
+  display: none;
+}
+
+.chat-wait-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-left: 2px solid var(--text-muted);
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+}
+
+/* Its date has come: the colour of a tab waiting on the user. */
+.chat-wait-card--due {
+  border-left-color: var(--info);
+}
+
+.chat-wait-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+
+.chat-wait-card--due .chat-wait-icon {
+  color: var(--info);
+}
+
+.chat-wait-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-wait-head {
+  color: var(--text-primary);
+  font-size: var(--font-sm);
+}
+
+.chat-wait-by {
+  margin-left: 8px;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.chat-wait-reason {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-wait-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-wait-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 4px;
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+
+.chat-wait-auto input {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.chat-wait-btn {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+
+.chat-wait-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.chat-wait-btn--primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg-primary);
+}
+
+.chat-wait-btn--primary:hover {
+  background: var(--accent-hover);
+  color: var(--bg-primary);
+}
+
+.chat-wait-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
