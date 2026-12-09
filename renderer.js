@@ -603,6 +603,9 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
   // Initialize Claude event bus and provider (hooks or scraping)
   initClaudeEvents();
 
+  // Conversations on hold until a date: on their tabs, and back when it comes.
+  require('./src/renderer/services/SessionWaits').init({ notify: showNotification });
+
   // Restore terminal sessions from previous run
   try {
     const { setSkipExplorerCapture } = require('./src/renderer/services/TerminalSessionService');
@@ -697,6 +700,9 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
     setRestoreSettled();
     saveTerminalSessions();
   } catch (e) { /* ignore */ }
+  // The restored tabs are there: a wait that came due while the app was
+  // closed can be brought back without opening its tab a second time.
+  require('./src/renderer/services/SessionWaits').ready();
 
   // Restored tabs with nothing active would leave the bar looking selected-less
   // and every project-scoped screen empty — fall back to the first tab.

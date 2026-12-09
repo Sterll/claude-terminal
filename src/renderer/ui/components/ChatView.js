@@ -36,6 +36,7 @@ const { extractResultText, parseResultJson, parseCreatedTaskId } = require('./ch
 const { isCardFrame: isSubagentCardFrame, opensCard: opensOrphanCard, describeOrphan } = require('./chat/orphanSubagents');
 const { createContextSuggestions } = require('./chat/contextSuggestions');
 const { createFollowupChips } = require('./chat/followupChips');
+const { createWaitBanner } = require('./chat/waitBanner');
 const { createGitTab, ciStatusText } = require('./chat/gitTab');
 const { createElapsedTimer } = require('./chat/elapsedTimer');
 const { createLightbox } = require('./chat/lightbox');
@@ -422,6 +423,8 @@ class ChatView extends BaseComponent {
       <div class="chat-input-area">
         <div class="chat-mention-dropdown" style="display:none"></div>
         <div class="chat-slash-dropdown" style="display:none"></div>
+        <!-- This conversation's dated wait (chat/waitBanner.js). -->
+        <div class="chat-wait-banner" hidden></div>
         <div class="chat-followup-suggestions" style="display:none"></div>
         <div class="chat-image-preview" style="display:none"></div>
         <!-- Shown when a new tab inherits a premium model from the stored
@@ -1988,6 +1991,8 @@ class ChatView extends BaseComponent {
 
   // ── Follow-up suggestion chips (shown after Claude responds) ──
   const followupChips = createFollowupChips(api, followupSuggestionsEl, inputAdapter, project, () => projectMentions.mayRead(project));
+  // On hold until a date: until when, and Resume once it has come.
+  const waitBanner = createWaitBanner({ hostEl: chatView.querySelector('.chat-wait-banner'), getTerminalId: () => terminalId });
 
   // ── Turn elapsed time (the footer's wall clock) ──
   const elapsedTimer = createElapsedTimer(statusElapsedEl);
@@ -10090,6 +10095,7 @@ class ChatView extends BaseComponent {
         } catch (e) { /* events not ready */ }
       }
       idleHibernation?.destroy();
+      waitBanner.destroy();
       if (sessionId) api.chat.close({ sessionId });
       remoteChat.destroy();
       // Persist whatever the debounce was still holding, before the view goes.

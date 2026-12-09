@@ -46,6 +46,7 @@ const { registerAccountsHandlers } = require('./accounts.ipc');
 const { registerDiscordRpcHandlers } = require('./discord-rpc.ipc');
 const { registerPreviewHandlers } = require('./preview.ipc');
 const { registerProjectTypeHandlers } = require('./project-types.ipc');
+const { registerSessionWaitHandlers } = require('./session-wait.ipc');
 const { registerSshHandlers } = require('./ssh.ipc');
 
 /**
@@ -104,6 +105,7 @@ function registerAllHandlers(mainWindow) {
   registerDiscordRpcHandlers();
   registerPreviewHandlers();
   registerProjectTypeHandlers();
+  registerSessionWaitHandlers();
   registerSshHandlers();
 
   // Wire terminal PTY exits → workflow triggers (no circular dep)

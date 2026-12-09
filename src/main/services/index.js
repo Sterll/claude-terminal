@@ -52,6 +52,10 @@ function initializeServices(mainWindow) {
   orphanReaper.setMainWindow(mainWindow);
   orphanReaper.start();
 
+  // Conversations on hold until a date: says when one comes due, including
+  // one that came due while the app was closed.
+  try { require('./SessionWaitService').start(); } catch (e) { console.error('[Services] Session waits start failed:', e.message); }
+
   // Track the CLI's own token refreshes on the machine-wide store, so the
   // account snapshot this app would restore from never falls behind a
   // refresh-token rotation. Required lazily, like the watchers below, to keep
