@@ -1043,7 +1043,8 @@
       "cancel": "Cancel",
       "draftIntro": "Work on ticket {key}. Here it is:",
       "branchFailed": "The branch was not checked out",
-      "noProject": "Add a project first: a session runs in a project."
+      "noProject": "Add a project first: a session runs in a project.",
+      "worktree": "In its own worktree, on"
     }
   },
   "settings": {
@@ -5834,5 +5835,8 @@
     "add": "Add ({count})",
     "skip": "Not now",
     "added": "Projects added: {count}"
+  },
+  "ticketSessions": {
+    "worktreeFailed": "Could not open the ticket's worktree"
   }
 }
