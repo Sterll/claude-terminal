@@ -144,6 +144,21 @@ describe('the ticket a new tab is linked to (features/mcpTabTicket.js)', () => {
     expect(refused.note).toMatch(/connections could not be read/);
   });
 
+  test('a tracker that never answers does not hold the tab back past the timeout', async () => {
+    jest.useFakeTimers();
+    try {
+      const issueTrackers = trackers();
+      issueTrackers.getIssue.mockImplementation(() => new Promise(() => {}));
+      const pending = ticketForNewTab(issueTrackers, 'DEMO-101', { timeoutMs: 5000 });
+      await jest.advanceTimersByTimeAsync(5000);
+      const res = await pending;
+      expect(res).toMatchObject({ link: null, key: 'DEMO-101' });
+      expect(res.note).toMatch(/did not answer within 5 s\. The tab was opened without it\./);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('no key, nothing asked', async () => {
     const issueTrackers = trackers();
     expect(await ticketForNewTab(issueTrackers, '  ')).toEqual({ link: null, key: null, note: null });
