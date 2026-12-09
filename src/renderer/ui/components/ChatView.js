@@ -9125,6 +9125,14 @@ class ChatView extends BaseComponent {
       );
     } catch (_) {}
     if (!card || card.classList.contains('resolved')) return;
+    // A question answered elsewhere comes with its answers: close the card onto
+    // them, as when the user answers it here.
+    if (reason === 'answered' && data.answers && card.classList.contains('chat-question-card')) {
+      card.classList.add('resolved');
+      card.innerHTML = resolvedQuestionHtml(data.answers);
+      setStatus('thinking', t('chat.thinking'));
+      return;
+    }
     markCardStale(card, reason);
     // The SDK carries on after a timeout or an answer; an interrupted turn ends
     // through chat-done, which sets its own status.
