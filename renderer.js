@@ -436,6 +436,13 @@ function _projectsSignature(state) {
 const { initClaudeEvents, switchProvider, getDashboardStats, setNotificationFn } = require('./src/renderer/events');
 const { loadSessionData, clearProjectSessions, saveTerminalSessions } = require('./src/renderer/services/TerminalSessionService');
 
+// Settings opened before the boot below reached SettingsPanel.init (a click
+// in the first seconds, a slow disk, a first launch) did nothing at all: the
+// panel had no instance yet, and the click was lost. An opening asked for
+// before then waits for it (_switchToSettingsTab).
+let _settingsPanelReady;
+const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = resolve; });
+
 (async () => {
   await ensureDirectories();
 
@@ -837,6 +844,7 @@ const { loadSessionData, clearProjectSessions, saveTerminalSessions } = require(
     applyAccentColor, TerminalManager, TERMINAL_THEMES,
     QuickActions, TimeTrackingDashboard, ShortcutsManager
   });
+  _settingsPanelReady();
 
   SkillsAgentsPanel.init({
     api, fs, path, skillsDir, agentsDir, getSetting, showToast,
@@ -4160,8 +4168,10 @@ function _switchToSettingsTab(...args) {
   _leaveCurrentTab('settings');
   // Settings builds a tab per type that contributes settings fields, so it is
   // the second surface (with the new-project wizard) that needs every type's
-  // behaviour half. Awaited before the panel renders, not after.
-  registry.ensureAllLoaded().then(() => SettingsPanel.switchToSettingsTab(...args));
+  // behaviour half. Awaited before the panel renders, not after; and so is the
+  // panel itself, which an early click reaches before the boot creates it.
+  Promise.all([registry.ensureAllLoaded(), settingsPanelReady])
+    .then(() => SettingsPanel.switchToSettingsTab(...args));
 }
 
 // Components without access to the navigation (the chat's Git tab) ask for a
