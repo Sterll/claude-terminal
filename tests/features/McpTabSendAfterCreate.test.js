@@ -176,6 +176,32 @@ describe('tab_send right after terminal_create', () => {
   });
 });
 
+describe('a response the app is still writing', () => {
+  // The renderer writes its answer with one async write, not atomically, so the
+  // tool can find the file before its content: read then, it parsed as nothing
+  // and terminal_create failed with "unknown error" (seen on Windows CI).
+  test('is read once complete, not taken for an empty answer', async () => {
+    const creating = terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat' });
+    const responses = path.join(DATA_DIR, 'tabs', 'responses');
+    let trigger = null;
+    for (let i = 0; i < 100 && !trigger; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      if (fs.existsSync(TRIGGER_DIR)) [trigger] = fs.readdirSync(TRIGGER_DIR);
+    }
+    const { requestId } = JSON.parse(fs.readFileSync(path.join(TRIGGER_DIR, trigger), 'utf8'));
+    fs.mkdirSync(responses, { recursive: true });
+    const file = path.join(responses, `${requestId}.json`);
+    fs.writeFileSync(file, '');
+    await new Promise((r) => setTimeout(r, 400));
+    fs.writeFileSync(file, JSON.stringify({ ok: true, tabId: 'tab-9', mode: 'chat', projectId: 'p1' }));
+
+    const created = await creating;
+
+    expect(created.isError).toBeUndefined();
+    expect(JSON.parse(created.content[0].text).tabId).toBe('tab-9');
+  }, 15000);
+});
+
 describe('a tab missing from tabs.json', () => {
   test('is sent to once a rewrite lists it a moment later', async () => {
     startApp();

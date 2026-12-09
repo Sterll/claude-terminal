@@ -80,10 +80,15 @@ async function awaitTabResponse(requestId, { timeoutMs = 10000, intervalMs = 150
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (fs.existsSync(responseFile)) {
-      let data = null;
-      try { data = JSON.parse(fs.readFileSync(responseFile, 'utf8')); } catch (_) {}
-      try { fs.unlinkSync(responseFile); } catch (_) {}
-      return data || { ok: true };
+      let data;
+      try { data = JSON.parse(fs.readFileSync(responseFile, 'utf8')); } catch (_) { data = undefined; }
+      if (data !== undefined) {
+        try { fs.unlinkSync(responseFile); } catch (_) {}
+        return data || { ok: true };
+      }
+      // The app writes the file in one async write, not atomically: one that
+      // does not parse yet is still being written. Left for the next poll,
+      // never answered as an empty success.
     }
     await new Promise(r => setTimeout(r, intervalMs));
   }
