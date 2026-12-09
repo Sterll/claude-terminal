@@ -413,7 +413,7 @@ describe('starting a session from a ticket', () => {
     { id: 'p-acme', name: 'acme-app', path: '/repo/acme' },
   ];
 
-  async function startSetup({ branchName = null, branches = { local: [], remote: [] } } = {}) {
+  async function startSetup({ branchName = null, branches = { local: [], remote: [] }, worktree = false } = {}) {
     await setup();
     panel._reset();
     api.git = {
@@ -436,6 +436,12 @@ describe('starting a session from a ticket', () => {
     root.querySelector('.issue-row[data-key="#2"]').click();
     await flush();
     root.querySelector('[data-action="start-session"]').click();
+    // In its own worktree by default: these cases are about the other way, a branch checked out in the project.
+    if (!worktree) {
+      const box = root.querySelector('.issues-start-worktree');
+      box.checked = false;
+      box.dispatchEvent(new Event('change'));
+    }
   }
 
   test('the start button only exists when the app can open a session', async () => {
@@ -466,7 +472,31 @@ describe('starting a session from a ticket', () => {
     expect(opts.draftPrompt).toContain('# #2: Document the adapter contract');
     expect(opts.draftPrompt).toContain('Repository: acme/site');
     expect(opts.draftPrompt).not.toContain('Team:'); // the repository is not called a team
+    expect(opts.worktree).toBeNull();
     expect(root.querySelector('.issues-start')).toBeNull();
+  });
+
+  test('in its own worktree by default: on a branch named for the ticket, nothing checked out here', async () => {
+    await startSetup({ worktree: true, branchName: 'ada/2-docs' });
+    const dialog = root.querySelector('.issues-start');
+    expect(dialog.querySelector('.issues-start-worktree').checked).toBe(true);
+    expect(dialog.querySelector('.issues-start-worktree').closest('label').textContent).toContain('ada/2-docs');
+    expect(dialog.querySelector('.issues-start-branch-row').hidden).toBe(true);
+    root.querySelector('[data-action="start-confirm"]').click();
+    await flush();
+    expect(api.git.createBranch).not.toHaveBeenCalled();
+    expect(api.git.checkout).not.toHaveBeenCalled();
+    const [project, opts] = deps.startSession.mock.calls[0];
+    expect(project.id).toBe('p-acme');
+    expect(opts.worktree).toEqual({ ref: 'fake:#2', connectionId: expect.stringMatching(/^fake-/), issue: expect.objectContaining({ key: '#2' }) });
+  });
+
+  test('unticking the worktree brings back checking the branch out here', async () => {
+    await startSetup({ worktree: true, branchName: 'ada/2-docs' });
+    const box = root.querySelector('.issues-start-worktree');
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    expect(root.querySelector('.issues-start-branch-row').hidden).toBe(false);
   });
 
   test("the tracker's branch is created when git does not have it", async () => {
