@@ -2362,6 +2362,7 @@
     "subagentLaunching": "Lanzando agente...",
     "subagentFork": "Bifurcación de esta conversación",
     "subagentRunning": "Agente ejecutándose...",
+    "subagentBackground": "Agente en segundo plano",
     "subagentThinking": "Pensando...",
     "compacting": "Compactando conversación...",
     "compacted": "Conversación compactada ({tokens} tokens antes)",

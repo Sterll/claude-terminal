@@ -196,6 +196,63 @@ describe('loadSettings', () => {
     expect(order.indexOf('tickets')).toBe(order.indexOf('git') + 1);
   });
 
+  test('back-fills a new tab once, then leaves an unpin alone across reloads', async () => {
+    const { access, readFile } = window.electron_nodeModules.fs.promises;
+    access.mockResolvedValue(undefined);
+    // A pin list saved before Tickets existed: Tickets is offered once.
+    readFile.mockResolvedValue(JSON.stringify({ pinnedTabs: ['claude', 'git', 'memory'] }));
+    await loadSettings();
+    expect(getSetting('pinnedTabs')).toContain('tickets');
+    expect(getSetting('pinnedTabsBackfilled')).toEqual(
+      expect.arrayContaining(['workspace', 'errorlog', 'files', 'cost', 'tickets'])
+    );
+
+    // The user unpins it, and the whole state is what gets saved.
+    const saved = {
+      ...getSettings(),
+      pinnedTabs: getSetting('pinnedTabs').filter(id => id !== 'tickets'),
+    };
+    resetSettingsState();
+    readFile.mockResolvedValue(JSON.stringify(saved));
+    await loadSettings();
+    expect(getSetting('pinnedTabs')).not.toContain('tickets');
+
+    // And again on the launch after that.
+    readFile.mockResolvedValue(JSON.stringify({ ...getSettings() }));
+    resetSettingsState();
+    await loadSettings();
+    expect(getSetting('pinnedTabs')).not.toContain('tickets');
+  });
+
+  test('back-fills only the tabs a saved profile has not been offered yet', async () => {
+    window.electron_nodeModules.fs.promises.access.mockResolvedValue(undefined);
+    window.electron_nodeModules.fs.promises.readFile.mockResolvedValue(
+      JSON.stringify({
+        pinnedTabs: ['claude', 'dashboard', 'git'],
+        pinnedTabsBackfilled: ['workspace', 'errorlog', 'files', 'cost'],
+      })
+    );
+
+    await loadSettings();
+
+    const pinned = getSetting('pinnedTabs');
+    expect(pinned).toEqual(['claude', 'dashboard', 'git', 'tickets']);
+    expect(getSetting('pinnedTabsBackfilled')).toContain('tickets');
+  });
+
+  test('a fresh profile starts with every tab pinned and nothing left to back-fill', async () => {
+    window.electron_nodeModules.fs.promises.access.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+    window.electron_nodeModules.fs.promises.readFile.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+
+    await loadSettings();
+
+    const pinned = getSetting('pinnedTabs');
+    for (const id of ['workspace', 'errorlog', 'files', 'cost', 'tickets']) {
+      expect(pinned).toContain(id);
+      expect(getSetting('pinnedTabsBackfilled')).toContain(id);
+    }
+  });
+
   test('moves a saved comfortable width left by the old default to full width, once', async () => {
     window.electron_nodeModules.fs.promises.access.mockResolvedValue(undefined);
     window.electron_nodeModules.fs.promises.readFile.mockResolvedValue(

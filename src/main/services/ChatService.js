@@ -377,6 +377,22 @@ const HANDOFF_SUMMARY_TIMEOUT_MS = 4 * 60 * 1000;
 const PERMISSION_TIMEOUT_MS = 5 * 60 * 1000;
 const PERMISSION_TIMEOUT_MESSAGE = 'No answer from the user within 5 minutes. Ask again if the action is still needed.';
 
+/**
+ * An AskUserQuestion's answers as the renderer shows them: question text to
+ * the answer, a string or a list of strings. Anything else is dropped.
+ * @param {unknown} answers
+ * @returns {Object<string, string|string[]>|null}
+ */
+function plainAnswers(answers) {
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return null;
+  const out = {};
+  for (const [question, answer] of Object.entries(answers)) {
+    if (typeof answer === 'string') out[question] = answer;
+    else if (Array.isArray(answer) && answer.every((a) => typeof a === 'string')) out[question] = answer;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 class ChatService {
   constructor() {
     /** @type {Map<string, Object>} */
@@ -1251,8 +1267,14 @@ class ChatService {
    * remote PWA) that it is settled, so none of them keeps offering an answer
    * that has nothing left to resolve. `reason` is 'answered' | 'timeout' | 'aborted'.
    */
-  _notifyPermissionResolved(sessionId, requestId, toolName, reason) {
-    this._send('chat-permission-resolved', { sessionId, requestId, toolName, reason });
+  _notifyPermissionResolved(sessionId, requestId, toolName, reason, result = null) {
+    // A question answered somewhere else (claude.ai, the remote, an agent)
+    // carries its answers, so the tab's card closes onto them as it does when
+    // the user answers it there, instead of only saying "Answered elsewhere".
+    const answers = reason === 'answered' && toolName === 'AskUserQuestion' && result?.behavior === 'allow'
+      ? plainAnswers(result.updatedInput?.answers)
+      : null;
+    this._send('chat-permission-resolved', { sessionId, requestId, toolName, reason, ...(answers ? { answers } : {}) });
   }
 
   /**
@@ -1274,7 +1296,7 @@ class ChatService {
       return false;
     }
     pending.resolve(result);
-    this._notifyPermissionResolved(pending.sessionId, requestId, pending.toolName, 'answered');
+    this._notifyPermissionResolved(pending.sessionId, requestId, pending.toolName, 'answered', result);
     return true;
   }
 

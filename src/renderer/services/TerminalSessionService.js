@@ -21,6 +21,16 @@ function setSkipExplorerCapture(value) {
   _skipExplorerCapture = value;
 }
 
+// The tabs of the last run are all in memory only once the startup restore has
+// finished. Before that a save writes away the ones not restored yet, and all
+// of them when the app quits before the restore even starts. Both savers wait
+// for it; renderer.js settles it once the restore is over, failed or not.
+let _restoreSettled = false;
+
+function setRestoreSettled() {
+  _restoreSettled = true;
+}
+
 // Saved tabs of remote (SSH) projects, held from startup until the user opens
 // the project: nothing may connect before then, so they are not restored at
 // boot. Kept in the saved file meanwhile, or the first save of the session
@@ -121,118 +131,174 @@ function saveTerminalSessions() {
   }, SAVE_DEBOUNCE_MS);
 }
 
+function _restoreEnabled() {
+  const { getSetting } = require('../state/settings.state');
+  return !!getSetting('restoreTerminalSessions');
+}
+
+/**
+ * What the session file will hold, read from memory in one synchronous step:
+ * both savers take it before anything awaits, so nothing can change it
+ * halfway. Only the explorer state of projects not on screen comes from disk,
+ * in _sessionData().
+ */
+function _snapshotSessions() {
+  const { terminalsState } = require('../state/terminals.state');
+  const { projectsState } = require('../state/projects.state');
+
+  const terminals = terminalsState.get().terminals;
+  const activeTerminalId = terminalsState.get().activeTerminal;
+  const projects = projectsState.get().projects;
+  const selectedFilter = projectsState.get().selectedProjectFilter;
+
+  // Group terminals by project
+  const projectSessions = {};
+  // The ids behind each project's saved tabs, in saved order: a split layout
+  // is saved as indices into `tabs`, computed from these at save time so a
+  // tab reordered or closed earlier in the session cannot shift them.
+  const savedTabIds = {};
+
+  for (const [id, td] of terminals) {
+    if (!td.project?.id) continue;
+    // Skip project-type consoles (fivem, webapp, api, etc.) -- they can't be restored properly
+    if (td.type && td.type !== 'terminal') continue;
+
+    const projectId = td.project.id;
+    if (!projectSessions[projectId]) {
+      projectSessions[projectId] = { tabs: [], activeCwd: null, activeTabIndex: null };
+    }
+
+    const tab = {
+      cwd: td.cwd || td.project.path,
+      isBasic: td.isBasic || false,
+      mode: td.mode || 'terminal',
+      claudeSessionId: td.claudeSessionId || null,
+      name: td.name || null,
+      nameCustom: td.nameCustom || false,
+      pinned: td.pinned || false,
+      // A remote tab's ssh session key: its tmux session reattaches under it.
+      ...(td.remoteSessionKey ? { remoteSessionKey: td.remoteSessionKey } : {}),
+    };
+
+    projectSessions[projectId].tabs.push(tab);
+    (savedTabIds[projectId] || (savedTabIds[projectId] = [])).push(id);
+
+    // Track active terminal's cwd and tab index
+    if (id === activeTerminalId) {
+      projectSessions[projectId].activeCwd = tab.cwd;
+      projectSessions[projectId].activeTabIndex = projectSessions[projectId].tabs.length - 1;
+    }
+  }
+
+  if (_splitLayoutProvider) {
+    for (const [pid, ids] of Object.entries(savedTabIds)) {
+      const indexOf = (tabId) => ids.findIndex((id) => tabId != null && String(id) === String(tabId));
+      const split = _splitLayoutProvider(pid, indexOf);
+      if (split) projectSessions[pid].split = split;
+    }
+  }
+
+  // Remote projects not opened yet this session keep the tabs they had.
+  for (const [pid, pending] of _pendingRemoteTabs) {
+    if (!projectSessions[pid]) {
+      projectSessions[pid] = { tabs: pending.tabs, activeCwd: pending.activeCwd, ...(pending.split ? { split: pending.split } : {}) };
+    }
+  }
+
+  // The project on screen: its explorer state is live, the others' are on disk.
+  const currentProject = (selectedFilter !== null && selectedFilter !== undefined && projects[selectedFilter])
+    ? projects[selectedFilter] : null;
+  const explorer = { capture: false, state: undefined };
+  if (currentProject && !_skipExplorerCapture) {
+    explorer.capture = true;
+    try {
+      const FileExplorer = require('../ui/components/FileExplorer');
+      explorer.state = FileExplorer.getState();
+    } catch (e) {
+      // FileExplorer not initialized yet -- skip
+    }
+  }
+  return { projectSessions, currentProject, explorer };
+}
+
+/** The snapshot plus the explorer state the file already holds. */
+function _sessionData({ projectSessions, currentProject, explorer }, existingData) {
+  // Merge existing explorer state from disk (preserve state for projects not currently active)
+  for (const [pid, existing] of Object.entries((existingData && existingData.projects) || {})) {
+    if (existing.explorer) {
+      if (!projectSessions[pid]) {
+        projectSessions[pid] = { tabs: [], activeCwd: null };
+      }
+      projectSessions[pid].explorer = existing.explorer;
+    }
+  }
+
+  // Override current project's explorer state with live data
+  if (explorer.capture) {
+    if (!projectSessions[currentProject.id]) {
+      projectSessions[currentProject.id] = { tabs: [], activeCwd: null };
+    }
+    if (explorer.state !== undefined) projectSessions[currentProject.id].explorer = explorer.state;
+  }
+
+  return {
+    version: 1,
+    savedAt: new Date().toISOString(),
+    // Determine last opened project
+    lastOpenedProjectId: currentProject ? currentProject.id : null,
+    projects: projectSessions,
+  };
+}
+
 /**
  * Save terminal sessions to disk immediately.
  */
 async function saveTerminalSessionsImmediate() {
   clearTimeout(saveTimer);
   try {
-    const { getSetting } = require('../state/settings.state');
-    if (!getSetting('restoreTerminalSessions')) return;
-
-    const { terminalsState } = require('../state/terminals.state');
-    const { projectsState } = require('../state/projects.state');
-
-    const terminals = terminalsState.get().terminals;
-    const activeTerminalId = terminalsState.get().activeTerminal;
-    const projects = projectsState.get().projects;
-    const selectedFilter = projectsState.get().selectedProjectFilter;
-
-    // Group terminals by project
-    const projectSessions = {};
-    // The ids behind each project's saved tabs, in saved order: a split layout
-    // is saved as indices into `tabs`, computed from these at save time so a
-    // tab reordered or closed earlier in the session cannot shift them.
-    const savedTabIds = {};
-
-    for (const [id, td] of terminals) {
-      if (!td.project?.id) continue;
-      // Skip project-type consoles (fivem, webapp, api, etc.) -- they can't be restored properly
-      if (td.type && td.type !== 'terminal') continue;
-
-      const projectId = td.project.id;
-      if (!projectSessions[projectId]) {
-        projectSessions[projectId] = { tabs: [], activeCwd: null, activeTabIndex: null };
-      }
-
-      const tab = {
-        cwd: td.cwd || td.project.path,
-        isBasic: td.isBasic || false,
-        mode: td.mode || 'terminal',
-        claudeSessionId: td.claudeSessionId || null,
-        name: td.name || null,
-        nameCustom: td.nameCustom || false,
-        pinned: td.pinned || false,
-        // A remote tab's ssh session key: its tmux session reattaches under it.
-        ...(td.remoteSessionKey ? { remoteSessionKey: td.remoteSessionKey } : {}),
-      };
-
-      projectSessions[projectId].tabs.push(tab);
-      (savedTabIds[projectId] || (savedTabIds[projectId] = [])).push(id);
-
-      // Track active terminal's cwd and tab index
-      if (id === activeTerminalId) {
-        projectSessions[projectId].activeCwd = tab.cwd;
-        projectSessions[projectId].activeTabIndex = projectSessions[projectId].tabs.length - 1;
-      }
-    }
-
-    if (_splitLayoutProvider) {
-      for (const [pid, ids] of Object.entries(savedTabIds)) {
-        const indexOf = (tabId) => ids.findIndex((id) => tabId != null && String(id) === String(tabId));
-        const split = _splitLayoutProvider(pid, indexOf);
-        if (split) projectSessions[pid].split = split;
-      }
-    }
-
-    // Remote projects not opened yet this session keep the tabs they had.
-    for (const [pid, pending] of _pendingRemoteTabs) {
-      if (!projectSessions[pid]) {
-        projectSessions[pid] = { tabs: pending.tabs, activeCwd: pending.activeCwd, ...(pending.split ? { split: pending.split } : {}) };
-      }
-    }
-
-    // Merge existing explorer state from disk (preserve state for projects not currently active)
-    const existingData = await loadSessionData();
-    for (const [pid, existing] of Object.entries((existingData && existingData.projects) || {})) {
-      if (existing.explorer) {
-        if (!projectSessions[pid]) {
-          projectSessions[pid] = { tabs: [], activeCwd: null };
-        }
-        projectSessions[pid].explorer = existing.explorer;
-      }
-    }
-
-    // Override current project's explorer state with live data
-    const currentProject = (selectedFilter !== null && selectedFilter !== undefined && projects[selectedFilter])
-      ? projects[selectedFilter] : null;
-
-    if (currentProject && !_skipExplorerCapture) {
-      if (!projectSessions[currentProject.id]) {
-        projectSessions[currentProject.id] = { tabs: [], activeCwd: null };
-      }
-      try {
-        const FileExplorer = require('../ui/components/FileExplorer');
-        projectSessions[currentProject.id].explorer = FileExplorer.getState();
-      } catch (e) {
-        // FileExplorer not initialized yet -- skip
-      }
-    }
-
-    // Determine last opened project
-    const lastOpenedProjectId = currentProject ? currentProject.id : null;
-
-    const sessionData = {
-      version: 1,
-      savedAt: new Date().toISOString(),
-      lastOpenedProjectId,
-      projects: projectSessions,
-    };
+    if (!_restoreEnabled() || !_restoreSettled) return;
+    const snapshot = _snapshotSessions();
+    const sessionData = _sessionData(snapshot, await loadSessionData());
 
     const filePath = getSessionFilePath();
     const tmpPath = filePath + '.tmp';
     await fs.promises.writeFile(tmpPath, JSON.stringify(sessionData, null, 2), 'utf8');
     await fs.promises.rename(tmpPath, filePath);
+  } catch (e) {
+    console.error('[TerminalSessionService] Error saving session data:', e);
+  }
+}
+
+/**
+ * Save now, synchronously, for an app that is quitting. Changes are saved 2 s
+ * after they happen, and that timer never fires once the app quits; nor does
+ * an awaited write, the window unloads between two awaits. So a new tab, a
+ * rename or a pin made just before quitting was lost.
+ *
+ * Called on `app-will-quit`, which main sends before it kills the PTYs. Their
+ * exits, which close their tabs, reach the renderer after it, so every tab is
+ * still there when the snapshot is taken. Not on `beforeunload`: by then those
+ * exits may have closed the tabs, and the save would write them away.
+ */
+function saveTerminalSessionsSync() {
+  clearTimeout(saveTimer);
+  try {
+    if (!_restoreEnabled() || !_restoreSettled) return;
+    const snapshot = _snapshotSessions();
+    const filePath = getSessionFilePath();
+    let existingData = null;
+    try {
+      existingData = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    } catch (e) {
+      // Absent or unreadable: only other projects' explorer state is at stake,
+      // as in the async save.
+    }
+    const sessionData = _sessionData(snapshot, existingData);
+    // Not the async saver's `.tmp`: one still in flight would interleave with
+    // this write, and the rename would publish a torn file.
+    const tmpPath = filePath + '.quit.tmp';
+    fs.writeFileSync(tmpPath, JSON.stringify(sessionData, null, 2), 'utf8');
+    fs.renameSync(tmpPath, filePath);
   } catch (e) {
     console.error('[TerminalSessionService] Error saving session data:', e);
   }
@@ -277,9 +343,11 @@ module.exports = {
   loadSessionData,
   saveTerminalSessions,
   saveTerminalSessionsImmediate,
+  saveTerminalSessionsSync,
   clearProjectSessions,
   clearAllSessions,
   setSkipExplorerCapture,
+  setRestoreSettled,
   setSplitLayoutProvider,
   stashRemoteTabs,
   takeRemoteTabs,
