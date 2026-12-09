@@ -1,0 +1,231 @@
+/**
+ * The first message an agent sends to a tab it just opened.
+ *
+ * An agent opens a session with terminal_create and hands it its first message
+ * with tab_send straight away. tab_send looks the tab up in tabs.json, which
+ * the renderer rewrites 500 ms after the terminals state settles, and later
+ * still while other sessions stream, since every change restarts that delay
+ * down to the periodic rewrite every 3 s. The new tab was not listed yet,
+ * tab_send answered "Tab not found", the message was lost and the tab kept the
+ * project's name, since a tab is named from its first message.
+ *
+ * The pipeline runs end to end on the shipped code of both sides: the real
+ * terminal_create and tab_* tools, and the real renderer handlers and snapshot
+ * writer, extracted from renderer.js as text (it cannot be require()d in
+ * jsdom, see McpTabNavigate.test.js). The main process in between is a loop
+ * forwarding each trigger to the handler for its action, as
+ * src/main/services/index.js does. The debounced and periodic rewrites never
+ * fire here: a busy app that has not rewritten the file yet is the case.
+ */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-tab-send-'));
+process.env.CT_DATA_DIR = DATA_DIR;
+fs.writeFileSync(path.join(DATA_DIR, 'projects.json'), JSON.stringify({
+  projects: [{ id: 'p1', name: 'demo', path: path.join(DATA_DIR, 'demo') }],
+  folders: [],
+  rootOrder: ['p1'],
+}));
+
+const terminalTool = require('../../resources/mcp-servers/tools/terminal.js');
+const tabs = require('../../resources/mcp-servers/tools/tabs.js');
+const { deriveTabStatus } = require('../../src/renderer/state/terminals.state');
+
+const RENDERER_SRC = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer.js'), 'utf8');
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+const TABS_FILE = path.join(DATA_DIR, 'tabs.json');
+const TRIGGER_DIR = path.join(DATA_DIR, 'tabs', 'triggers');
+
+/** Index of the bracket closing the one at `open`. */
+function matching(source, open) {
+  const [o, c] = source[open] === '(' ? ['(', ')'] : ['{', '}'];
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    if (source[i] === o) depth++;
+    else if (source[i] === c && --depth === 0) return i;
+  }
+  throw new Error(`Unbalanced ${o} in renderer.js`);
+}
+
+/** The whole `function name(...) { ... }` declaration, whatever its parameters. */
+function extractFunction(name) {
+  const start = RENDERER_SRC.indexOf(`function ${name}(`);
+  if (start === -1) throw new Error(`function ${name} not found in renderer.js`);
+  const paramsEnd = matching(RENDERER_SRC, RENDERER_SRC.indexOf('(', start));
+  return RENDERER_SRC.slice(start, matching(RENDERER_SRC, RENDERER_SRC.indexOf('{', paramsEnd)) + 1);
+}
+
+/** The body of `api.mcpTab.<method>(async (data) => { ... })`. */
+function extractHandlerBody(method) {
+  const start = RENDERER_SRC.indexOf(`api.mcpTab.${method}(`);
+  if (start === -1) throw new Error(`api.mcpTab.${method} not found in renderer.js`);
+  const open = RENDERER_SRC.indexOf('{', RENDERER_SRC.indexOf('=>', start));
+  return RENDERER_SRC.slice(open + 1, matching(RENDERER_SRC, open));
+}
+
+const readTabs = () => JSON.parse(fs.readFileSync(TABS_FILE, 'utf8')).tabs;
+
+// The agent's own tab, already in the file from an earlier rewrite.
+const OWN_TAB = { tabId: 'tab-own', projectId: 'p1', projectName: 'demo', mode: 'chat', status: 'working' };
+
+let terminals;
+let sent;
+let listedWhenAnswered;
+let stopMain;
+
+function startApp() {
+  terminals = new Map([[1, { ...OWN_TAB, project: { id: 'p1', name: 'demo' }, name: 'demo' }]]);
+  sent = [];
+  listedWhenAnswered = [];
+  let seq = 1;
+
+  const terminalsState = { get: () => ({ terminals, activeTerminal: 1 }) };
+  const writeTabsSnapshot = new Function('terminalsState', 'deriveTabStatus', 'path', 'dataDir', 'fs', 'fsp',
+    `${extractFunction('_buildTabsSnapshot')}\n${extractFunction('_writeTabsSnapshot')}\nreturn _writeTabsSnapshot;`
+  )(terminalsState, deriveTabStatus, path, DATA_DIR, fs, fs.promises);
+  const writeTabResponse = new Function('path', 'dataDir', 'fs', 'fsp',
+    `${extractFunction('_writeTabResponse')}\nreturn _writeTabResponse;`
+  )(path, DATA_DIR, fs, fs.promises);
+
+  const deps = {
+    getProject: (id) => (id === 'p1' ? { id: 'p1', name: 'demo' } : null),
+    terminalsState,
+    settingsState: { get: () => ({ skipPermissions: false }) },
+    TerminalManager: {
+      async createTerminal(project, { mode }) {
+        await new Promise((r) => setTimeout(r, 10));
+        const id = ++seq;
+        terminals.set(id, { tabId: `tab-${id}`, project, mode, name: project.name, status: 'ready', createdAt: Date.now() });
+      },
+      sendToTab(tabId, content, opts) {
+        sent.push({ tabId, content, opts });
+        return { ok: true, tabId, mode: 'chat' };
+      },
+    },
+    // What the caller is about to learn, and whether tabs.json already says it.
+    _writeTabResponse: (requestId, payload) => {
+      if (payload?.tabId && fs.existsSync(TABS_FILE)) {
+        listedWhenAnswered.push(readTabs().some((t) => t.tabId === payload.tabId));
+      }
+      writeTabResponse(requestId, payload);
+    },
+    _writeTabsSnapshot: writeTabsSnapshot,
+    console: { error: () => {}, log: () => {} },
+  };
+  const handler = (method) => {
+    const fn = new AsyncFunction('data', ...Object.keys(deps), extractHandlerBody(method));
+    return (data) => fn(data, ...Object.values(deps));
+  };
+  const handlers = { create: handler('onCreate'), send: handler('onSend') };
+
+  // Main: forward each trigger to the renderer handler for its action.
+  const timer = setInterval(() => {
+    if (!fs.existsSync(TRIGGER_DIR)) return;
+    for (const file of fs.readdirSync(TRIGGER_DIR)) {
+      const full = path.join(TRIGGER_DIR, file);
+      const data = JSON.parse(fs.readFileSync(full, 'utf8'));
+      fs.unlinkSync(full);
+      handlers[data.action]?.(data);
+    }
+  }, 20);
+  stopMain = () => clearInterval(timer);
+}
+
+function writeSnapshot(openTabs) {
+  fs.writeFileSync(TABS_FILE, JSON.stringify({ updatedAt: Date.now(), activeTabId: 'tab-own', tabs: openTabs }));
+}
+
+beforeEach(() => {
+  fs.rmSync(path.join(DATA_DIR, 'tabs'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  writeSnapshot([OWN_TAB]);
+});
+
+afterEach(() => {
+  stopMain?.();
+  stopMain = null;
+  jest.useRealTimers();
+});
+
+afterAll(() => {
+  fs.rmSync(DATA_DIR, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+});
+
+describe('tab_send right after terminal_create', () => {
+  test('reaches the tab terminal_create just opened', async () => {
+    startApp();
+    const created = await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat' });
+    expect(created.isError).toBeUndefined();
+    const { tabId } = JSON.parse(created.content[0].text);
+
+    const res = await tabs.handle('tab_send', { tabId, content: 'Run the nightly evals' });
+
+    expect(res.content[0].text).toBe(`Sent to tab ${tabId} (chat).`);
+    expect(sent).toEqual([{ tabId, content: 'Run the nightly evals', opts: { background: true } }]);
+  }, 15000);
+
+  test('finds the new tab in tabs.json by the time terminal_create learns its id', async () => {
+    startApp();
+    const created = await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat' });
+    const { tabId } = JSON.parse(created.content[0].text);
+
+    expect(listedWhenAnswered).toEqual([true]);
+    expect(readTabs().map((t) => t.tabId)).toEqual(['tab-own', tabId]);
+  });
+});
+
+describe('a response the app is still writing', () => {
+  // The renderer writes its answer with one async write, not atomically, so the
+  // tool can find the file before its content: read then, it parsed as nothing
+  // and terminal_create failed with "unknown error" (seen on Windows CI).
+  test('is read once complete, not taken for an empty answer', async () => {
+    const creating = terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat' });
+    const responses = path.join(DATA_DIR, 'tabs', 'responses');
+    let trigger = null;
+    for (let i = 0; i < 100 && !trigger; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      if (fs.existsSync(TRIGGER_DIR)) [trigger] = fs.readdirSync(TRIGGER_DIR);
+    }
+    const { requestId } = JSON.parse(fs.readFileSync(path.join(TRIGGER_DIR, trigger), 'utf8'));
+    fs.mkdirSync(responses, { recursive: true });
+    const file = path.join(responses, `${requestId}.json`);
+    fs.writeFileSync(file, '');
+    await new Promise((r) => setTimeout(r, 400));
+    fs.writeFileSync(file, JSON.stringify({ ok: true, tabId: 'tab-9', mode: 'chat', projectId: 'p1' }));
+
+    const created = await creating;
+
+    expect(created.isError).toBeUndefined();
+    expect(JSON.parse(created.content[0].text).tabId).toBe('tab-9');
+  }, 15000);
+});
+
+describe('a tab missing from tabs.json', () => {
+  test('is sent to once a rewrite lists it a moment later', async () => {
+    startApp();
+    const sending = tabs.handle('tab_send', { tabId: 'tab-late', content: 'Brief' });
+    await new Promise((r) => setTimeout(r, 400));
+    writeSnapshot([OWN_TAB, { tabId: 'tab-late', projectId: 'p1', mode: 'chat', status: 'idle' }]);
+
+    const res = await sending;
+
+    expect(res.content[0].text).toBe('Sent to tab tab-late (chat).');
+    expect(sent.map((s) => s.tabId)).toEqual(['tab-late']);
+  });
+
+  test('is still not found when no rewrite ever lists it, and nothing is sent', async () => {
+    jest.useFakeTimers();
+    let res = null;
+    tabs.handle('tab_send', { tabId: 'tab-nope', content: 'Brief' }).then((r) => { res = r; });
+
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(res).toBeNull();
+    await jest.advanceTimersByTimeAsync(10000);
+
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toBe('Tab not found: tab-nope. Use tab_list to see available tabs.');
+    expect(fs.existsSync(TRIGGER_DIR)).toBe(false);
+  });
+});

@@ -2339,6 +2339,7 @@
     "subagentLaunching": "Launching agent...",
     "subagentFork": "Fork of this conversation",
     "subagentRunning": "Agent running...",
+    "subagentBackground": "Background agent",
     "subagentThinking": "Thinking...",
     "compacting": "Compacting conversation...",
     "compacted": "Conversation compacted ({tokens} tokens before)",

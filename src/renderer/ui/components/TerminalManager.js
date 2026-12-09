@@ -1324,6 +1324,11 @@ class TerminalManager extends BaseComponent {
     // gone.
     if (substatus === 'waiting') this.setTerminalAttention(id, 'input');
     else if (substatus === 'error') this.setTerminalAttention(id, 'error');
+    // A prompt still open: whatever else streams meanwhile (a background
+    // agent, a task notice) leaves the session waiting on the user, as MCP
+    // tab_status says (terminals.state reads the same field).
+    // Answering clears pendingPermission before the next turn reports in.
+    else if (termData.pendingPermission) this.setTerminalAttention(id, 'input');
     else if (status === 'ready' && wasWorking && !this.isTerminalShown(id)) this.setTerminalAttention(id, 'result');
     else if (status === 'working' || termData.attention === 'input') this.setTerminalAttention(id, null);
   }
