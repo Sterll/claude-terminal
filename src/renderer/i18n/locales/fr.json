@@ -1139,7 +1139,8 @@
       "cancel": "Annuler",
       "draftIntro": "Travaille sur le ticket {key}. Le voici :",
       "branchFailed": "La branche n'a pas pu être activée",
-      "noProject": "Ajoutez d'abord un projet : une session tourne dans un projet."
+      "noProject": "Ajoutez d'abord un projet : une session tourne dans un projet.",
+      "worktree": "Dans son propre worktree, sur"
     }
   },
   "settings": {
@@ -5835,5 +5836,8 @@
     "add": "Ajouter ({count})",
     "skip": "Pas maintenant",
     "added": "Projets ajoutés : {count}"
+  },
+  "ticketSessions": {
+    "worktreeFailed": "Impossible d’ouvrir le worktree du ticket"
   }
 }

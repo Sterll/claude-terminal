@@ -1044,7 +1044,8 @@
       "cancel": "取消",
       "draftIntro": "处理工单 {key}。内容如下：",
       "branchFailed": "无法切换到该分支",
-      "noProject": "请先添加项目：会话需要在项目中运行。"
+      "noProject": "请先添加项目：会话需要在项目中运行。",
+      "worktree": "在独立的工作树中，分支"
     }
   },
   "settings": {
@@ -5835,5 +5836,8 @@
     "add": "添加 ({count})",
     "skip": "暂不",
     "added": "已添加项目：{count}"
+  },
+  "ticketSessions": {
+    "worktreeFailed": "无法打开工单的工作树"
   }
 }

@@ -1044,7 +1044,8 @@
       "cancel": "Batal",
       "draftIntro": "Kerjakan tiket {key}. Ini isinya:",
       "branchFailed": "Gagal pindah ke branch",
-      "noProject": "Tambahkan proyek terlebih dahulu: sesi berjalan di dalam proyek."
+      "noProject": "Tambahkan proyek terlebih dahulu: sesi berjalan di dalam proyek.",
+      "worktree": "Di worktree-nya sendiri, pada"
     }
   },
   "settings": {
@@ -5835,5 +5836,8 @@
     "add": "Tambahkan ({count})",
     "skip": "Nanti saja",
     "added": "Proyek ditambahkan: {count}"
+  },
+  "ticketSessions": {
+    "worktreeFailed": "Tidak dapat membuka worktree tiket"
   }
 }
