@@ -49,6 +49,13 @@ const { loadProjects } = require('./_projectsCache');
 
 const RESPONSE_POLL_INTERVAL_MS = 150;
 const RESPONSE_TIMEOUT_MS = 10000;
+/**
+ * How long a tab missing from tabs.json is looked for again before it is
+ * called not found. The app rewrites the file a moment after its state
+ * settles, and later still while other sessions stream; past its periodic
+ * rewrite (3 s) a tab really is not there.
+ */
+const SNAPSHOT_WAIT_MS = 4000;
 
 // -- Logging ------------------------------------------------------------------
 
@@ -94,6 +101,21 @@ function findProjectById(projectId) {
 function findTab(tabs, tabId) {
   if (!tabId) return null;
   return tabs.find(t => t.tabId === tabId) || null;
+}
+
+/**
+ * An open tab from tabs.json, waiting a moment for one the file does not list
+ * yet. An agent sends a tab its first message right after terminal_create; if
+ * the app had not rewritten the file since, tab_send answered "Tab not found",
+ * the message was never sent and the tab kept the project's name.
+ */
+async function findOpenTab(tabId, { waitMs = SNAPSHOT_WAIT_MS, intervalMs = RESPONSE_POLL_INTERVAL_MS } = {}) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const tab = findTab(loadTabs(), tabId);
+    if (tab || Date.now() >= deadline) return tab;
+    await new Promise(r => setTimeout(r, intervalMs));
+  }
 }
 
 function newRequestId() {
@@ -285,7 +307,7 @@ async function handle(name, args) {
 
     if (name === 'tab_status') {
       if (!args.tabId) return fail('Missing required parameter: tabId');
-      const tab = findTab(loadTabs(), args.tabId);
+      const tab = await findOpenTab(args.tabId);
       if (!tab) return fail(`Tab not found: ${args.tabId}`);
       return ok(JSON.stringify(tab, null, 2));
     }
@@ -294,8 +316,9 @@ async function handle(name, args) {
       if (!args.tabId) return fail('Missing required parameter: tabId');
       if (typeof args.content !== 'string') return fail('Missing required parameter: content');
 
-      // Validate existence locally first to fail fast before spending 10s waiting.
-      if (!findTab(loadTabs(), args.tabId)) {
+      // Validate existence locally first to fail fast before spending 10s
+      // waiting, giving a tab just opened the moment tabs.json needs.
+      if (!(await findOpenTab(args.tabId))) {
         return fail(`Tab not found: ${args.tabId}. Use tab_list to see available tabs.`);
       }
 
@@ -315,7 +338,7 @@ async function handle(name, args) {
 
     if (name === 'tab_wait') {
       if (!args.tabId) return fail('Missing required parameter: tabId');
-      if (!findTab(loadTabs(), args.tabId)) {
+      if (!(await findOpenTab(args.tabId))) {
         return fail(`Tab not found: ${args.tabId}. Use tab_list to see available tabs.`);
       }
       const timeoutMs = Math.max(500, Math.min(Number(args.timeoutMs) || 60000, 10 * 60 * 1000));

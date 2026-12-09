@@ -1760,6 +1760,9 @@ if (api.mcpTab) {
         _writeTabResponse(requestId, { ok: false, error: 'Tab was created but tabId could not be resolved' });
         return;
       }
+      // The tab tools read tabs.json: the new tab is in it before the caller
+      // learns its id, or a tab_send sent right away finds nothing.
+      _writeTabsSnapshot({ sync: true });
       _writeTabResponse(requestId, { ok: true, tabId: newTabId, mode, projectId: project.id, skipPermissions });
     } catch (e) {
       console.error('[MCP Tab] create error:', e);
@@ -1997,13 +2000,24 @@ function _buildTabsSnapshot() {
   return { legacy, rich, activeTabId: activeTd?.tabId || null };
 }
 
-function _writeTabsSnapshot() {
+/**
+ * @param {{ sync?: boolean }} [opts] `sync` when a tool is about to be told
+ *   about a tab and must find it in the file (a tab just opened for it)
+ */
+function _writeTabsSnapshot({ sync = false } = {}) {
   try {
     const { legacy, rich, activeTabId } = _buildTabsSnapshot();
     const legacyPath = path.join(dataDir, 'terminals.json');
     const richPath = path.join(dataDir, 'tabs.json');
-    fsp.writeFile(legacyPath, JSON.stringify(legacy, null, 2)).catch(() => {});
-    fsp.writeFile(richPath, JSON.stringify({ updatedAt: Date.now(), activeTabId, tabs: rich }, null, 2)).catch(() => {});
+    const legacyText = JSON.stringify(legacy, null, 2);
+    const richText = JSON.stringify({ updatedAt: Date.now(), activeTabId, tabs: rich }, null, 2);
+    if (sync) {
+      fs.writeFileSync(legacyPath, legacyText);
+      fs.writeFileSync(richPath, richText);
+      return;
+    }
+    fsp.writeFile(legacyPath, legacyText).catch(() => {});
+    fsp.writeFile(richPath, richText).catch(() => {});
   } catch (_) {}
 }
 
