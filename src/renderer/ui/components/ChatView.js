@@ -9005,6 +9005,9 @@ class ChatView extends BaseComponent {
       completeSubagentCard(info.card);
       taskToolIndices.delete(idx);
     }
+    // `chat-done` closes the stream, not a turn (a turn ends on its result):
+    // no frame reaches an adopted card after it, so it would spin for good.
+    settleOrphanSubagents();
     sessionBrief.onTurnEnd();
   });
   unsubscribers.push(unsubDone);

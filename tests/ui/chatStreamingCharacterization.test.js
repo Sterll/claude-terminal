@@ -378,11 +378,21 @@ describe('chat streaming lifecycle (characterization)', () => {
       subTool('toolu_sub', 'Bash', 'toolu_unknown');
       const card = cards().pop();
 
-      listeners.onDone({ sessionId, interrupted: false });
+      // A turn ends on its result; the stream, and `chat-done`, go on.
+      emit({ type: 'result', subtype: 'success', result: 'done' });
       subTool('toolu_sub2', 'Read', 'toolu_unknown');
 
       expect(card.classList.contains('done')).toBe(false);
       expect(card.querySelectorAll('.sa-tool')).toHaveLength(2);
+    });
+
+    it('is closed when the stream ends, since no frame can reach it after', () => {
+      subTool('toolu_sub', 'Bash', 'toolu_unknown');
+      const card = cards().pop();
+
+      listeners.onDone({ sessionId, interrupted: false });
+
+      expect(card.classList.contains('done')).toBe(true);
     });
   });
 });
