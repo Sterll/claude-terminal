@@ -2473,6 +2473,53 @@ mark.qp-hl {
   max-width: none;
 }
 
+/* What a conversation takes along to the new account: its full history, which
+   that account re-reads uncached, or a summary (accountSwitchCarry.js). */
+.account-carry {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px 10px;
+  margin: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.account-carry-title {
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+  padding: 0 4px;
+}
+
+.account-carry-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.account-carry-option input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.account-carry-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.account-carry-label {
+  font-size: var(--font-sm);
+  color: var(--text-primary);
+}
+
+.account-carry-hint {
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
 /* Every account is spent: when the first one comes back. */
 .account-switch-note {
   font-size: var(--font-xs);

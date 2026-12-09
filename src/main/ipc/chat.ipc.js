@@ -132,6 +132,14 @@ function registerChatHandlers() {
     }
   });
 
+  // The summary an account switch carries, written on the new account
+  // (ChatService.writeHandoffSummary). Never rejects: no summary means the
+  // conversation moves with its full history.
+  ipcMain.handle('chat-handoff-summary', async (_event, { cwd, accountId = null, resumeSessionId, prompt } = {}) => {
+    const summary = await chatService.writeHandoffSummary({ cwd, accountId, resumeSessionId, prompt });
+    return summary ? { success: true, summary } : { success: false, error: 'No handoff summary' };
+  });
+
   // Enable always-allow mode for a session
   ipcMain.on('chat-always-allow', (_event, { sessionId }) => {
     chatService.setAlwaysAllow(sessionId);

@@ -13,7 +13,11 @@
  * needs is full. The choice used to be made on names alone, which is how a
  * switch landed on an account that was spent too.
  *
- * Returns the chosen account id, or null if the user cancelled.
+ * A conversation large enough for the move to cost something also gets the
+ * choice of what it takes along (accountSwitchCarry.js): its full history,
+ * which the new account re-reads uncached, or a handoff summary.
+ *
+ * Returns `{ accountId, carry }`, or null if the user cancelled.
  */
 
 const { createModal, showModal, closeModal, showPrompt } = require('./Modal');
@@ -23,6 +27,7 @@ const { t } = require('../../i18n');
 const { setProjectAccount } = require('../../state/projects.state');
 const { buildAccountUsageHtml, blockingLimit, formatBucketReset } = require('./accountUsage');
 const { showAccountLoginModal, accountErrorMessage } = require('./AccountLoginModal');
+const { carryWorthOffering, carryChoiceHtml, readCarryChoice, rememberCarry } = require('./accountSwitchCarry');
 
 // How old an account's figures may be before the offer asks again. Settings
 // accepts five minutes because it redraws on every rename; here the question
@@ -80,7 +85,7 @@ function markUnavailable(row, bucket) {
 
 /**
  * Offer to move this project onto another account. Returns the chosen account
- * id, or null.
+ * id and what the conversation takes along, or null.
  *
  * @param {Object} opts
  * @param {string} [opts.reason]            Reason text shown above the list.
@@ -93,8 +98,14 @@ function markUnavailable(row, bucket) {
  * @param {string} [opts.model]             Model the conversation runs on,
  *                                          which decides whether a limit
  *                                          scoped to one model applies.
+ * @param {number} [opts.contextTokens]     The conversation's context. Large
+ *                                          enough, and with `canSummarize`,
+ *                                          it adds the carry choice.
+ * @param {boolean} [opts.canSummarize]     Whether the conversation can carry
+ *                                          on from a summary at all.
+ * @returns {Promise<{accountId: string, carry: 'full'|'summary'}|null>}
  */
-async function showAccountSwitchModal({ reason, activeAccountId, projectId = null, projectName = '', model = null } = {}) {
+async function showAccountSwitchModal({ reason, activeAccountId, projectId = null, projectName = '', model = null, contextTokens = 0, canSummarize = false } = {}) {
   const api = window.electron_api;
   const list = await api.accounts.list();
   if (!list.success) {
@@ -122,12 +133,25 @@ async function showAccountSwitchModal({ reason, activeAccountId, projectId = nul
     ? `<div class="account-switch-list">${accounts.map(a => buildAccountRow(a, a.id === limitedId)).join('')}</div>`
     : emptyHint;
 
+  // Above the list: picking an account applies at once, so the choice of
+  // what goes along has to be read before that click, not under it.
+  const carryHtml = canSummarize && carryWorthOffering(contextTokens)
+    ? carryChoiceHtml({ tokens: contextTokens })
+    : '';
+
   return new Promise((resolve) => {
     let resolved = false;
-    const finish = (value) => {
+    let carry = 'full';
+    const finish = (accountId) => {
       if (resolved) return;
       resolved = true;
-      resolve(value);
+      if (accountId && carryHtml) rememberCarry(carry);
+      resolve(accountId ? { accountId, carry } : null);
+    };
+    // Read before the modal is closed: a closed modal has no radios left.
+    const close = () => {
+      carry = readCarryChoice(modal) || 'full';
+      closeModal(modal);
     };
 
     const modal = createModal({
@@ -139,6 +163,7 @@ async function showAccountSwitchModal({ reason, activeAccountId, projectId = nul
       content: `
         ${reasonHtml}
         ${scopeHtml}
+        ${carryHtml}
         ${listHtml}
         <div class="account-switch-note" hidden></div>
         <div class="account-switch-actions">
@@ -176,7 +201,7 @@ async function showAccountSwitchModal({ reason, activeAccountId, projectId = nul
             return;
           }
         }
-        closeModal(modal);
+        close();
         finish(id);
       };
     });
@@ -185,7 +210,7 @@ async function showAccountSwitchModal({ reason, activeAccountId, projectId = nul
     // if the project moves onto it.
     const adopt = (id) => {
       if (projectId && id) setProjectAccount(projectId, id);
-      closeModal(modal);
+      close();
       finish(id || null);
     };
 

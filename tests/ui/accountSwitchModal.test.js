@@ -177,7 +177,7 @@ describe('account switch offer', () => {
     const { pending, row } = await open();
     await arrive({ 'acc-b': figures('acc-b', session(30)) });
     row('acc-b').click();
-    await expect(pending).resolves.toBe('acc-b');
+    await expect(pending).resolves.toEqual({ accountId: 'acc-b', carry: 'full' });
     expect(setProjectAccount).toHaveBeenCalledWith('p1', 'acc-b');
   });
 
@@ -213,8 +213,61 @@ describe('account switch offer', () => {
     const { pending, row } = await open();
     const bRow = row('acc-b');
     bRow.click();
-    await expect(pending).resolves.toBe('acc-b');
+    await expect(pending).resolves.toEqual({ accountId: 'acc-b', carry: 'full' });
     await arrive({ 'acc-b': figures('acc-b', session(100)) });
     expect(bRow.classList.contains('unavailable')).toBe(false);
+  });
+});
+
+/**
+ * What the conversation takes along. The new account has none of it in its
+ * prompt cache, so its full history is re-read uncached: on a large
+ * conversation that one turn weighs as much as dozens of ordinary ones. The
+ * offer says so, and offers to carry on from a summary instead.
+ */
+describe('what a conversation takes along', () => {
+  const settings = require('../../src/renderer/state/settings.state');
+
+  beforeEach(() => {
+    settings.setSetting('accountSwitchCarry', 'summary');
+  });
+
+  test('a small conversation is not asked: re-reading it costs little', async () => {
+    mockApi();
+    const { modal, pending, row } = await open({ contextTokens: 20000, canSummarize: true });
+    expect(modal.querySelector('.account-carry')).toBeNull();
+    row('acc-b').click();
+    await expect(pending).resolves.toEqual({ accountId: 'acc-b', carry: 'full' });
+  });
+
+  test('a large one is told what the full history costs, and the summary is preselected', async () => {
+    mockApi();
+    const { modal, pending, row } = await open({ contextTokens: 612000, canSummarize: true });
+    const carry = modal.querySelector('.account-carry');
+    expect(carry).not.toBeNull();
+    expect(carry.textContent).toContain('612k');
+    expect(modal.querySelector('input[name="account-carry"][value="summary"]').checked).toBe(true);
+    row('acc-b').click();
+    await expect(pending).resolves.toEqual({ accountId: 'acc-b', carry: 'summary' });
+  });
+
+  test('the full history, once picked, is what the next offer preselects', async () => {
+    mockApi();
+    const first = await open({ contextTokens: 612000, canSummarize: true });
+    first.modal.querySelector('input[name="account-carry"][value="full"]').click();
+    first.row('acc-b').click();
+    await expect(first.pending).resolves.toEqual({ accountId: 'acc-b', carry: 'full' });
+    expect(settings.getSetting('accountSwitchCarry')).toBe('full');
+
+    document.body.innerHTML = '';
+    mockApi();
+    const second = await open({ contextTokens: 612000, canSummarize: true });
+    expect(second.modal.querySelector('input[name="account-carry"][value="full"]').checked).toBe(true);
+  });
+
+  test('a conversation that cannot carry a summary is not offered one', async () => {
+    mockApi();
+    const { modal } = await open({ contextTokens: 612000, canSummarize: false });
+    expect(modal.querySelector('.account-carry')).toBeNull();
   });
 });

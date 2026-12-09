@@ -366,6 +366,13 @@ function _sameDeltaTarget(a, b, field) {
 
 // Ordinary tool prompts auto-deny after this long so an unattended session does
 // not block forever. Interactive tools (plan review, questions) are exempt.
+// The summary an account switch carries when the new account has to write it
+// (writeHandoffSummary). A light model with a 1M window: it re-reads the whole
+// history, and that is priced at its input rate.
+const HANDOFF_SUMMARY_MODEL = 'haiku';
+// A long history takes a while to read even for a fast model
+const HANDOFF_SUMMARY_TIMEOUT_MS = 4 * 60 * 1000;
+
 const PERMISSION_TIMEOUT_MS = 5 * 60 * 1000;
 const PERMISSION_TIMEOUT_MESSAGE = 'No answer from the user within 5 minutes. Ask again if the action is still needed.';
 
@@ -2616,7 +2623,7 @@ ${stderrLog || ''}`.toLowerCase();
    *   before the transcript is deleted.
    * @returns {Promise<{ output: string, success: boolean, ... }>}
    */
-  async runSinglePrompt({ cwd, prompt, model, effort, subagentEffort = null, maxTurns, accountId = null, automation = null, permissionMode, outputFormat, skills, systemPrompt, disallowedTools, resume, onMessage, onOutput, signal }) {
+  async runSinglePrompt({ cwd, prompt, model, effort, subagentEffort = null, maxTurns, accountId = null, automation = null, permissionMode, outputFormat, skills, systemPrompt, disallowedTools, resume, extraEnv = null, onMessage, onOutput, signal }) {
     // A workflow step runs the local CLI. A remote project's path does not
     // exist here, and falling back to the home directory would run the step
     // somewhere the user never asked for.
@@ -2643,6 +2650,7 @@ ${stderrLog || ''}`.toLowerCase();
 
     // The step's own subagent effort, else the chat settings' one.
     runtime.env = withSubagentEffort(runtime.env, normalizeSubagentEffort(subagentEffort) || subagentEffortSetting());
+    if (extraEnv) runtime.env = { ...runtime.env, ...extraEnv };
 
     // The account this step is really spending: the named one, or whichever
     // account holds the machine-wide login right now. Resolved once, here,
@@ -2764,6 +2772,68 @@ ${stderrLog || ''}`.toLowerCase();
         }
         _deleteWorkflowSession(resolvedCwd, workflowSessionId);
       }
+    }
+  }
+
+  /**
+   * The summary an account switch carries, written on the account the
+   * conversation moves to, because the old one has no budget left to write it.
+   *
+   * Every saved account is usually its own organization, and the prompt cache
+   * is never shared between organizations: resuming there re-reads the whole
+   * history uncached, written to the cache at twice the input price. This
+   * re-reads it once more, but cheaply: a light model, and no prompt cache,
+   * since nothing will ever read this prefix again. Then the conversation goes
+   * on from the summary instead of the history.
+   *
+   * A forked resume answering the request in one turn. runSinglePrompt never
+   * resumes in place (it forks) and deletes its fork afterwards, so the
+   * conversation's own transcript is left as it was.
+   *
+   * Never throws: null when there is no summary to use, and the caller moves
+   * the conversation with its full history instead.
+   *
+   * @param {Object} opts
+   * @param {string} opts.cwd - the conversation's directory, where its transcript lives
+   * @param {string|null} [opts.accountId] - the account to write it on, null for the default
+   * @param {string} opts.resumeSessionId - the CLI session to summarize
+   * @param {string} opts.prompt - the handoff request
+   * @returns {Promise<string|null>}
+   */
+  async writeHandoffSummary({ cwd, accountId = null, resumeSessionId, prompt, timeoutMs = HANDOFF_SUMMARY_TIMEOUT_MS }) {
+    if (!cwd || !resumeSessionId || !prompt) return null;
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), timeoutMs);
+    let refused = false;
+    try {
+      const { output } = await this.runSinglePrompt({
+        cwd,
+        prompt,
+        accountId,
+        model: HANDOFF_SUMMARY_MODEL,
+        maxTurns: 1,
+        // Not runSinglePrompt's bypass: the request asks for text, nothing is
+        // there to approve a tool, and a tool call would only spend the one
+        // turn without a summary. Not plan mode either, whose prompt invites
+        // an answer through ExitPlanMode rather than as text.
+        permissionMode: 'default',
+        resume: resumeSessionId,
+        extraEnv: { DISABLE_PROMPT_CACHING: '1' },
+        signal: abort.signal,
+        onMessage: (message) => {
+          if (message.type === 'result' && (message.is_error || (message.subtype && message.subtype !== 'success'))) refused = true;
+          // A limit or an auth failure on that account comes back as an
+          // assistant message whose text is the error, not a summary.
+          if (message.type === 'assistant' && (message.error || isApiErrorMessage(message))) refused = true;
+        },
+      });
+      const text = typeof output === 'string' ? output.trim() : '';
+      return !refused && text && !this._isCliFailureText(text) ? text : null;
+    } catch (err) {
+      console.warn('[ChatService] writeHandoffSummary failed:', err.message);
+      return null;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
