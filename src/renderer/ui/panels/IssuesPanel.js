@@ -24,6 +24,7 @@ const MarkdownRenderer = require('../../services/MarkdownRenderer');
 const { getSetting, setSetting } = require('../../state/settings.state');
 const view = require('./issues/issueView');
 const { issueAsText } = require('../../services/mention-sources/issue.source');
+const { branchFor } = require('../../services/TicketSessions');
 
 const POLL_MS = 60_000;
 const SEARCH_DEBOUNCE_MS = 250;
@@ -689,7 +690,9 @@ function openStart(anchor) {
       <span>${escapeHtml(t('tickets.start.project'))}</span>
       <select class="issues-start-project">${ordered.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || p.path)}</option>`).join('')}</select>
     </label>
-    ${issue.branchName ? `<label class="issues-start-check"><input type="checkbox" class="issues-start-branch" checked>
+    <label class="issues-start-check"><input type="checkbox" class="issues-start-worktree" checked>
+      <span>${escapeHtml(t('tickets.start.worktree'))} <code>${escapeHtml(branchFor(issue))}</code></span></label>
+    ${issue.branchName ? `<label class="issues-start-check issues-start-branch-row" hidden><input type="checkbox" class="issues-start-branch" checked>
       <span>${escapeHtml(t('tickets.start.createBranch'))} <code>${escapeHtml(issue.branchName)}</code></span></label>` : ''}
     ${canMove ? `<label class="issues-start-check"><input type="checkbox" class="issues-start-move" checked>
       <span>${escapeHtml(t('tickets.start.moveTo', { state: started.name }))}</span></label>` : ''}
@@ -698,6 +701,11 @@ function openStart(anchor) {
       <button type="button" class="btn-sm issues-primary" data-action="start-confirm">${escapeHtml(t('tickets.start.start'))}</button>
       <button type="button" class="btn-sm btn-secondary" data-action="start-cancel">${escapeHtml(t('tickets.start.cancel'))}</button>
     </div>`;
+  // In its own worktree the branch is the worktree's; checking it out here is the other way.
+  el.querySelector('.issues-start-worktree').addEventListener('change', (e) => {
+    const row = el.querySelector('.issues-start-branch-row');
+    if (row) row.hidden = e.target.checked;
+  });
   root.querySelector('.issues-panel').appendChild(el);
   const panelBox = root.querySelector('.issues-panel').getBoundingClientRect();
   const box = anchor.getBoundingClientRect();
@@ -708,9 +716,11 @@ function openStart(anchor) {
 
 /**
  * Open a chat on the chosen project with the ticket linked and its content in
- * the composer, unsent. Before that, optionally: check out the tracker's
- * branch name (created if new), and move the ticket to its team's first
- * "started" state. A failed branch is said and does not stop the session.
+ * the composer, unsent. By default in its own git worktree, on a branch named
+ * for the ticket (services/TicketSessions.js). Otherwise, optionally: check
+ * out the tracker's branch name here (created if new). And optionally move
+ * the ticket to its team's first "started" state. A failed branch is said and
+ * does not stop the session.
  */
 async function confirmStart() {
   const el = root?.querySelector('.issues-start');
@@ -718,7 +728,8 @@ async function confirmStart() {
   if (!el || !issue) return;
   const { projects } = deps.getProjects();
   const project = projects.find((p) => p.id === el.querySelector('.issues-start-project').value);
-  const wantBranch = !!el.querySelector('.issues-start-branch')?.checked;
+  const wantWorktree = !!el.querySelector('.issues-start-worktree')?.checked;
+  const wantBranch = !wantWorktree && !!el.querySelector('.issues-start-branch')?.checked;
   const wantMove = !!el.querySelector('.issues-start-move')?.checked;
   closeStart();
   if (!project) return;
@@ -747,6 +758,7 @@ async function confirmStart() {
   deps.startSession(project, {
     draftPrompt: `${t('tickets.start.draftIntro', { key: issue.key })}\n\n${issueAsText(forDraft)}`,
     initialTickets: [{ ref: issue.ref, connectionId: state.connection.id, title: issue.title }],
+    worktree: wantWorktree ? { ref: issue.ref, connectionId: state.connection.id, issue: forDraft } : null,
   });
 }
 
