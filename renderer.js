@@ -644,7 +644,13 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
           }
         }
 
-        if (saved.activeCwd) {
+        // The saved index names the tab. The cwd cannot once several tabs share
+        // the project folder (the last match won); it stays the fallback for
+        // files written before the index was saved.
+        const activeByIndex = Number.isInteger(saved.activeTabIndex) ? restoredIds[saved.activeTabIndex] : null;
+        if (activeByIndex != null) {
+          TerminalManager.setActiveTerminal(activeByIndex);
+        } else if (saved.activeCwd) {
           const terminals = terminalsState.get().terminals;
           let activeId = null;
           terminals.forEach((td, id) => {
@@ -685,8 +691,11 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
   }
   // Re-enable explorer state capture after restore loop completes
   try {
-    const { setSkipExplorerCapture: clearSkip } = require('./src/renderer/services/TerminalSessionService');
+    const { setSkipExplorerCapture: clearSkip, setRestoreSettled } = require('./src/renderer/services/TerminalSessionService');
     clearSkip(false);
+    // Saves were held while the restore ran: write what it produced.
+    setRestoreSettled();
+    saveTerminalSessions();
   } catch (e) { /* ignore */ }
 
   // Restored tabs with nothing active would leave the bar looking selected-less
@@ -7497,6 +7506,9 @@ if (timeElements.container) {
 api.lifecycle.onWillQuit(() => {
   const { saveAndShutdown } = require('./src/renderer');
   saveAndShutdown();
+  // Tab state is saved 2 s after it changes, which never happens once the app
+  // quits: a tab opened, renamed or pinned just before was lost.
+  require('./src/renderer/services/TerminalSessionService').saveTerminalSessionsSync();
   DashboardService.cleanup();
 });
 

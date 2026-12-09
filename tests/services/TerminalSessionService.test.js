@@ -12,7 +12,11 @@ jest.mock('../../src/renderer/state/settings.state', () => ({
   getSetting: () => true, // restoreTerminalSessions
 }));
 
-const { loadSessionData } = require('../../src/renderer/services/TerminalSessionService');
+const { loadSessionData, setRestoreSettled } = require('../../src/renderer/services/TerminalSessionService');
+
+// The startup restore is over in every test below but the ones about it, which
+// load a module of their own.
+setRestoreSettled();
 
 const readFile = window.electron_nodeModules.fs.promises.readFile;
 
@@ -158,5 +162,178 @@ describe('saving a split layout', () => {
     await service.saveTerminalSessionsImmediate();
     expect(savedFile().projects['remote-1'].split).toEqual(split);
     expect(service.takeRemoteTabs('remote-1').split).toEqual(split);
+  });
+});
+
+// renderer.js cannot be loaded in jsdom (it boots the whole app), so the two
+// pieces of it below are cut out of the shipped source and run against fakes,
+// as tests/features/McpTabNavigate.test.js does.
+const nodePath = require('path');
+const ROOT = nodePath.join(__dirname, '..', '..');
+const RENDERER_SRC = require('fs').readFileSync(nodePath.join(ROOT, 'renderer.js'), 'utf8');
+
+describe('quitting the app', () => {
+  const service = require('../../src/renderer/services/TerminalSessionService');
+  const { terminalsState } = require('../../src/renderer/state/terminals.state');
+  const nodeFs = window.electron_nodeModules.fs;
+  const project = { id: 'p1', name: 'P', path: '/repo' };
+
+  /** The app-will-quit handler, as renderer.js registers it. */
+  function runQuitHandler() {
+    const anchor = RENDERER_SRC.indexOf('api.lifecycle.onWillQuit(');
+    expect(anchor).toBeGreaterThan(-1);
+    const open = RENDERER_SRC.indexOf('{', RENDERER_SRC.indexOf('=>', anchor));
+    let depth = 0;
+    let close = -1;
+    for (let i = open; i < RENDERER_SRC.length; i++) {
+      if (RENDERER_SRC[i] === '{') depth++;
+      else if (RENDERER_SRC[i] === '}' && --depth === 0) { close = i; break; }
+    }
+    const handler = new Function('require', 'DashboardService', RENDERER_SRC.slice(open + 1, close));
+    const fakeRequire = (p) => (p === './src/renderer' ? { saveAndShutdown: () => {} } : require(nodePath.join(ROOT, p)));
+    handler(fakeRequire, { cleanup: () => {} });
+  }
+
+  const sessionWrite = () => nodeFs.writeFileSync.mock.calls.find(([p]) => /terminal-sessions\.json\.quit\.tmp$/.test(p));
+
+  beforeEach(() => {
+    nodeFs.writeFileSync.mockReset();
+    nodeFs.renameSync.mockReset();
+    nodeFs.readFileSync.mockReset();
+    nodeFs.readFileSync.mockImplementation(() => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); });
+    nodeFs.promises.writeFile.mockReset();
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => jest.useRealTimers());
+
+  test('a tab change still waiting on the 2 s debounce is on disk when the quit handler returns', () => {
+    terminalsState.set({
+      terminals: new Map([[1, { project, mode: 'chat', name: 'Renamed just before quitting', nameCustom: true }]]),
+      activeTerminal: 1,
+    });
+    service.saveTerminalSessions(); // what a rename, a pin or a new tab does
+
+    runQuitHandler();
+
+    // Synchronously: an awaited write does not outlive the window unloading.
+    const write = sessionWrite();
+    expect(write).toBeDefined();
+    const [tmpPath, json] = write;
+    expect(JSON.parse(json).projects.p1.tabs[0].name).toBe('Renamed just before quitting');
+    expect(nodeFs.renameSync).toHaveBeenCalledWith(tmpPath, tmpPath.replace(/\.quit\.tmp$/, ''));
+    // The pending debounced save is dropped rather than left to run later.
+    jest.advanceTimersByTime(5000);
+    expect(nodeFs.promises.writeFile).not.toHaveBeenCalled();
+  });
+
+  test('nothing is saved before the startup restore is over, so the tabs not restored yet stay on disk', async () => {
+    // A module of its own, whose restore has not settled; the state it reads is
+    // the shared one, required when it saves.
+    let fresh;
+    jest.isolateModules(() => {
+      fresh = require('../../src/renderer/services/TerminalSessionService');
+    });
+    // Two of the eight saved tabs are back when the user quits.
+    terminalsState.set({ terminals: new Map([[1, { project, mode: 'chat' }], [2, { project, mode: 'chat' }]]), activeTerminal: 1 });
+
+    fresh.saveTerminalSessionsSync();
+    await fresh.saveTerminalSessionsImmediate();
+    expect(nodeFs.writeFileSync).not.toHaveBeenCalled();
+    expect(nodeFs.promises.writeFile).not.toHaveBeenCalled();
+
+    fresh.setRestoreSettled();
+    fresh.saveTerminalSessionsSync();
+    expect(JSON.parse(sessionWrite()[1]).projects.p1.tabs).toHaveLength(2);
+  });
+
+  test('the quit save has a temporary file of its own, so an async save still writing cannot tear it', async () => {
+    terminalsState.set({ terminals: new Map([[1, { project, mode: 'terminal' }]]), activeTerminal: 1 });
+    await service.saveTerminalSessionsImmediate();
+    service.saveTerminalSessionsSync();
+    const asyncTmp = nodeFs.promises.writeFile.mock.calls[0][0];
+    const syncTmp = sessionWrite()[0];
+    expect(asyncTmp).toMatch(/terminal-sessions\.json\.tmp$/);
+    expect(syncTmp).not.toBe(asyncTmp);
+  });
+
+  test("the quit save keeps another project's explorer state from the file on disk", () => {
+    nodeFs.readFileSync.mockReturnValue(JSON.stringify({ version: 1, projects: { p2: { tabs: [], explorer: { expanded: ['src'] } } } }));
+    terminalsState.set({ terminals: new Map([[1, { project, mode: 'terminal' }]]), activeTerminal: 1 });
+
+    service.saveTerminalSessionsSync();
+
+    const saved = JSON.parse(sessionWrite()[1]);
+    expect(saved.projects.p2.explorer).toEqual({ expanded: ['src'] });
+    expect(saved.projects.p1.activeTabIndex).toBe(0);
+  });
+});
+
+describe('restoring the active tab', () => {
+  // One project's turn of the startup restore loop in renderer.js: its tabs,
+  // then the one to make active.
+  const START = "// restoredIds[i] is the tab saved at tabs[i]: the split layout's indices.";
+  const END = '// After the active tab: a restored split focuses its own pane.';
+  const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+  const project = { id: 'p1', name: 'P', path: '/repo' };
+
+  async function restore(saved, { missing = [] } = {}) {
+    const start = RENDERER_SRC.indexOf(START);
+    const end = RENDERER_SRC.indexOf(END, start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const loop = new AsyncFunction(
+      'saved', 'project', 'projectId', 'fileExists', 'TerminalManager', 'settingsState', 'terminalsState',
+      RENDERER_SRC.slice(start, end) + '\nreturn restoredIds;'
+    );
+    const terminals = new Map();
+    let nextId = 100;
+    let index = 0;
+    const TerminalManager = {
+      createTerminal: jest.fn(async (p, opts) => {
+        if (missing.includes(index++)) return null;
+        const id = nextId++;
+        terminals.set(id, { project: p, cwd: opts.cwd });
+        return id;
+      }),
+      setTabPinned: jest.fn(),
+      setActiveTerminal: jest.fn(),
+    };
+    const restoredIds = await loop(
+      saved, project, project.id, async () => true, TerminalManager,
+      { get: () => ({ skipPermissions: false }) }, { get: () => ({ terminals }) }
+    );
+    return { restoredIds, setActiveTerminal: TerminalManager.setActiveTerminal };
+  }
+
+  test('the tab that was active comes back active when several tabs share its folder', async () => {
+    const { restoredIds, setActiveTerminal } = await restore({
+      tabs: [{ cwd: '/repo', mode: 'chat' }, { cwd: '/repo', mode: 'chat' }, { cwd: '/repo', mode: 'chat' }],
+      activeCwd: '/repo',
+      activeTabIndex: 0,
+    });
+
+    expect(setActiveTerminal).toHaveBeenCalledTimes(1);
+    expect(setActiveTerminal).toHaveBeenCalledWith(restoredIds[0]);
+  });
+
+  test('a file saved without activeTabIndex still finds the tab by its folder', async () => {
+    const { restoredIds, setActiveTerminal } = await restore({
+      tabs: [{ cwd: '/repo' }, { cwd: '/repo/packages/api' }],
+      activeCwd: '/repo/packages/api',
+    });
+
+    expect(setActiveTerminal).toHaveBeenCalledWith(restoredIds[1]);
+  });
+
+  test('an active tab that did not come back falls back to its folder', async () => {
+    const { restoredIds, setActiveTerminal } = await restore({
+      tabs: [{ cwd: '/repo' }, { cwd: '/repo/packages/api' }, { cwd: '/repo/packages/api' }],
+      activeCwd: '/repo/packages/api',
+      activeTabIndex: 1,
+    }, { missing: [1] });
+
+    expect(restoredIds[1]).toBeNull();
+    expect(setActiveTerminal).toHaveBeenCalledWith(restoredIds[2]);
   });
 });
