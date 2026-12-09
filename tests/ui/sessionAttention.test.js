@@ -144,6 +144,60 @@ describe('tab attention (TerminalManager)', () => {
     expect(attention('t3')).toBe('input');
   });
 
+  // A turn that ends where the user cannot see it leaves a result nobody has
+  // read. seedTab activates the tab it adds, so the last one seeded is on screen.
+  it('flags a chat turn that finished on a tab not on screen', () => {
+    const tab = seedTab('t1');
+    seedTab('t2');
+    manager._updateChatTerminalStatus('t1', 'working', 'thinking');
+    manager._updateChatTerminalStatus('t1', 'ready');
+
+    expect(state.getTerminal('t1').status).toBe('ready');
+    expect(attention('t1')).toBe('result');
+    expect(tab.classList.contains('attention-result')).toBe(true);
+    expect(tab.querySelector('.status-dot').title).toBe('Finished while you were elsewhere');
+  });
+
+  it('does not flag the tab on screen, nor a ready that ends no turn', () => {
+    seedTab('t1');
+    seedTab('t2');
+    manager._updateChatTerminalStatus('t2', 'working', 'thinking');
+    manager._updateChatTerminalStatus('t2', 'ready');
+    manager._updateChatTerminalStatus('t1', 'ready');
+
+    expect(attention('t2')).toBeNull();
+    expect(attention('t1')).toBeNull();
+  });
+
+  it('keeps a failed turn an error, not a result', () => {
+    seedTab('t1');
+    seedTab('t2');
+    manager._updateChatTerminalStatus('t1', 'working', 'thinking');
+    manager._updateChatTerminalStatus('t1', 'ready', 'error');
+
+    expect(attention('t1')).toBe('error');
+  });
+
+  it('clears the result when the user opens the tab, or when the next turn starts', () => {
+    const tab = seedTab('t1');
+    seedTab('t2');
+    seedTab('t3');
+    for (const id of ['t1', 't2']) {
+      manager._updateChatTerminalStatus(id, 'working', 'thinking');
+      manager._updateChatTerminalStatus(id, 'ready');
+    }
+    expect(attention('t1')).toBe('result');
+    expect(attention('t2')).toBe('result');
+
+    manager.setActiveTerminal('t1');
+    expect(attention('t1')).toBeNull();
+    expect(tab.classList.contains('attention-result')).toBe(false);
+    expect(tab.querySelector('.status-dot').hasAttribute('title')).toBe(false);
+
+    manager._updateChatTerminalStatus('t2', 'working', 'thinking');
+    expect(attention('t2')).toBeNull();
+  });
+
   it('counts waiting and failed sessions per project', () => {
     seedTab('t1');
     seedTab('t2');

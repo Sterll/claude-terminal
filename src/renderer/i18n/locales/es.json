@@ -175,6 +175,7 @@
     "attentionInput": "Esperando tu respuesta",
     "attentionAction": "Espera una acción tuya",
     "attentionError": "Terminó con un error",
+    "attentionResult": "Terminó mientras estabas en otra parte",
     "backgroundRunning": "Trabajo en segundo plano en curso: {count}",
     "notifBtnShow": "Mostrar",
     "notifBtnAllow": "Permitir",

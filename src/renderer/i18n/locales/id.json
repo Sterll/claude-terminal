@@ -178,6 +178,7 @@
     "attentionInput": "Menunggu jawaban Anda",
     "attentionAction": "Menunggu tindakanmu",
     "attentionError": "Berakhir dengan kesalahan",
+    "attentionResult": "Selesai saat Anda berada di tempat lain",
     "backgroundRunning": "Pekerjaan latar belakang masih berjalan: {count}",
     "notifBtnShow": "Tampilkan",
     "notifBtnAllow": "Izinkan",

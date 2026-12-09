@@ -178,6 +178,7 @@
     "attentionInput": "En attente de votre réponse",
     "attentionAction": "Attend une action de votre part",
     "attentionError": "Terminée sur une erreur",
+    "attentionResult": "Terminée pendant que vous étiez ailleurs",
     "backgroundRunning": "Travail en arrière-plan en cours : {count}",
     "notifBtnShow": "Afficher",
     "notifBtnAllow": "Autoriser",

@@ -1300,6 +1300,7 @@ class TerminalManager extends BaseComponent {
 
     const termData = getTerminal(id);
     if (!termData) return;
+    const wasWorking = termData.status === 'working';
 
     const tab = document.querySelector(`.terminal-tab[data-id="${id}"]`);
 
@@ -1317,16 +1318,20 @@ class TerminalManager extends BaseComponent {
     }
 
     // Read off the same stream: a permission, question or plan card is
-    // `waiting`, a turn that ended on an error banner is `error`. Any new turn
-    // supersedes both; going idle only drops a question that is gone.
+    // `waiting`, a turn that ended on an error banner is `error`, and one that
+    // ended cleanly on a tab the user was not looking at left a `result`. Any
+    // new turn supersedes all three; going idle only drops a question that is
+    // gone.
     if (substatus === 'waiting') this.setTerminalAttention(id, 'input');
     else if (substatus === 'error') this.setTerminalAttention(id, 'error');
+    else if (status === 'ready' && wasWorking && !this.isTerminalShown(id)) this.setTerminalAttention(id, 'result');
     else if (status === 'working' || termData.attention === 'input') this.setTerminalAttention(id, null);
   }
 
   /**
    * Flag a tab as needing the user: `input` while its session waits on an
-   * answer (permission, question, plan), `error` after a turn that failed.
+   * answer (permission, question, plan), `error` after a turn that failed,
+   * `result` after a chat turn that finished while the tab was not on screen.
    *
    * Kept apart from `status` on purpose. A failed chat turn is still ready for
    * the next message, and MCP's `tab_wait` reads `status === 'ready'` as
@@ -1334,7 +1339,7 @@ class TerminalManager extends BaseComponent {
    * the tab, the project list and the project bar draw from.
    *
    * @param {number|string} id
-   * @param {'input'|'error'|null} kind
+   * @param {'input'|'error'|'result'|null} kind
    */
   setTerminalAttention(id, kind) {
     const termData = getTerminal(id);
@@ -1346,9 +1351,11 @@ class TerminalManager extends BaseComponent {
     if (tab) {
       tab.classList.toggle('attention-input', next === 'input');
       tab.classList.toggle('attention-error', next === 'error');
+      tab.classList.toggle('attention-result', next === 'result');
       const dot = tab.querySelector('.status-dot');
       if (dot) {
         if (next === 'input' && isUserActionTool(termData.pendingPermission?.tool)) dot.title = t('terminals.attentionAction');
+        else if (next === 'result') dot.title = t('terminals.attentionResult');
         else if (next) dot.title = t(next === 'input' ? 'terminals.attentionInput' : 'terminals.attentionError');
         else if (termData.backgroundTasks > 0) dot.title = t('terminals.backgroundRunning', { count: termData.backgroundTasks });
         else dot.removeAttribute('title');
@@ -1742,9 +1749,9 @@ class TerminalManager extends BaseComponent {
         }
       }
 
-      // Opening the tab is reading the error. A pending answer stays flagged:
-      // looking at the question does not answer it.
-      if (prevActiveId !== id && termData.attention === 'error') {
+      // Opening the tab is reading the error or the result. A pending answer
+      // stays flagged: looking at the question does not answer it.
+      if (prevActiveId !== id && (termData.attention === 'error' || termData.attention === 'result')) {
         this.setTerminalAttention(id, null);
       }
 

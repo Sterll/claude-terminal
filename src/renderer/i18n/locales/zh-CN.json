@@ -178,6 +178,7 @@
     "attentionInput": "等待你的回复",
     "attentionAction": "等待你的操作",
     "attentionError": "因错误而结束",
+    "attentionResult": "在你离开时已完成",
     "backgroundRunning": "后台任务仍在运行：{count}",
     "notifBtnShow": "显示",
     "notifBtnAllow": "允许",
