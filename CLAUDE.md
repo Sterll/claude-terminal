@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 374 test files)
+npm test                 # Run Jest tests (jsdom, 375 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -101,7 +101,7 @@ Electron Renderer Process (Browser)
 ├── src/renderer/services/           # 30 services + modular markdown renderer + mention sources
 ├── src/renderer/ui/companion/       # Claude companion desk pet: ClaudeCompanion (behaviour), sprite (pixel art, colours, accessories, props), sound (Web Audio), prompt (the first-launch question)
 ├── src/renderer/ambience/           # App themes: ThemeEngine, animated scenes (canvas), palette derivation, procedural ambient sound
-├── src/renderer/ui/components/      # 31 UI components
+├── src/renderer/ui/components/      # 32 UI components
 ├── src/renderer/ui/panels/          # 28 UI panels
 ├── src/renderer/features/           # Keyboard shortcuts, quick picker, drag-drop
 ├── src/renderer/events/             # Claude event bus (hook + scraping providers)
@@ -382,7 +382,7 @@ Base class `State.js`: observable, `subscribe()`, batched notifications via `req
 
 ### UI Components (`src/renderer/ui/components/`)
 
-`ProjectList`, `ProjectBar`, `TerminalManager`, `ChatView`, `FileExplorer`, `FileViewer`, `Modal`, `CustomizePicker`, `QuickActions`, `ContextMenu`, `Tab`, `Toast`, `ClaudeMdSuggestionModal`, `AccountMenu`, `AccountSwitchModal`, `accountSwitchCarry`, `AccountLoginModal`, `TranscriptPruner`, `WhatsNew`, `ControlTowerIncidents`, `usageChip`, `accountUsage`, `RemoteProjectModal`, `RemoteHostBadge`, `ticketsSettings`, `AmbiencePopover`, `NewProjectModal`, `EmptyState`, `ProjectImportModal`, `GitHubConnectModal`, `terminalShellSettings`.
+`ProjectList`, `ProjectBar`, `TerminalManager`, `ChatView`, `FileExplorer`, `FileViewer`, `Modal`, `CustomizePicker`, `QuickActions`, `ContextMenu`, `Tab`, `Toast`, `ClaudeMdSuggestionModal`, `AccountMenu`, `AccountSwitchModal`, `accountSwitchCarry`, `AccountLoginModal`, `TranscriptPruner`, `WhatsNew`, `ControlTowerIncidents`, `usageChip`, `accountUsage`, `RemoteProjectModal`, `RemoteHostBadge`, `ticketsSettings`, `AmbiencePopover`, `NewProjectModal`, `EmptyState`, `ProjectImportModal`, `GitHubConnectModal`, `terminalShellSettings`, `settingsSearchMatching`.
 
 `NewProjectModal` is "New project" in one screen: source (existing folder / create / clone / template), name, location, a type chip row preselected from the folder's content (`utils/newProject.js` `detectProjectType`), colour and group, the per-type fields behind "More options", and "start a conversation right away". Everything that would make Create fail is checked as the user types (`validateDraft`), including a duplicate before a clone starts. The parent folder of the last creation is `projectsRootDir`, granted to the renderer at boot by `rendererSecurity` (never the home folder or a filesystem root, `isGrantableProjectsRoot`) and used as the folder dialog's `defaultPath`. A folder dropped on the projects list or the project bar opens it prefilled, then the folder dialog on that folder, since only the dialog grants a path. A project can carry its own picture as its glyph (Customize, Icon tab, "Image…"): `utils/projectImage.js` reads the file the dialog granted, crops it to a centred 96px square and stores it on the project as a small webp data: URL (`project.image`, `setProjectImage`), re-checked by `isSafeImage` before every render since projects.json is writable by other processes. `AmbiencePopover` is the titlebar's ambience button: theme strip, sound, animation, zen mode.
 
@@ -836,7 +836,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 374 unit test files (jsdom environment)
+npm test                    # Run all 375 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -845,7 +845,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 374 test files
+- **Framework:** Jest with jsdom, 375 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**
