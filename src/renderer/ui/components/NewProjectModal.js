@@ -489,12 +489,12 @@ async function openNewProjectModal(deps, opts = {}) {
             await api.project.initGit({ projectPath: projPath });
             await fsp.writeFile(path.join(projPath, '.gitignore'), GITIGNORE);
           } catch (gitErr) {
-            showToast(t('newProject.folderCreatedGitInitError', { error: gitErr.message }), 'error');
+            showToast({ type: 'error', message: t('newProject.folderCreatedGitInitError', { error: gitErr.message }) });
           }
         }
       }
     } catch (err) {
-      showToast(t('newProject.unableToCreateFolder', { error: err.message }), 'error');
+      showToast({ type: 'error', message: t('newProject.unableToCreateFolder', { error: err.message }) });
       submitBtn.disabled = false;
       return;
     }
@@ -560,7 +560,7 @@ async function openNewProjectModal(deps, opts = {}) {
       openProject(project, { startSession: openAfter });
     } catch (err) {
       console.error('[NewProject] Failed to register project:', err);
-      showToast(t('newProject.registrationError', { error: err.message }), 'error');
+      showToast({ type: 'error', message: t('newProject.registrationError', { error: err.message }) });
       submitBtn.disabled = false;
     }
   };

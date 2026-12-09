@@ -3245,7 +3245,7 @@ async function showWorkflowDispatchModal(remoteUrl) {
         if (result.success) {
           closeModal(modal);
           const { showToast } = require('../ui/components/Toast');
-          showToast(t('github.workflowDispatched') || 'Workflow dispatched successfully', 'success');
+          showToast({ type: 'success', message: t('github.workflowDispatched') || 'Workflow dispatched successfully' });
           // Refresh workflow runs after a short delay
           setTimeout(async () => {
             const openedId = projectsState.get().openedProjectId;
@@ -3253,13 +3253,13 @@ async function showWorkflowDispatchModal(remoteUrl) {
           }, 2000);
         } else {
           const { showToast } = require('../ui/components/Toast');
-          showToast(result.error || 'Dispatch failed', 'error');
+          showToast({ type: 'error', message: result.error || 'Dispatch failed' });
           dispatchBtn.disabled = false;
           dispatchBtn.textContent = t('github.dispatchWorkflow') || 'Dispatch';
         }
       } catch (e) {
         const { showToast } = require('../ui/components/Toast');
-        showToast(e.message, 'error');
+        showToast({ type: 'error', message: e.message });
         dispatchBtn.disabled = false;
         dispatchBtn.textContent = t('github.dispatchWorkflow') || 'Dispatch';
       }
@@ -3277,11 +3277,19 @@ function setupRateLimitListener() {
     if (state.remaining === 0) {
       const resetDate = new Date(state.reset * 1000);
       const resetTime = resetDate.toLocaleTimeString();
-      showToast(t('github.rateLimitExhausted', { time: resetTime }) || `GitHub API rate limit reached. Resets at ${resetTime}.`, 'error', 10000);
+      showToast({
+        type: 'error',
+        message: t('github.rateLimitExhausted', { time: resetTime }) || `GitHub API rate limit reached. Resets at ${resetTime}.`,
+        duration: 10000,
+      });
     } else if (state.remaining !== null && state.remaining < 10) {
       const nowSec = Math.floor(Date.now() / 1000);
       const minutes = Math.max(1, Math.ceil((state.reset - nowSec) / 60));
-      showToast(t('github.rateLimitWarning', { remaining: state.remaining, minutes }) || `GitHub API: ${state.remaining} calls remaining (resets in ${minutes}min)`, 'warning', 5000);
+      showToast({
+        type: 'warning',
+        message: t('github.rateLimitWarning', { remaining: state.remaining, minutes }) || `GitHub API: ${state.remaining} calls remaining (resets in ${minutes}min)`,
+        duration: 5000,
+      });
     }
   });
 }
