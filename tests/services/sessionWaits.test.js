@@ -132,7 +132,7 @@ describe('bringing a due conversation back', () => {
     expect(notify).toHaveBeenCalledWith('done', expect.stringContaining('ENG-7226'), 'window closes', 9);
   });
 
-  test('once per date in a launch, and said even when its project is gone', async () => {
+  test('once per date in a launch, and said even when its project is gone, then lifted', async () => {
     const w = wait({ at: ago(1000), dueAt: ago(500), projectId: 'gone', cwd: '/nowhere' });
     const map = new Map(terminalsState.get().terminals);
     map.delete(1);
@@ -141,6 +141,8 @@ describe('bringing a due conversation back', () => {
     await Waits.bringBack(w);
     expect(TM.resumeSession).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledTimes(1);
+    // No tab could ever lift it, and it would come back at every launch.
+    expect(bridge.clear).toHaveBeenCalledWith('conv-1');
   });
 
   test('a wait that came due while the app was closed waits for the restored tabs', async () => {

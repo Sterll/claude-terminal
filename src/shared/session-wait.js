@@ -170,8 +170,9 @@ const DATE_PATTERNS = [
   // 2026-12-16
   { re: /\b(\d{4})-(\d{2})-(\d{2})\b/g, parts: (m) => ({ y: +m[1], mo: +m[2], d: +m[3] }) },
   // 16/12, 16/12/2026 (day first: the French and most of Europe's order).
-  // Two digits each, so "1/2" (a half) is not the 1st of February.
-  { re: /(?<![\d/.])(\d{2})\/(\d{2})(?:\/(\d{4}|\d{2}))?(?![\d/])/g, parts: (m) => ({ d: +m[1], mo: +m[2], y: m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : null }) },
+  // Two digits each, so "1/2" (a half) is not the 1st of February; and not
+  // without a year, followed by what a score counts: "11/12 tests pass".
+  { re: /(?<![\d/.])(\d{2})\/(\d{2})(?:\/(\d{4}|\d{2})(?![\d/])|(?![\d/])(?!\s*(?:tests?|passed|passing|pass|ok|checks?|files?|fichiers?|suites?|steps?|tâches|tasks?|done|réussi(?:s|es)?)\b))/gi, parts: (m) => ({ d: +m[1], mo: +m[2], y: m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : null }) },
   // 16.12.2026, with its year only: without one, "4.11" is a version number.
   { re: /(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4})(?![\d.]*\d)/g, parts: (m) => ({ d: +m[1], mo: +m[2], y: +m[3] }) },
   // 16 décembre, 16 Dec 2026, le 1er décembre

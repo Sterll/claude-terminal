@@ -84,6 +84,21 @@ describe('a turn that ends on a date in prose', () => {
     expect(await stop({ last_assistant_message: 'La suite démarre le 16/12. On lance la revue ?' })).toEqual({});
   });
 
+  test('a date is offered once per conversation: a deadline the work keeps naming is not sent back at every turn', async () => {
+    const { stop } = setup();
+    expect((await stop({ last_assistant_message: reply })).decision).toBe('block');
+    // The next turn, after the session chose not to wait, names it again.
+    expect(await stop({ last_assistant_message: 'Fixed the lint. The review is still on 16/12.' })).toEqual({});
+    // Another date is still offered.
+    expect((await stop({ last_assistant_message: 'Then the rollout starts on 18/12.' })).decision).toBe('block');
+  });
+
+  test('a score is not a date: "11/12 tests pass" is not the 11th of December', async () => {
+    const { stop } = setup();
+    expect(await stop({ last_assistant_message: 'All green now: 11/12 tests pass, the last one is skipped.' })).toEqual({});
+    expect(await stop({ last_assistant_message: 'CI: 11/12 checks passed.' })).toEqual({});
+  });
+
   test('only the last words count: a date in an earlier paragraph is not the next step', async () => {
     const { stop } = setup();
     const text = 'Planned for 2026-12-20 at first.\n\nThen we merged.\n\nAll done here.';

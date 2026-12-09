@@ -13,7 +13,7 @@ const AccountManager = require('./AccountManager');
 const UsageService = require('./UsageService');
 const chromeBridgeService = require('./ChromeBridgeService');
 const remoteControlService = require('./RemoteControlService');
-const { createUserWaitGuard, mergeHooks, PROMPT: USER_WAIT_PROMPT } = require('./UserWaitGuard');
+const { createUserWaitGuard, mergeHooks, PROMPT: USER_WAIT_PROMPT, PROMPT_REMOTE: USER_WAIT_PROMPT_REMOTE } = require('./UserWaitGuard');
 const { createSessionWaitGuard } = require('./SessionWaitGuard');
 const { isUserActionTool } = require('../../shared/user-action');
 const { getSdkCliPath, getSdkCliVersion } = require('../utils/sdkCli');
@@ -826,7 +826,10 @@ class ChatService {
         // under bypassPermissions, never reaches canUseTool. Only a tab's own
         // session has them: only a tab has someone to wait on.
         ...(session.tabId ? {
-          hooks: mergeHooks(
+          // A dated wait is recorded through session_wait_until, one of this
+          // app's MCP tools, which a remote CLI never has: asking a remote
+          // session for it would only cost it a turn. Its tab menu still sets one.
+          hooks: remote ? this._userWaitGuard.hooks() : mergeHooks(
             this._userWaitGuard.hooks(),
             this._sessionWaitGuard.hooksFor(() => ({
               tabId: session.tabId,
@@ -835,7 +838,7 @@ class ChatService {
               cliSessionId: session.sdkSessionId || session.resumedCliSessionId || null,
             })),
           ),
-          systemPrompt: this._appendSystemPrompt(systemPrompt || { type: 'preset', preset: 'claude_code' }, USER_WAIT_PROMPT),
+          systemPrompt: this._appendSystemPrompt(systemPrompt || { type: 'preset', preset: 'claude_code' }, remote ? USER_WAIT_PROMPT_REMOTE : USER_WAIT_PROMPT),
         } : {}),
         // MCP elicitation: a server requests structured input (form) or browser auth (url).
         // Forwarded to the renderer, which renders a form from the JSON schema.

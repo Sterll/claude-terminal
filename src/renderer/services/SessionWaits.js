@@ -167,6 +167,9 @@ async function bringBack(wait) {
       const project = projectOf(wait);
       if (!project) {
         _notify('done', t('sessionWait.notifDueTitle', { name: wait.title || t('sessionWait.untitled') }), t('sessionWait.notifNoProject'), null);
+        // Said once: with its project gone there is no tab to lift it from, and
+        // it would come back at every launch.
+        settle(sid);
         return;
       }
       const termId = await TM().resumeSession(project, sid, {

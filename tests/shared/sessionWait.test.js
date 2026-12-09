@@ -100,4 +100,9 @@ describe('dates still ahead in a reply', () => {
   test('not dates: a half, a version number, a time', () => {
     expect(days('1/2 of the tests, v4.11, 1.4.11, 18:28')).toEqual([]);
   });
+
+  test('not dates: a score, though a date with its year still is one', () => {
+    expect(days('11/12 tests pass, 11/12 checks passed, 12/12 fichiers')).toEqual([]);
+    expect(days('due 20/12/2026 ok').length).toBe(1);
+  });
 });

@@ -62,6 +62,11 @@ function createSessionWaitGuard({ waits, now = () => Date.now(), log = (...a) =>
    *   read at each call: the CLI session id is only known after the first message
    */
   function hooksFor(getCtx) {
+    // The dates this conversation was already sent back for. A deadline the
+    // work keeps mentioning ("due 20/12") is offered once, not at every turn
+    // that names it, each of which would cost the session a round trip.
+    const offered = new Set();
+
     async function pre(input) {
       try {
         if (!isWaitTool(input?.tool_name)) return {};
@@ -91,13 +96,14 @@ function createSessionWaitGuard({ waits, now = () => Date.now(), log = (...a) =>
         const text = input?.last_assistant_message;
         // UserWaitGuard sends this turn back already, for its own reason.
         if (waitsOnUser(text)) return {};
-        const dates = futureDatesIn(tailOf(text), now());
+        const dates = futureDatesIn(tailOf(text), now()).filter((d) => !offered.has(d.getTime()));
         if (!dates.length) return {};
         const ctx = getCtx() || {};
         if (ctx.cliSessionId) {
           const current = await waits.get(ctx.cliSessionId);
           if (current && !current.dueAt) return {};
         }
+        for (const d of dates) offered.add(d.getTime());
         return { decision: 'block', reason: blockReason(dates[0]) };
       } catch (e) {
         log('[SessionWaitGuard] Stop failed, letting the turn end:', e?.message || e);
