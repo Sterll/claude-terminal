@@ -785,7 +785,7 @@ class ProjectList extends BaseComponent {
       tooltipLines.push(`<div class="project-tooltip-time">${formatDuration(times.today)} ${t('common.today')} \u2022 ${formatDuration(times.total)} ${t('common.total')}</div>`);
     }
     if (terminalStats.total > 0) {
-      tooltipLines.push(`<div class="project-tooltip-terminals">${terminalStats.working}/${terminalStats.total} terminaux</div>`);
+      tooltipLines.push(`<div class="project-tooltip-terminals">${escapeHtml(t('projects.tooltipTerminals', { working: terminalStats.working, total: terminalStats.total }))}</div>`);
     }
     if (terminalStats.input > 0) {
       tooltipLines.push(`<div class="project-tooltip-attention input">${escapeHtml(t('projects.sessionsAwaitingInput', { count: terminalStats.input }))}</div>`);

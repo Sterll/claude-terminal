@@ -177,6 +177,7 @@
     "sectionPath": "Caminho",
     "pathMissingTitle": "Caminho não encontrado nesta máquina",
     "locatePath": "Localizar pasta...",
+    "tooltipTerminals": "{working}/{total} terminais",
     "pathUpdated": "Caminho atualizado para \"{name}\"",
     "openProject": "Abrir um projeto",
     "noOpenProjects": "Nenhum projeto aberto",
