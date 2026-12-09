@@ -364,8 +364,6 @@ function _sameDeltaTarget(a, b, field) {
     && (a.session_id || null) === (b.session_id || null);
 }
 
-// Ordinary tool prompts auto-deny after this long so an unattended session does
-// not block forever. Interactive tools (plan review, questions) are exempt.
 // The summary an account switch carries when the new account has to write it
 // (writeHandoffSummary). A light model with a 1M window: it re-reads the whole
 // history, and that is priced at its input rate.
@@ -373,6 +371,8 @@ const HANDOFF_SUMMARY_MODEL = 'haiku';
 // A long history takes a while to read even for a fast model
 const HANDOFF_SUMMARY_TIMEOUT_MS = 4 * 60 * 1000;
 
+// Ordinary tool prompts auto-deny after this long so an unattended session does
+// not block forever. Interactive tools (plan review, questions) are exempt.
 const PERMISSION_TIMEOUT_MS = 5 * 60 * 1000;
 const PERMISSION_TIMEOUT_MESSAGE = 'No answer from the user within 5 minutes. Ask again if the action is still needed.';
 
