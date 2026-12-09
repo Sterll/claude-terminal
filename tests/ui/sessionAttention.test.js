@@ -119,6 +119,32 @@ describe('tab attention (TerminalManager)', () => {
     expect(tab.classList.contains('attention-error')).toBe(true);
   });
 
+  it('keeps the wait while the prompt is still open, whatever else streams in', () => {
+    // A background agent's frames used to reach the tab as the session's own
+    // work and take the mark away, while MCP tab_status, reading
+    // pendingPermission, still said the session awaited a permission.
+    const tab = seedTab('t1');
+    manager._updateChatTerminalStatus('t1', 'working', 'waiting');
+    state.updateTerminal('t1', { pendingPermission: { requestId: 'r1', tool: 'AskUserQuestion' } });
+
+    manager._updateChatTerminalStatus('t1', 'working', 'tool_calling');
+    manager._updateChatTerminalStatus('t1', 'working', 'thinking');
+
+    expect(attention('t1')).toBe('input');
+    expect(tab.classList.contains('attention-input')).toBe(true);
+  });
+
+  it('drops the wait once the prompt is answered', () => {
+    seedTab('t1');
+    manager._updateChatTerminalStatus('t1', 'working', 'waiting');
+    state.updateTerminal('t1', { pendingPermission: { requestId: 'r1', tool: 'AskUserQuestion' } });
+    state.updateTerminal('t1', { pendingPermission: null });
+
+    manager._updateChatTerminalStatus('t1', 'working', 'thinking');
+
+    expect(attention('t1')).toBeNull();
+  });
+
   it('keeps the error through a plain ready, and drops it on the next turn', () => {
     seedTab('t1');
     manager._updateChatTerminalStatus('t1', 'ready', 'error');
@@ -251,6 +277,21 @@ describe('chat status reaching the tab (ChatView)', () => {
 
   it('says it is waiting while a permission card is up', () => {
     listeners.onPermissionRequest({ sessionId, requestId: 'r1', toolName: 'Bash', input: { command: 'ls' } });
+
+    expect(last()).toEqual(['working', 'waiting']);
+  });
+
+  it("keeps saying so while a background agent's frames arrive", () => {
+    // A background agent past its turn has no card of its own any more; its
+    // frames used to be drawn as the session's and to report it as working.
+    listeners.onPermissionRequest({ sessionId, requestId: 'r1', toolName: 'AskUserQuestion', input: { questions: [] } });
+    listeners.onMessage({
+      sessionId,
+      message: {
+        type: 'stream_event', parent_tool_use_id: 'toolu_bg',
+        event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_sub', name: 'Bash' } },
+      },
+    });
 
     expect(last()).toEqual(['working', 'waiting']);
   });

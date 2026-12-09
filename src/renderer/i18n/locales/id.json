@@ -2336,6 +2336,7 @@
     "subagentLaunching": "Menjalankan agent...",
     "subagentFork": "Cabang dari percakapan ini",
     "subagentRunning": "Agent sedang berjalan...",
+    "subagentBackground": "Agent latar belakang",
     "subagentThinking": "Berpikir...",
     "compacting": "Meringkas percakapan...",
     "compacted": "Percakapan diringkas (sebelumnya {tokens} token)",
