@@ -470,7 +470,7 @@ class QuickActions extends BaseComponent {
       try {
         const TerminalManager = this._terminalManager();
         if (TerminalManager && typeof TerminalManager.closeTerminal === 'function') {
-          TerminalManager.closeTerminal(terminalId);
+          TerminalManager.closeTerminal(terminalId, { closedBy: 'quick-action-rerun' });
         } else {
           this._api.terminal.kill({ id: terminalId });
         }

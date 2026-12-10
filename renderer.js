@@ -121,6 +121,7 @@ const { mergeTranslations } = require('./src/renderer/i18n');
 const ModalComponent = require('./src/renderer/ui/components/Modal');
 const WhatsNew = require('./src/renderer/ui/components/WhatsNew');
 const { createFileLinkHistory } = require('./src/renderer/features/FileLinkHistory');
+const { ticketForNewTab } = require('./src/renderer/features/mcpTabTicket');
 const Discovery = require('./src/renderer/services/discovery');
 const { MemoryEditor, GitChangesPanel, ShortcutsManager, SettingsPanel, SkillsAgentsPanel, PluginsPanel, MarketplacePanel, McpPanel, CloudPanel, ConnectivityPanel, WorkspacePanel, ErrorLogPanel, FilesPanel, ArtifactsPanel, CostPanel } = require('./src/renderer/ui/panels');
 // Not re-exported by the panels index: ConnectivityPanel embeds it as a sub-tab,
@@ -602,6 +603,9 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
   // Initialize Claude event bus and provider (hooks or scraping)
   initClaudeEvents();
 
+  // Conversations on hold until a date: on their tabs, and back when it comes.
+  require('./src/renderer/services/SessionWaits').init({ notify: showNotification });
+
   // Restore terminal sessions from previous run
   try {
     const { setSkipExplorerCapture } = require('./src/renderer/services/TerminalSessionService');
@@ -643,7 +647,13 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
           }
         }
 
-        if (saved.activeCwd) {
+        // The saved index names the tab. The cwd cannot once several tabs share
+        // the project folder (the last match won); it stays the fallback for
+        // files written before the index was saved.
+        const activeByIndex = Number.isInteger(saved.activeTabIndex) ? restoredIds[saved.activeTabIndex] : null;
+        if (activeByIndex != null) {
+          TerminalManager.setActiveTerminal(activeByIndex);
+        } else if (saved.activeCwd) {
           const terminals = terminalsState.get().terminals;
           let activeId = null;
           terminals.forEach((td, id) => {
@@ -684,9 +694,15 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
   }
   // Re-enable explorer state capture after restore loop completes
   try {
-    const { setSkipExplorerCapture: clearSkip } = require('./src/renderer/services/TerminalSessionService');
+    const { setSkipExplorerCapture: clearSkip, setRestoreSettled } = require('./src/renderer/services/TerminalSessionService');
     clearSkip(false);
+    // Saves were held while the restore ran: write what it produced.
+    setRestoreSettled();
+    saveTerminalSessions();
   } catch (e) { /* ignore */ }
+  // The restored tabs are there: a wait that came due while the app was
+  // closed can be brought back without opening its tab a second time.
+  require('./src/renderer/services/SessionWaits').ready();
 
   // Restored tabs with nothing active would leave the bar looking selected-less
   // and every project-scoped screen empty — fall back to the first tab.
@@ -1684,7 +1700,7 @@ if (api.mcpTerminal) {
         return;
       }
       console.log(`[MCP Terminal] Closing terminal ${targetId}`);
-      TerminalManager.closeTerminal(targetId, { background: true });
+      TerminalManager.closeTerminal(targetId, { background: true, closedBy: 'mcp-terminal' });
     } catch (e) {
       console.error('[MCP Terminal] Close error:', e);
     }
@@ -1716,6 +1732,11 @@ if (api.mcpTab) {
         return;
       }
       const mode = data.mode === 'chat' ? 'chat' : 'terminal';
+      // The ticket the new session works on, looked up before the tab opens
+      // so it is linked from the start, as the Tickets panel links one.
+      const ticket = mode === 'chat' && data.ticket
+        ? await ticketForNewTab(api.issueTrackers, data.ticket)
+        : { link: null, key: null, note: null };
       const existingTabIds = new Set(
         Array.from(terminalsState.get().terminals.values())
           .map(t => t.tabId)
@@ -1736,6 +1757,10 @@ if (api.mcpTab) {
         runClaude: mode === 'chat',
         skipPermissions,
         background: true,
+        // A name the agent gave is kept: the first message does not rename it.
+        ...(data.name ? { name: data.name, nameCustom: true } : {}),
+        ...(mode === 'chat' && data.prompt ? { initialPrompt: data.prompt } : {}),
+        ...(ticket.link ? { initialTickets: [ticket.link] } : {}),
       });
 
       // Find the tabId that was just created (the new one for this project).
@@ -1751,7 +1776,14 @@ if (api.mcpTab) {
         _writeTabResponse(requestId, { ok: false, error: 'Tab was created but tabId could not be resolved' });
         return;
       }
-      _writeTabResponse(requestId, { ok: true, tabId: newTabId, mode, projectId: project.id, skipPermissions });
+      // The tab tools read tabs.json: the new tab is in it before the caller
+      // learns its id, or a tab_send sent right away finds nothing.
+      _writeTabsSnapshot({ sync: true });
+      _writeTabResponse(requestId, {
+        ok: true, tabId: newTabId, mode, projectId: project.id, skipPermissions,
+        ...(ticket.link ? { ticket: ticket.key } : {}),
+        ...(ticket.note ? { ticketNote: ticket.note } : {}),
+      });
     } catch (e) {
       console.error('[MCP Tab] create error:', e);
       _writeTabResponse(requestId, { ok: false, error: e.message });
@@ -1772,7 +1804,7 @@ if (api.mcpTab) {
   api.mcpTab.onClose((data) => {
     const requestId = data.requestId;
     try {
-      const result = TerminalManager.closeTabByTabId(data.tabId, { background: true });
+      const result = TerminalManager.closeTabByTabId(data.tabId, { background: true, closedBy: 'mcp' });
       _writeTabResponse(requestId, result);
     } catch (e) {
       console.error('[MCP Tab] close error:', e);
@@ -1929,7 +1961,7 @@ if (api.mcpTab) {
 // `terminals.json` is kept for the legacy `terminal_*` tools (backward compat).
 // `tabs.json` is the rich state consumed by the `tab_*` orchestration tools.
 let _termSyncTimer = null;
-const { deriveTabStatus } = require('./src/renderer/state/terminals.state');
+const { deriveTabStatus, getClosedTabs } = require('./src/renderer/state/terminals.state');
 
 function _buildTabsSnapshot() {
   const termState = terminalsState.get();
@@ -1985,16 +2017,29 @@ function _buildTabsSnapshot() {
   // lastActivityAt is NOT a substitute: a tab building in the background beats
   // the tab the user is actually looking at.
   const activeTd = termState.activeTerminal != null ? terminals.get(termState.activeTerminal) : null;
-  return { legacy, rich, activeTabId: activeTd?.tabId || null };
+  // Tabs closed in the last few minutes, with who closed them, so the tab
+  // tools can answer that rather than `Tab not found`.
+  return { legacy, rich, activeTabId: activeTd?.tabId || null, closed: getClosedTabs() };
 }
 
-function _writeTabsSnapshot() {
+/**
+ * @param {{ sync?: boolean }} [opts] `sync` when a tool is about to be told
+ *   about a tab and must find it in the file (a tab just opened for it)
+ */
+function _writeTabsSnapshot({ sync = false } = {}) {
   try {
-    const { legacy, rich, activeTabId } = _buildTabsSnapshot();
+    const { legacy, rich, activeTabId, closed } = _buildTabsSnapshot();
     const legacyPath = path.join(dataDir, 'terminals.json');
     const richPath = path.join(dataDir, 'tabs.json');
-    fsp.writeFile(legacyPath, JSON.stringify(legacy, null, 2)).catch(() => {});
-    fsp.writeFile(richPath, JSON.stringify({ updatedAt: Date.now(), activeTabId, tabs: rich }, null, 2)).catch(() => {});
+    const legacyText = JSON.stringify(legacy, null, 2);
+    const richText = JSON.stringify({ updatedAt: Date.now(), activeTabId, tabs: rich, closed }, null, 2);
+    if (sync) {
+      fs.writeFileSync(legacyPath, legacyText);
+      fs.writeFileSync(richPath, richText);
+      return;
+    }
+    fsp.writeFile(legacyPath, legacyText).catch(() => {});
+    fsp.writeFile(richPath, richText).catch(() => {});
   } catch (_) {}
 }
 
@@ -2153,7 +2198,7 @@ async function deleteProjectUI(projectId) {
     }
   });
   terminalIdsToClose.forEach(id => {
-    TerminalManager.closeTerminal(id);
+    TerminalManager.closeTerminal(id, { closedBy: 'project-removed' });
     closedTerminalCount++;
   });
   if (closedTerminalCount > 0) {
@@ -3211,7 +3256,7 @@ async function _checkCloudDeletedProjects() {
       const terminals = terminalsState.get().terminals;
       terminals.forEach((term, id) => {
         const proj = localProjects.find(p => getProjectIndex(p.id) === term.projectIndex);
-        if (proj && removedIds.has(proj.id)) TerminalManager.closeTerminal(id);
+        if (proj && removedIds.has(proj.id)) TerminalManager.closeTerminal(id, { closedBy: 'project-removed' });
       });
 
       const projects = projectsState.get().projects.filter(p => !removedIds.has(p.id));
@@ -3443,7 +3488,7 @@ async function closeProjectFromBar(project, { skipConfirm = false } = {}) {
     if (!confirmed) return;
   }
 
-  openTerminalIds.forEach(id => TerminalManager.closeTerminal(id));
+  openTerminalIds.forEach(id => TerminalManager.closeTerminal(id, { closedBy: 'project-closed' }));
 
   const nextIndex = closeProjectTab(project.id);
   TerminalManager.filterByProject(nextIndex);
@@ -7469,6 +7514,9 @@ if (timeElements.container) {
 api.lifecycle.onWillQuit(() => {
   const { saveAndShutdown } = require('./src/renderer');
   saveAndShutdown();
+  // Tab state is saved 2 s after it changes, which never happens once the app
+  // quits: a tab opened, renamed or pinned just before was lost.
+  require('./src/renderer/services/TerminalSessionService').saveTerminalSessionsSync();
   DashboardService.cleanup();
 });
 
