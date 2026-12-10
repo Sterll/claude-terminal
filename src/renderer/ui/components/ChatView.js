@@ -3523,16 +3523,17 @@ class ChatView extends BaseComponent {
     // Question card handlers MUST be checked before .chat-perm-btn
     const optionBtn = e.target.closest('.chat-question-option');
     if (optionBtn) {
-      const card = optionBtn.closest('.chat-question-card');
-      const isMulti = card?.dataset.multiSelect === 'true';
-      if (isMulti) {
+      // Each question is single or multiple choice on its own, and keeps its
+      // own selection: a card's other questions are left as they are.
+      const group = optionBtn.closest('.chat-question-group');
+      const questions = JSON.parse(optionBtn.closest('.chat-question-card')?.dataset.questions || '[]');
+      if (questions[group?.dataset.step]?.multiSelect) {
         optionBtn.classList.toggle('selected');
       } else {
-        card.querySelectorAll('.chat-question-option').forEach(b => b.classList.remove('selected'));
+        group?.querySelectorAll('.chat-question-option').forEach(b => b.classList.remove('selected'));
         optionBtn.classList.add('selected');
       }
       // Update markdown preview if present
-      const group = optionBtn.closest('.chat-question-group');
       const preview = group?.querySelector('.chat-question-preview');
       if (preview && optionBtn.dataset.markdown) {
         preview.innerHTML = renderMarkdown(optionBtn.dataset.markdown);
@@ -6866,7 +6867,6 @@ class ChatView extends BaseComponent {
     el.className = 'chat-question-card';
     el.dataset.requestId = requestId;
     el.dataset.questions = JSON.stringify(questions);
-    el.dataset.multiSelect = String(questions.some(q => q.multiSelect));
     el.dataset.currentStep = '0';
     el.dataset.collectedAnswers = '{}';
 
