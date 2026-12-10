@@ -10,7 +10,9 @@
  * ------------
  * - The renderer writes a rich snapshot of all tabs to `tabs.json` (in
  *   CT_DATA_DIR) every ~500ms. Read tools (`tab_list`, `tab_status`) just
- *   read from that file.
+ *   read from that file. Beside `tabs` it lists the tabs closed in the last
+ *   10 minutes (`closed`: tabId, closedAt, closedBy), so a tool asked about
+ *   one of them can say who closed it instead of `Tab not found`.
  * - Write tools (`tab_send`, `tab_close`) drop a JSON trigger in
  *   `tabs/triggers/`. The Electron main process polls that dir every 2s
  *   and forwards the action to the renderer, which applies it and writes
@@ -49,6 +51,13 @@ const { loadProjects } = require('./_projectsCache');
 
 const RESPONSE_POLL_INTERVAL_MS = 150;
 const RESPONSE_TIMEOUT_MS = 10000;
+/**
+ * How long a tab missing from tabs.json is looked for again before it is
+ * called not found. The app rewrites the file a moment after its state
+ * settles, and later still while other sessions stream; past its periodic
+ * rewrite (3 s) a tab really is not there.
+ */
+const SNAPSHOT_WAIT_MS = 4000;
 
 // -- Logging ------------------------------------------------------------------
 
@@ -77,13 +86,17 @@ function permissionGrantsEnabled() {
   return settings?.mcpPermissionGrantsEnabled === true;
 }
 
-function loadTabs() {
+function loadSnapshot() {
   const snap = readJson(path.join(getDataDir(), 'tabs.json'), { tabs: [] });
   const tabs = Array.isArray(snap.tabs) ? snap.tabs : [];
   // Mark the tab the user is looking at, so "the current conversation" means
   // the focused tab and not whichever background task last produced output.
   for (const t of tabs) t.focused = !!snap.activeTabId && t.tabId === snap.activeTabId;
-  return tabs;
+  return { tabs, closed: Array.isArray(snap.closed) ? snap.closed : [] };
+}
+
+function loadTabs() {
+  return loadSnapshot().tabs;
 }
 
 function findProjectById(projectId) {
@@ -94,6 +107,83 @@ function findProjectById(projectId) {
 function findTab(tabs, tabId) {
   if (!tabId) return null;
   return tabs.find(t => t.tabId === tabId) || null;
+}
+
+// -- Closed tabs --------------------------------------------------------------
+
+// What closed a tab, keyed by the `closedBy` code the renderer records, worded
+// to complete "Tab <id> was ... at <time>." The one place these codes are
+// spelled out. A new close path adds its code here (a test scans the renderer
+// for codes without a phrase); one that slips through is still reported, as
+// the code itself.
+const CLOSED_BY_PHRASES = {
+  user: 'closed by the user',
+  mcp: 'closed by an agent (tab_close)',
+  'mcp-terminal': 'closed by an agent (terminal_close)',
+  exit: 'closed when its session ended on its own (the process exited)',
+  'resume-failed': 'closed because its session did not resume, and reopened in a new tab',
+  'quick-action-rerun': 'closed to run its quick action again in a new tab',
+  'project-closed': 'closed with its project, which the user closed',
+  'project-removed': 'closed because its project was removed',
+  unknown: 'closed (reason not recorded)',
+};
+
+function closedByPhrase(code) {
+  const key = code || 'unknown';
+  return Object.prototype.hasOwnProperty.call(CLOSED_BY_PHRASES, key)
+    ? CLOSED_BY_PHRASES[key]
+    : `closed (${key})`;
+}
+
+// Local wall-clock time: the trace lives ten minutes, so the date adds nothing.
+function formatClockTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function describeClosedTab({ tabId, closedBy, closedAt }) {
+  const time = closedAt ? formatClockTime(closedAt) : null;
+  return `Tab ${tabId} was ${closedByPhrase(closedBy)}${time ? ` at ${time}` : ''}.`;
+}
+
+function findClosedTab(closed, tabId) {
+  if (!tabId) return null;
+  return closed.find(c => c && c.tabId === tabId) || null;
+}
+
+// What a wait answers for a closed tab: the sentence first, for the model, then
+// the same JSON the renderer returns.
+function closedWaitText(result) {
+  return `${describeClosedTab(result)}\n\n${JSON.stringify(result, null, 2)}`;
+}
+
+function waitResultText(resp) {
+  return resp.status === 'closed' ? closedWaitText(resp) : JSON.stringify(resp, null, 2);
+}
+
+function closedWaitResult(trace) {
+  return { ok: true, tabId: trace.tabId, status: 'closed', timedOut: false, closedBy: trace.closedBy, closedAt: trace.closedAt };
+}
+
+/**
+ * A tab from tabs.json, waiting a moment for one the file does not list yet.
+ * An agent sends a tab its first message right after terminal_create; if the
+ * app had not rewritten the file since, tab_send answered "Tab not found", the
+ * message was never sent and the tab kept the project's name. A tab the file
+ * records as closed is answered at once: it is not coming back.
+ * @returns {Promise<{ tab: object|null, trace: object|null }>}
+ */
+async function findOpenTab(tabId, { waitMs = SNAPSHOT_WAIT_MS, intervalMs = RESPONSE_POLL_INTERVAL_MS } = {}) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const snap = loadSnapshot();
+    const tab = findTab(snap.tabs, tabId);
+    const trace = tab ? null : findClosedTab(snap.closed, tabId);
+    if (tab || trace || Date.now() >= deadline) return { tab, trace };
+    await new Promise(r => setTimeout(r, intervalMs));
+  }
 }
 
 function newRequestId() {
@@ -126,12 +216,15 @@ async function awaitResponse(requestId, { timeoutMs = RESPONSE_TIMEOUT_MS, inter
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (fs.existsSync(responseFile)) {
-      let data = null;
-      try {
-        data = JSON.parse(fs.readFileSync(responseFile, 'utf8'));
-      } catch (_) {}
-      try { fs.unlinkSync(responseFile); } catch (_) {}
-      return data || { ok: true };
+      let data;
+      try { data = JSON.parse(fs.readFileSync(responseFile, 'utf8')); } catch (_) { data = undefined; }
+      if (data !== undefined) {
+        try { fs.unlinkSync(responseFile); } catch (_) {}
+        return data || { ok: true };
+      }
+      // The app writes the file in one async write, not atomically: one that
+      // does not parse yet is still being written. Left for the next poll,
+      // never answered as an empty success.
     }
     await new Promise(r => setTimeout(r, intervalMs));
   }
@@ -154,7 +247,7 @@ const tools = [
   },
   {
     name: 'tab_status',
-    description: 'Return the detailed status for a tab identified by its stable tabId. Includes mode-specific details (lastCommand/isPromptReady for terminals, tokensUsed/pendingPermission for chats).',
+    description: 'Return the detailed status for a tab identified by its stable tabId. Includes mode-specific details (lastCommand/isPromptReady for terminals, tokensUsed/pendingPermission for chats). A tab closed in the last 10 minutes answers with status "closed", who closed it and when.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -188,7 +281,7 @@ const tools = [
   },
   {
     name: 'tab_wait',
-    description: 'Block until a tab reaches any of the target statuses (default: idle, awaiting_permission, error). Subscribe-based on the renderer side, no polling. Returns the final status snapshot. A tab that is closed during the wait ends it with status "closed", whether or not that status is listed, so list only "closed" to wait for a tab to go away. Useful for fan-out orchestration: kick work with tab_send, then tab_wait until each tab goes idle or stops on a permission prompt.',
+    description: 'Block until a tab reaches any of the target statuses (default: idle, awaiting_permission, error). Subscribe-based on the renderer side, no polling. Returns the final status snapshot. A tab that is closed during the wait, or was closed in the last 10 minutes, ends it with status "closed" and who closed it and when, whether or not that status is listed, so list only "closed" to wait for a tab to go away. Useful for fan-out orchestration: kick work with tab_send, then tab_wait until each tab goes idle or stops on a permission prompt.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -205,7 +298,7 @@ const tools = [
   },
   {
     name: 'tab_wait_any',
-    description: 'Block until ANY of the given tabs reaches a target status. Returns the first tab that matched. A watched tab that is closed during the wait ends it with status "closed" and that tab\'s id, whether or not that status is listed. Every id must exist when the call starts. Ideal for parallel orchestration: start N tabs, then tab_wait_any to grab the first that completes.',
+    description: 'Block until ANY of the given tabs reaches a target status. Returns the first tab that matched. A watched tab that is closed during the wait, or was closed in the last 10 minutes, ends it with status "closed", that tab\'s id, and who closed it and when, whether or not that status is listed. An id that is neither open nor recently closed fails the call. Ideal for parallel orchestration: start N tabs, then tab_wait_any to grab the first that completes.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -285,8 +378,14 @@ async function handle(name, args) {
 
     if (name === 'tab_status') {
       if (!args.tabId) return fail('Missing required parameter: tabId');
-      const tab = findTab(loadTabs(), args.tabId);
-      if (!tab) return fail(`Tab not found: ${args.tabId}`);
+      const { tab, trace } = await findOpenTab(args.tabId);
+      if (!tab) {
+        if (!trace) return fail(`Tab not found: ${args.tabId}`);
+        const status = { tabId: trace.tabId, status: 'closed', closedBy: trace.closedBy, closedAt: trace.closedAt };
+        return ok(`${describeClosedTab(trace)}
+
+${JSON.stringify(status, null, 2)}`);
+      }
       return ok(JSON.stringify(tab, null, 2));
     }
 
@@ -294,8 +393,11 @@ async function handle(name, args) {
       if (!args.tabId) return fail('Missing required parameter: tabId');
       if (typeof args.content !== 'string') return fail('Missing required parameter: content');
 
-      // Validate existence locally first to fail fast before spending 10s waiting.
-      if (!findTab(loadTabs(), args.tabId)) {
+      // Validate existence locally first to fail fast before spending 10s
+      // waiting, giving a tab just opened the moment tabs.json needs.
+      const { tab, trace } = await findOpenTab(args.tabId);
+      if (!tab) {
+        if (trace) return fail(`${describeClosedTab(trace)} Nothing was sent. Use tab_list to see the open tabs.`);
         return fail(`Tab not found: ${args.tabId}. Use tab_list to see available tabs.`);
       }
 
@@ -315,7 +417,11 @@ async function handle(name, args) {
 
     if (name === 'tab_wait') {
       if (!args.tabId) return fail('Missing required parameter: tabId');
-      if (!findTab(loadTabs(), args.tabId)) {
+      const { tab, trace } = await findOpenTab(args.tabId);
+      if (!tab) {
+        // Already closed: the wait is over, as it would be for a tab closed
+        // during it.
+        if (trace) return ok(closedWaitText(closedWaitResult(trace)));
         return fail(`Tab not found: ${args.tabId}. Use tab_list to see available tabs.`);
       }
       const timeoutMs = Math.max(500, Math.min(Number(args.timeoutMs) || 60000, 10 * 60 * 1000));
@@ -327,13 +433,20 @@ async function handle(name, args) {
       // Give the renderer a few seconds of headroom beyond the wait window.
       const resp = await awaitResponse(requestId, { timeoutMs: timeoutMs + 5000 });
       if (!resp.ok) return fail(`tab_wait failed: ${resp.error || 'unknown error'}`);
-      return ok(JSON.stringify(resp, null, 2));
+      return ok(waitResultText(resp));
     }
 
     if (name === 'tab_wait_any') {
       if (!Array.isArray(args.tabIds) || !args.tabIds.length) {
         return fail('Missing required parameter: tabIds (non-empty array)');
       }
+      // Every watched tab already closed: answer with the first, as the
+      // renderer would, without the trigger round trip. With any of them open
+      // or unknown to the snapshot, which trails the app by up to half a
+      // second, the renderer decides.
+      const snap = loadSnapshot();
+      const traces = args.tabIds.map(id => (findTab(snap.tabs, id) ? null : findClosedTab(snap.closed, id)));
+      if (traces.every(Boolean)) return ok(closedWaitText(closedWaitResult(traces[0])));
       const timeoutMs = Math.max(500, Math.min(Number(args.timeoutMs) || 60000, 10 * 60 * 1000));
       const requestId = writeTrigger('wait_any', {
         tabIds: args.tabIds,
@@ -342,7 +455,7 @@ async function handle(name, args) {
       });
       const resp = await awaitResponse(requestId, { timeoutMs: timeoutMs + 5000 });
       if (!resp.ok) return fail(`tab_wait_any failed: ${resp.error || 'unknown error'}`);
-      return ok(JSON.stringify(resp, null, 2));
+      return ok(waitResultText(resp));
     }
 
     if (name === 'tab_read_output') {

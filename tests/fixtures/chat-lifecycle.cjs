@@ -31,6 +31,9 @@ function load(sdkPromise, accountEnv = async () => null, listAccounts = async ()
     '../../shared/permission-modes': { isPermissionMode: () => true },
     '../../shared/model-options': require('../../src/shared/model-options'),
     './UserWaitGuard': require('../../src/main/services/UserWaitGuard'),
+    './SessionWaitGuard': require('../../src/main/services/SessionWaitGuard'),
+    // Never the machine's own session-waits.json.
+    './SessionWaitService': { set: async () => ({ success: false, error: 'invalid' }), get: async () => null },
     '../../shared/user-action': require('../../src/shared/user-action'),
     // Never the machine's own settings.json.
     '../utils/paths': { settingsFile: path.join(__dirname, '__no_app_settings__.json') },
