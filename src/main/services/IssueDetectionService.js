@@ -1,7 +1,9 @@
 'use strict';
 /**
- * Automatic ticket detection. It never links anything: it *suggests*
- * (IssueLinkService.suggest), and the user says yes or no in the chat.
+ * Automatic ticket detection. It *suggests* (IssueLinkService.suggest), and
+ * the user says yes or no in the chat. The one exception is a ticket Claude
+ * creates: that session is where it came from, so it is linked at once, the
+ * way starting a session from a ticket links it.
  *
  * What it reads:
  * - Claude's calls to a tracker's own MCP tools, in chat sessions (from
@@ -20,8 +22,8 @@
  *
  * Claude's own prose is never read: it names tickets it is not working on.
  *
- * A key is only suggested once the tracker confirms the ticket exists, which
- * also fetches the title the confirmation card shows.
+ * A key is only suggested or linked once the tracker confirms the ticket
+ * exists, which also fetches the title the confirmation card shows.
  */
 
 const { formatRef, stripTicketBlocks } = require('../../shared/issue-trackers');
@@ -64,32 +66,40 @@ function createIssueDetectionService({
     }
   }
 
-  /** Suggest one ticket, once it is known to exist; skipped when the session already has it. */
-  async function suggestOne(sessionKey, conn, key, source, evidence) {
+  /**
+   * Suggest one ticket, or link it when `link`, once it is known to exist;
+   * skipped when the session already has it.
+   */
+  async function recordOne(sessionKey, conn, key, source, evidence, { link = false } = {}) {
     const ref = formatRef(conn.provider, key);
     try {
       const known = await links.get(sessionKey);
       if (known.some((l) => l.ref === ref)) return false;
       const issue = await trackers.getIssue(conn.id, key);
-      return await links.suggest(sessionKey, { ref, connectionId: conn.id, title: issue.title, source, evidence });
+      const raw = { ref, connectionId: conn.id, title: issue.title, source, evidence };
+      if (!link) return await links.suggest(sessionKey, raw);
+      await links.link(sessionKey, raw);
+      return true;
     } catch {
       return false; // unknown key, other workspace, tracker unreachable: nothing to suggest
     }
   }
 
+  /** The tickets a tracker tool call named: each one suggested, or linked when the call created it. */
   async function observeToolCall(sessionKey, { name, input, result } = {}) {
     if (!sessionKey || typeof name !== 'string' || !name.startsWith('mcp__')) return [];
-    const suggested = [];
+    const found = [];
     for (const conn of await connections()) {
       const def = registry.get(conn.provider);
       if (!def?.refs?.fromToolCall) continue;
-      const found = safely(() => def.refs.fromToolCall({ name, input, result }));
+      const refs = safely(() => def.refs.fromToolCall({ name, input, result }));
       const tool = name.split('__').pop();
-      for (const { key, action } of found) {
-        if (await suggestOne(sessionKey, conn, key, 'tool', `${tool} (${action})`)) suggested.push(formatRef(conn.provider, key));
+      for (const { key, action } of refs) {
+        const link = action === 'create';
+        if (await recordOne(sessionKey, conn, key, 'tool', `${tool} (${action})`, { link })) found.push(formatRef(conn.provider, key));
       }
     }
-    return suggested;
+    return found;
   }
 
   async function observeText(sessionKey, text, source, evidence = null) {
@@ -105,7 +115,7 @@ function createIssueDetectionService({
       const metadata = await trackers.metadata(conn.id).catch(() => null);
       const keys = metadata ? safely(() => def.refs.fromText(scanned, metadata.keys)) : [];
       for (const key of keys) {
-        if (await suggestOne(sessionKey, conn, key, source, evidence)) suggested.push(formatRef(conn.provider, key));
+        if (await recordOne(sessionKey, conn, key, source, evidence)) suggested.push(formatRef(conn.provider, key));
       }
     }
     return suggested;
