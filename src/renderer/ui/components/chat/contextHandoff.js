@@ -70,8 +70,11 @@ function safeId(value) {
   return String(value || '').replace(/[^A-Za-z0-9_-]/g, '');
 }
 
-/** Why a session is handed off: its window grew large, or it moves to another account. */
-const REASONS = new Set(['context', 'account']);
+/**
+ * Why a session is handed off: its window grew large, it moves to another
+ * account, or it sat idle past its prompt cache (chat/idleCompact.js).
+ */
+const REASONS = new Set(['context', 'account', 'idle']);
 
 function safeReason(value) {
   return REASONS.has(value) ? value : 'context';
@@ -80,14 +83,16 @@ function safeReason(value) {
 /**
  * What the old session is asked, as its last turn.
  *
- * Two reasons, two briefs. A context handoff wants the whole picture. An
+ * Three reasons, three briefs. A context handoff wants the whole picture. An
  * account switch is usually forced by a usage limit that cut a turn short, so
  * what the next session needs most is not a history of what was done but the
  * exact state of what was not: the brief keeps the done part short and asks for
  * every interrupted action in enough detail to relaunch it without guessing.
+ * An idle resume wants the whole picture too, plus whatever was left running
+ * when the conversation went quiet, since the summary is all that survives of it.
  *
  * @param {number} tokens - the window's occupancy when the handoff started
- * @param {{reason?: 'context'|'account', interrupted?: boolean}} [opts]
+ * @param {{reason?: 'context'|'account'|'idle', interrupted?: boolean}} [opts]
  *   `interrupted`: a turn was cut off (by a limit) before it finished
  * @returns {string}
  */
@@ -110,6 +115,25 @@ function buildHandoffRequest(tokens, { reason = 'context', interrupted = false }
       '- Anything the user explicitly asked to keep in mind.',
       '',
       'Be specific, but do not pad it: no greeting, no closing remark, only the content.',
+    ].join('\n');
+  }
+  if (safeReason(reason) === 'idle') {
+    return [
+      `<${REQUEST_TAG} tokens="${count}" reason="idle" />`,
+      `This conversation (about ${count} tokens of context) sat idle for more than an hour, so its prompt cache has expired: going on in it would re-read the whole history at full price. A fresh session takes over instead and will see nothing of this one except what you write now.`,
+      '',
+      'Write the handoff summary for it. Do not use any tools for this. Write in the language the user has been using.',
+      '',
+      'Use these sections:',
+      '- Goal: what the user is trying to achieve overall.',
+      '- Current state: what is done, what is in progress, what was verified and how.',
+      '- Unfinished work: anything that was in progress when the conversation went quiet, including background tasks that were started and whose outcome is not in the conversation, with what is needed to check on it or relaunch it. Write "None" if nothing was left unfinished.',
+      '- Decisions and constraints: what was decided and why, including what was tried and rejected.',
+      '- Files and places that matter: paths, branches, commands, ids, with one line on why each matters.',
+      '- Next steps: what remains, in order, and any open question for the user.',
+      '- Anything the user explicitly asked to keep in mind.',
+      '',
+      'Be specific and complete, but do not pad it: no greeting, no closing remark, only the content.',
     ].join('\n');
   }
   return [
@@ -154,9 +178,11 @@ function buildHandoffSeed({ text = '', summary, previousSessionId = '', tokens =
   const why = safeReason(reason);
   const note = why === 'account'
     ? 'This conversation continues a previous Claude Code session that moved to this Claude account. A summary of that session is below. Treat it as what you already know about this work. Its "Interrupted actions to relaunch" section lists work that was cut off and still has to be done: pick that up first, unless the user\'s message says otherwise.'
-    : 'This conversation continues a previous Claude Code session that was handed off when its context window grew large. The previous session wrote the summary below for you. Treat it as what you already know about this work.';
+    : why === 'idle'
+      ? 'This conversation continues a previous Claude Code session that sat idle past its prompt cache, so it continues here from a summary rather than from the whole history. A summary of that session is below. Treat it as what you already know about this work.'
+      : 'This conversation continues a previous Claude Code session that was handed off when its context window grew large. The previous session wrote the summary below for you. Treat it as what you already know about this work.';
   const block = [
-    `<${SEED_TAG} previous-session="${id}" tokens="${tokenCount(tokens)}"${why === 'account' ? ' reason="account"' : ''}>`,
+    `<${SEED_TAG} previous-session="${id}" tokens="${tokenCount(tokens)}"${why !== 'context' ? ` reason="${why}"` : ''}>`,
     note
       + (id ? ` If you need a detail it left out, the full transcript of that session is the file ${id}.jsonl in this project's Claude Code session directory (~/.claude/projects/).` : ''),
     '',
@@ -242,7 +268,9 @@ function createContextHandoff(deps) {
 
   function fail() {
     if (phase !== 'summarizing') return;
-    phase = reason === 'account' ? 'idle' : 'off';
+    // Only a failed automatic handoff turns it off for the tab: an account
+    // switch or an idle resume says nothing about the next one.
+    phase = reason === 'context' ? 'off' : 'idle';
     const pending = held;
     held = [];
     deps.onFailed(pending, { reason });
@@ -288,24 +316,26 @@ function createContextHandoff(deps) {
     },
 
     /**
-     * The summary of an account switch, written outside this session: by the
-     * new account, when the old one has no budget left to write it. `write`
-     * gets the request and answers with the summary, or null. Messages typed
-     * meanwhile are held, as during a summary turn.
+     * A summary written outside this session, by a forked resume: for an
+     * account switch, on the new account when the old one has no budget left
+     * to write it; for an idle conversation, because the session's own cache
+     * has expired and a turn in it would re-read everything at full price.
+     * `write` gets the request and answers with the summary, or null.
+     * Messages typed meanwhile are held, as during a summary turn.
      *
      * @param {{tokens: number, previousSessionId: string, interrupted?: boolean,
-     *   write: (request: string) => Promise<string|null>}} opts
+     *   reason?: 'account'|'idle', write: (request: string) => Promise<string|null>}} opts
      * @returns {Promise<boolean>} whether the seed is ready (onReady has run)
      */
-    async summarizeElsewhere({ tokens: used, previousSessionId, interrupted = false, write }) {
+    async summarizeElsewhere({ tokens: used, previousSessionId, interrupted = false, reason: why = 'account', write }) {
       if (phase === 'summarizing') return false;
       phase = 'summarizing';
       tokens = used;
-      reason = 'account';
-      deps.onSummarizing({ tokens: used, threshold: 0, reason: 'account' });
+      reason = why === 'idle' ? 'idle' : 'account';
+      deps.onSummarizing({ tokens: used, threshold: 0, reason });
       let summary;
       try {
-        summary = await write(buildHandoffRequest(used, { reason: 'account', interrupted }));
+        summary = await write(buildHandoffRequest(used, { reason, interrupted }));
       } catch {
         summary = null;
       }
@@ -317,7 +347,7 @@ function createContextHandoff(deps) {
         return false;
       }
       phase = 'ready';
-      seed = { summary, previousSessionId: previousSessionId || '', tokens: used, reason: 'account', elsewhere: true };
+      seed = { summary, previousSessionId: previousSessionId || '', tokens: used, reason, elsewhere: true };
       const pending = held;
       held = [];
       deps.onReady(seed, pending);

@@ -29,6 +29,7 @@ const {
   MAX_PDF_BYTES,
 } = require('../../utils/attachments');
 const { formatDuration: fmtDur } = require('../../utils/toolRegistry');
+const { formatDuration: formatIdle } = require('../../utils/format');
 const { heartbeat, skillsAgentsState, getProjectAccount } = require('../../state');
 const { createTranscriptPruner } = require('./TranscriptPruner');
 const { ensureBgTaskSubscription, ensureWakeupTicker } = require('./chat/liveCards');
@@ -52,6 +53,7 @@ const { formatTokenCount, contextSummaryText, contextSummaryHtml, contextUsageRo
 const { createContextHandoff, normalizeHandoffThreshold, autoCompactWindowFor, buildHandoffSeed, parseHandoffSeed, parseHandoffRequest } = require('./chat/contextHandoff');
 const { carryWorthOffering } = require('./accountSwitchCarry');
 const { createIdleHibernation, hibernateDelayMs } = require('./chat/idleHibernation');
+const { createWarmCompaction, planSend: planIdleSend, idleFor, isMainApiCall, isIdleCompactCommand, bypassesGuard, IDLE_COMPACT_COMMAND } = require('./chat/idleCompact');
 const { createSessionBrief } = require('./chat/sessionBrief');
 const { createSidePanel } = require('./chat/sidePanel');
 const { createSideGit } = require('./chat/sideGit');
@@ -122,6 +124,15 @@ class ChatView extends BaseComponent {
   // Set when the session was put to sleep: the next start resumes it on the
   // account it was running on, and is not a new session to the workflows.
   let wakingFromHibernation = false;
+  // Compacts the conversation before its prompt cache expires; see
+  // chat/idleCompact.js. Created further down, with idleHibernation.
+  let warmCompaction = null;
+  // A compaction of an idle conversation in flight: what started it, and the
+  // messages that wait for it to end.
+  let idleCompaction = null;
+  // An idle conversation moving to a new session on a summary: the account it
+  // ran on, and the divider whose label gets the new session's size.
+  let idleResume = null;
   const noteActivity = () => { idleHibernation?.touch(); };
 
   // All starts (first prompt, account switch, fork retry) share tab ownership.
@@ -3653,6 +3664,135 @@ class ChatView extends BaseComponent {
 
   let _forceParallelTask = false;
 
+  /**
+   * Open the tab's session on its first message: a new conversation, or the
+   * one this tab resumes (restored, put to sleep, forked). Also the way an idle
+   * conversation opens its new session on a summary, or resumes a sleeping one
+   * to compact it (chat/idleCompact.js).
+   *
+   * @param {{prompt: string, images?: Object[], documents?: Object[], mentions?: Object[], userMessageUuid?: string|null}} msg
+   * @returns {Promise<Object|null>} the start result, null when the view went away
+   */
+  async function openSession(msg) {
+    // Past a context handoff, the new session opens on the summary
+    const handoffSeed = contextHandoff.takeSeed();
+    // Assign sessionId BEFORE await to prevent race condition:
+    // _processStream fires events immediately, but await returns later.
+    sessionId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    // The registry files tasks under whichever id the CLI reports, so the
+    // handle has to be linked before the first task can arrive under it.
+    taskOwnerKey = tasksStore.claimSession(taskOwnerKey || sessionId, sessionId);
+    if (onSessionStart) onSessionStart(sessionId);
+    // Model and effort selectors stay interactive during the session
+    // Changes are applied mid-session via SDK setModel/setMaxThinkingTokens
+    const startOpts = {
+      cwd: project.path,
+      projectId: project.id,
+      // Only an explicit binding is sent: unbound projects run against the
+      // machine-wide login, which is what keeps `claude /login` capturable.
+      // A session woken from sleep goes back to the account it ran on,
+      // which an account switch may have moved away from the binding.
+      // A summary carried over by an account switch opens on the account
+      // the switch moved to, whatever the binding says by now.
+      accountId: handoffSeed && handoffSeed.accountId !== undefined
+        ? handoffSeed.accountId
+        : (wakingFromHibernation ? conversationAccountId() : getProjectAccount(project.id)),
+      prompt: msg.prompt || '',
+      // Per conversation: the footer's mode picker owns it. skipPermissions
+      // (cloud tabs, quick actions, per-project override) seeded it with
+      // bypass; the stored executionMode seeded everything else.
+      permissionMode: selectedMode,
+      sessionId,
+      images: msg.images || [],
+      documents: msg.documents || [],
+      mentions: msg.mentions || [],
+      model: requestedModel(),
+      effort: selectedEffort,
+      enable1MContext: getSetting('enable1MContext') || false,
+      maxTurns: getSetting('maxTurns') || null,
+      autoCompactWindow: handoffCompactWindow(),
+      persistSession: !getSetting('ephemeralChats'),
+      userMessageUuid: msg.userMessageUuid || null,
+      ...(project.isCloud ? { cloud: true, cloudProjectName: project.cloudProjectName } : {}),
+    };
+    // Persona: optional name + custom instructions appended to claude_code preset
+    const personaName = getSetting('personaName');
+    const personaInstructions = getSetting('personaInstructions');
+    if (personaName || personaInstructions) {
+      const parts = [];
+      if (personaName) parts.push(`The user's name is ${personaName}.`);
+      if (personaInstructions) parts.push(personaInstructions);
+      startOpts.systemPrompt = { type: 'preset', preset: 'claude_code', append: parts.join('\n\n') };
+    }
+    // Built-in prompt (global/project-type): appends to claude_code preset, keeps CLAUDE.md
+    if (builtinSystemPrompt) {
+      const existingAppend = startOpts.systemPrompt?.append || '';
+      startOpts.systemPrompt = {
+        ...builtinSystemPrompt,
+        append: existingAppend ? existingAppend + '\n\n' + (builtinSystemPrompt.append || '') : (builtinSystemPrompt.append || '')
+      };
+    }
+    // User-defined system prompt: merged into append, skips project/local CLAUDE.md
+    if (systemPrompt) {
+      const userText = typeof systemPrompt === 'string' ? systemPrompt : (systemPrompt.text || '');
+      if (startOpts.systemPrompt) {
+        startOpts.systemPrompt = {
+          ...startOpts.systemPrompt,
+          append: (startOpts.systemPrompt.append ? startOpts.systemPrompt.append + '\n\n' : '') + userText
+        };
+      } else {
+        startOpts.systemPrompt = systemPrompt;
+      }
+      // Keep 'user' to load ~/.claude.json MCP config, but skip project/local CLAUDE.md
+      startOpts.settingSources = ['user'];
+    }
+
+    if (pendingResumeId) {
+      startOpts.resumeSessionId = pendingResumeId;
+      if (pendingForkSession) {
+        startOpts.forkSession = true;
+      }
+      if (pendingResumeAt) {
+        startOpts.resumeSessionAt = pendingResumeAt;
+        // Arm the CLI-side fork guard when we know which turn we mean to drop,
+        // so a fork that would also discard a queued prompt is refused instead
+        // of silently losing it. A refusal is handled by onForkRejected below.
+        if (pendingDropsTurn) {
+          startOpts.resumeDropsTurn = pendingDropsTurn;
+        }
+      }
+      pendingResumeId = null;
+      pendingForkSession = false;
+      pendingResumeAt = null;
+      pendingDropsTurn = null;
+    }
+    if (handoffSeed) startOpts.prompt = buildHandoffSeed({ ...handoffSeed, text: startOpts.prompt });
+    // Stash for potential account-switch restart (preserve cwd/model/effort/etc.)
+    lastStartOpts = { ...startOpts };
+    const waking = wakingFromHibernation;
+    wakingFromHibernation = false;
+    const result = await startChatSession(waking ? { ...startOpts, hibernated: true } : startOpts);
+    if (!result) return null;
+    if (!result.success) {
+      sessionId = null;
+      // Still the same conversation: the next message tries to resume it
+      // again rather than opening a blank one.
+      if (startOpts.resumeSessionId && !startOpts.forkSession) {
+        pendingResumeId = startOpts.resumeSessionId;
+        wakingFromHibernation = waking;
+      }
+      contextHandoff.restoreSeed(handoffSeed);
+      appendError(result.error || t('chat.errorOccurred'));
+      setStreaming(false);
+      // A remote host that is not reachable yet: the opening turn goes
+      // out on its own once it is
+      if (result.errorType === 'connection_lost') remoteChat.onConnectionLost({ turnWasRunning: false });
+    } else if (result.remote) {
+      remoteChat.showWarnings(result.remote.warnings);
+    }
+    return result;
+  }
+
   async function handleSend() {
     if (destroyed) return;
     const text = getInputText().trim();
@@ -3775,6 +3915,9 @@ class ChatView extends BaseComponent {
 
     if (destroyed) return;
 
+    // Read before this send marks the tab as streaming: whether the message
+    // would wake a conversation whose prompt cache has expired.
+    const idlePlan = idleSendPlan(text);
     const isQueued = isStreaming && sessionId;
     const userMsgUuid = crypto.randomUUID();
     appendUserMessage(enhancedText, images, mentions, isQueued, wasEnhanced ? text : null, userMsgUuid);
@@ -3815,131 +3958,36 @@ class ChatView extends BaseComponent {
       return;
     }
 
-    let handoffSeed = null;
+    // An idle conversation is being compacted: the message goes out once
+    // that is over, to the compacted session.
+    if (idleCompaction) {
+      idleCompaction.held.push({ text: enhancedText, images: imagesPayload, documents: documentsPayload, mentions: resolvedMentions, userMessageUuid: userMsgUuid });
+      sendLock = false;
+      return;
+    }
+
+    // Its prompt cache has expired (chat/idleCompact.js): rather than re-read
+    // the whole history at twice the input price, the conversation goes on
+    // from a summary, or is compacted first when it cannot be replaced.
+    if (idlePlan.action !== 'send') {
+      const held = { text: enhancedText, images: imagesPayload, documents: documentsPayload, mentions: resolvedMentions, userMessageUuid: userMsgUuid };
+      if (idlePlan.action === 'summary') resumeOnSummary(held, idlePlan);
+      else runIdleCompaction({ kind: 'cold', idleMs: idlePlan.idleMs, tokens: idlePlan.tokens, held: [held] });
+      sendLock = false;
+      return;
+    }
+
     try {
       if (!sessionId) {
-        // Past a context handoff, the new session opens on the summary
-        handoffSeed = contextHandoff.takeSeed();
-        // Assign sessionId BEFORE await to prevent race condition:
-        // _processStream fires events immediately, but await returns later.
-        sessionId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        // The registry files tasks under whichever id the CLI reports, so the
-        // handle has to be linked before the first task can arrive under it.
-        taskOwnerKey = tasksStore.claimSession(taskOwnerKey || sessionId, sessionId);
-        if (onSessionStart) onSessionStart(sessionId);
-        // Model and effort selectors stay interactive during the session
-        // Changes are applied mid-session via SDK setModel/setMaxThinkingTokens
-        const startOpts = {
-          cwd: project.path,
-          projectId: project.id,
-          // Only an explicit binding is sent: unbound projects run against the
-          // machine-wide login, which is what keeps `claude /login` capturable.
-          // A session woken from sleep goes back to the account it ran on,
-          // which an account switch may have moved away from the binding.
-          // A summary carried over by an account switch opens on the account
-          // the switch moved to, whatever the binding says by now.
-          accountId: handoffSeed && handoffSeed.accountId !== undefined
-            ? handoffSeed.accountId
-            : (wakingFromHibernation ? conversationAccountId() : getProjectAccount(project.id)),
-          prompt: enhancedText || '',
-          // Per conversation: the footer's mode picker owns it. skipPermissions
-          // (cloud tabs, quick actions, per-project override) seeded it with
-          // bypass; the stored executionMode seeded everything else.
-          permissionMode: selectedMode,
-          sessionId,
-          images: imagesPayload,
-          documents: documentsPayload,
-          mentions: resolvedMentions,
-          model: requestedModel(),
-          effort: selectedEffort,
-          enable1MContext: getSetting('enable1MContext') || false,
-          maxTurns: getSetting('maxTurns') || null,
-          autoCompactWindow: handoffCompactWindow(),
-          persistSession: !getSetting('ephemeralChats'),
-          userMessageUuid: userMsgUuid,
-          ...(project.isCloud ? { cloud: true, cloudProjectName: project.cloudProjectName } : {}),
-        };
-        // Persona: optional name + custom instructions appended to claude_code preset
-        const personaName = getSetting('personaName');
-        const personaInstructions = getSetting('personaInstructions');
-        if (personaName || personaInstructions) {
-          const parts = [];
-          if (personaName) parts.push(`The user's name is ${personaName}.`);
-          if (personaInstructions) parts.push(personaInstructions);
-          startOpts.systemPrompt = { type: 'preset', preset: 'claude_code', append: parts.join('\n\n') };
-        }
-        // Built-in prompt (global/project-type): appends to claude_code preset, keeps CLAUDE.md
-        if (builtinSystemPrompt) {
-          const existingAppend = startOpts.systemPrompt?.append || '';
-          startOpts.systemPrompt = {
-            ...builtinSystemPrompt,
-            append: existingAppend ? existingAppend + '\n\n' + (builtinSystemPrompt.append || '') : (builtinSystemPrompt.append || '')
-          };
-        }
-        // User-defined system prompt: merged into append, skips project/local CLAUDE.md
-        if (systemPrompt) {
-          const userText = typeof systemPrompt === 'string' ? systemPrompt : (systemPrompt.text || '');
-          if (startOpts.systemPrompt) {
-            startOpts.systemPrompt = {
-              ...startOpts.systemPrompt,
-              append: (startOpts.systemPrompt.append ? startOpts.systemPrompt.append + '\n\n' : '') + userText
-            };
-          } else {
-            startOpts.systemPrompt = systemPrompt;
-          }
-          // Keep 'user' to load ~/.claude.json MCP config, but skip project/local CLAUDE.md
-          startOpts.settingSources = ['user'];
-        }
-
-        if (pendingResumeId) {
-          startOpts.resumeSessionId = pendingResumeId;
-          if (pendingForkSession) {
-            startOpts.forkSession = true;
-          }
-          if (pendingResumeAt) {
-            startOpts.resumeSessionAt = pendingResumeAt;
-            // Arm the CLI-side fork guard when we know which turn we mean to drop,
-            // so a fork that would also discard a queued prompt is refused instead
-            // of silently losing it. A refusal is handled by onForkRejected below.
-            if (pendingDropsTurn) {
-              startOpts.resumeDropsTurn = pendingDropsTurn;
-            }
-          }
-          pendingResumeId = null;
-          pendingForkSession = false;
-          pendingResumeAt = null;
-          pendingDropsTurn = null;
-        }
+        let prompt = enhancedText || '';
         // Force parallel task: prepend instruction to prompt
         if (_forceParallelTask) {
           const forceInstr = 'IMPORTANT: You MUST use the parallel_start_run MCP tool to decompose and execute the following task in parallel sub-tasks. Do NOT execute it sequentially. Analyze the task, identify independent sub-tasks, and start a parallel run immediately.\n\n';
-          startOpts.prompt = forceInstr + (startOpts.prompt || '');
+          prompt = forceInstr + prompt;
           _forceParallelTask = false;
         }
-        if (handoffSeed) startOpts.prompt = buildHandoffSeed({ ...handoffSeed, text: startOpts.prompt });
-        // Stash for potential account-switch restart (preserve cwd/model/effort/etc.)
-        lastStartOpts = { ...startOpts };
-        const waking = wakingFromHibernation;
-        wakingFromHibernation = false;
-        const result = await startChatSession(waking ? { ...startOpts, hibernated: true } : startOpts);
-        if (!result) return;
-        if (!result.success) {
-          sessionId = null;
-          // Still the same conversation: the next message tries to resume it
-          // again rather than opening a blank one.
-          if (startOpts.resumeSessionId && !startOpts.forkSession) {
-            pendingResumeId = startOpts.resumeSessionId;
-            wakingFromHibernation = waking;
-          }
-          contextHandoff.restoreSeed(handoffSeed);
-          appendError(result.error || t('chat.errorOccurred'));
-          setStreaming(false);
-          // A remote host that is not reachable yet: the opening turn goes
-          // out on its own once it is
-          if (result.errorType === 'connection_lost') remoteChat.onConnectionLost({ turnWasRunning: false });
-        } else if (result.remote) {
-          remoteChat.showWarnings(result.remote.warnings);
-        }
+        const opened = await openSession({ prompt, images: imagesPayload, documents: documentsPayload, mentions: resolvedMentions, userMessageUuid: userMsgUuid });
+        if (!opened) return;
       } else {
         // Force parallel task: prepend instruction to message in existing session
         let sendText = enhancedText;
@@ -7113,8 +7161,11 @@ class ChatView extends BaseComponent {
     statusDot.className = `chat-status-dot ${state}`;
     statusTextEl.textContent = text || '';
 
-    // Propagate to terminal tab status (blip, project list counter)
-    if (onStatusChange) {
+    // Propagate to terminal tab status (blip, project list counter). Not for
+    // the compaction an idle tab runs on its own: that turn leaves no result to
+    // read, and going working then ready would mark the tab unread and count
+    // it as the user's move.
+    if (onStatusChange && idleCompaction?.kind !== 'warm') {
       switch (state) {
         case 'idle':
           onStatusChange('ready');
@@ -7302,7 +7353,9 @@ class ChatView extends BaseComponent {
     const el = document.createElement('div');
     el.className = 'chat-handoff-divider';
     el.dataset.serializable = '1';
-    const label = t('chat.handoffDivider', { tokens: formatTokenCount(seed.tokens || 0) });
+    const label = seed.reason === 'idle'
+      ? t('chat.idleResumeDivider', { tokens: formatTokenCount(seed.tokens || 0) })
+      : t('chat.handoffDivider', { tokens: formatTokenCount(seed.tokens || 0) });
     let html = `<div class="chat-handoff-line"><span class="chat-handoff-label">${escapeHtml(label)}</span></div>`;
     if (withSummary && seed.summary) {
       html += `<details class="chat-handoff-summary"><summary>${escapeHtml(t('chat.handoffSummary'))}</summary>`
@@ -7384,10 +7437,12 @@ class ChatView extends BaseComponent {
     onSummarizing({ tokens, threshold, reason }) {
       appendSystemNotice(reason === 'account'
         ? t('accounts.switchSummaryWriting', { tokens: formatTokenCount(tokens) })
-        : t('chat.handoffStarting', {
-          tokens: formatTokenCount(tokens),
-          threshold: formatTokenCount(threshold),
-        }), 'handoff');
+        : reason === 'idle'
+          ? t('chat.idleSummaryWriting', { idle: formatIdle(idleResume?.idleMs || 0), tokens: formatTokenCount(tokens) })
+          : t('chat.handoffStarting', {
+            tokens: formatTokenCount(tokens),
+            threshold: formatTokenCount(threshold),
+          }), 'handoff');
       turnHadAssistantContent = false;
       turnErrorShown = false;
       setStreaming(true);
@@ -7409,9 +7464,16 @@ class ChatView extends BaseComponent {
       // reports what that comes to.
       inputTokens = 0;
       updateStatusInfo();
+      // The new session's turn draws its own spinner, under the divider
+      if (seed.reason === 'idle') removeThinkingIndicator();
       // Written elsewhere, the summary is on screen nowhere else
-      messagesEl.appendChild(buildHandoffDivider(seed, { withSummary: !!seed.elsewhere }));
+      const divider = buildHandoffDivider(seed, { withSummary: !!seed.elsewhere });
+      messagesEl.appendChild(divider);
       scrollToBottom();
+      if (seed.reason === 'idle') {
+        openIdleResume(seed, held, divider);
+        return;
+      }
       if (seed.reason === 'account' && pendingSwitch) {
         openSwitchedSession(seed, held);
         return;
@@ -7425,6 +7487,14 @@ class ChatView extends BaseComponent {
         await switchSummaryFailed(held);
         return;
       }
+      if (reason === 'idle') {
+        // The conversation was left as it was: it takes the message with its
+        // whole history, as it would have without the summary.
+        idleResume = null;
+        appendSystemNotice(t('chat.idleSummaryFailed'), 'handoff');
+        await sendHeld(held);
+        return;
+      }
       appendSystemNotice(t('chat.handoffFailed'), 'handoff');
       // The old session is still there: what was typed meanwhile goes to it.
       for (const m of held) {
@@ -7435,6 +7505,208 @@ class ChatView extends BaseComponent {
       }
     },
   });
+
+  // ── Idle compaction ──────────────────────────────────────────────────────
+  //
+  // A conversation that sits idle loses its prompt cache after an hour, and its
+  // next message then re-reads the whole history at twice the input price
+  // (chat/idleCompact.js). Before that, it is compacted on a cache that is
+  // still warm; after that, the message that would wake it waits for a summary
+  // or a compaction. Both leave a line in the conversation with the size before
+  // and after.
+
+  function idleCompactEnabled() {
+    return getSetting('idleCompactEnabled') !== false;
+  }
+
+  function hasRunningTasks() {
+    return !!taskOwnerKey && tasksStore.listTasksForOwner(taskOwnerKey).some(task => task.status === 'running');
+  }
+
+  /** A sleeping or restored conversation this tab resumes as it is (not a fork). */
+  function asleepAndResumable() {
+    return !sessionId && !!pendingResumeId && !pendingForkSession && !pendingResumeAt;
+  }
+
+  /**
+   * What the message about to be sent needs first: nothing, a summary, or a
+   * compaction. Read before the send marks the tab as streaming.
+   *
+   * @param {string} text - what was typed
+   * @returns {{action: 'send'|'compact'|'summary', idleMs: number, tokens: number}}
+   */
+  function idleSendPlan(text) {
+    const now = Date.now();
+    const lastApiAt = warmCompaction?.lastApiAt || 0;
+    const live = !!(sessionId && sdkSessionId);
+    const action = bypassesGuard(text) ? 'send' : planIdleSend({
+      enabled: idleCompactEnabled(),
+      tokens: inputTokens,
+      lastApiAt,
+      now,
+      resumable: live || asleepAndResumable(),
+      midTurn: isStreaming || isAborting || switchingAccount || !!pendingSwitch || !!idleCompaction
+        || contextHandoff.isSummarizing() || pendingQueuedSends.length > 0
+        || !!messagesEl.querySelector(UNANSWERED_CARDS),
+      liveTasks: live && hasRunningTasks(),
+      // A forked resume reads the transcript on this machine
+      canSummarize: !remoteChat.isRemote && lastStartOpts?.persistSession !== false,
+      command: typeof text === 'string' && text.startsWith('/'),
+      cloud: !!project?.isCloud,
+    });
+    return { action, idleMs: idleFor(lastApiAt, now), tokens: inputTokens };
+  }
+
+  /**
+   * The cache is cold and nothing runs in the session: Haiku summarizes it from
+   * outside, with no prompt cache (ChatService.writeHandoffSummary), and the
+   * message opens a new session on that summary (contextHandoff's onReady).
+   * The old session is left whole on disk, and stays the conversation's until
+   * the summary is in.
+   */
+  function resumeOnSummary(message, { idleMs, tokens }) {
+    const previousSessionId = sdkSessionId || pendingResumeId;
+    const accountId = conversationAccountId();
+    idleResume = { accountId, idleMs, tokens };
+    contextHandoff.summarizeElsewhere({
+      reason: 'idle',
+      tokens,
+      previousSessionId,
+      write: async (prompt) => {
+        const res = await api.chat.handoffSummary({
+          cwd: lastStartOpts?.cwd || project.path,
+          accountId: accountId ?? null,
+          resumeSessionId: previousSessionId,
+          prompt,
+        });
+        return res?.success ? res.summary : null;
+      },
+    });
+    contextHandoff.hold(message);
+  }
+
+  /** The summary is in: the held messages open the new session on it. */
+  function openIdleResume(seed, held, divider) {
+    // The new session replaces the old one rather than resuming it
+    pendingResumeId = null;
+    pendingForkSession = false;
+    pendingResumeAt = null;
+    pendingDropsTurn = null;
+    wakingFromHibernation = false;
+    seed.accountId = idleResume?.accountId ?? null;
+    idleResume = { ...(idleResume || {}), divider, before: seed.tokens || 0 };
+    if (held.length) sendHeld(held);
+  }
+
+  /**
+   * The new session's first measure of its window: the divider says what the
+   * conversation came down to.
+   */
+  function noteIdleResumeSize(tokens) {
+    if (!idleResume?.divider || !(tokens > 0)) return;
+    const label = idleResume.divider.querySelector('.chat-handoff-label');
+    if (label) {
+      label.textContent = t('chat.idleResumeDividerAfter', {
+        before: formatTokenCount(idleResume.before),
+        after: formatTokenCount(tokens),
+      });
+    }
+    idleResume = null;
+  }
+
+  /**
+   * Send messages that waited on a summary or a compaction: the first opens a
+   * session when there is none (a new one on the summary, or the sleeping one
+   * resumed), the rest follow it.
+   */
+  async function sendHeld(held) {
+    if (destroyed || !held?.length) return;
+    const [first, ...rest] = held;
+    turnHadAssistantContent = false;
+    turnErrorShown = false;
+    if (!isStreaming) setStreaming(true);
+    appendThinkingIndicator();
+    if (!sessionId) {
+      const opened = await openSession({ prompt: first.text, images: first.images, documents: first.documents, mentions: first.mentions, userMessageUuid: first.userMessageUuid });
+      if (!opened?.success) {
+        idleResume = null;
+        return;
+      }
+    } else {
+      const sent = await api.chat.send({ sessionId, ...first });
+      if (destroyed) return;
+      if (!sent.success) appendError(sent.error || t('chat.errorOccurred'));
+    }
+    for (const m of rest) {
+      if (destroyed || !sessionId) return;
+      const sent = await api.chat.send({ sessionId, ...m });
+      if (destroyed) return;
+      if (!sent.success) appendError(sent.error || t('chat.errorOccurred'));
+    }
+  }
+
+  /**
+   * Run the CLI's own /compact on this conversation, which keeps its session
+   * and its background tasks: before the cache expires (`warm`), or after it
+   * when the session cannot be replaced (`cold`). A sleeping tab is resumed
+   * for it, which still reads the cache (measured), and goes back to sleep.
+   *
+   * @param {{kind: 'warm'|'cold', idleMs: number, tokens: number, held?: Object[]}} run
+   * @returns {Promise<void>} settles once the compaction is over
+   */
+  function runIdleCompaction({ kind, idleMs, tokens, held = [] }) {
+    if (destroyed || idleCompaction) return Promise.resolve();
+    return new Promise((resolve) => {
+      idleCompaction = { kind, idleMs, tokens, held, wasAsleep: !sessionId, compacted: false, resolve };
+      // Resumed only to compact: not a session starting, to the workflows
+      if (kind === 'warm' && !sessionId) wakingFromHibernation = true;
+      turnHadAssistantContent = false;
+      turnErrorShown = false;
+      setStreaming(true);
+      appendThinkingIndicator();
+      const request = sessionId
+        ? api.chat.send({ sessionId, text: IDLE_COMPACT_COMMAND, images: [], documents: [], mentions: [], userMessageUuid: crypto.randomUUID() })
+        : openSession({ prompt: IDLE_COMPACT_COMMAND });
+      Promise.resolve(request)
+        .then((res) => { if (!res?.success) finishIdleCompaction(); })
+        .catch(() => finishIdleCompaction());
+    });
+  }
+
+  /** The compaction's boundary: the line in the conversation, before and after. */
+  function noteIdleCompacted(message) {
+    if (!idleCompaction) return false;
+    // A turn that only compacts carries no assistant message, which is where
+    // the tab otherwise learns its CLI id: a resumed session would not know it
+    // could go back to sleep.
+    if (message.session_id && !sdkSessionId) sdkSessionId = message.session_id;
+    const meta = message.compact_metadata || {};
+    const before = Number(meta.pre_tokens) || idleCompaction.tokens;
+    const after = contextTokensFromMessage(message);
+    idleCompaction.compacted = true;
+    appendSystemNotice(t(idleCompaction.kind === 'warm' ? 'chat.idleCompacted' : 'chat.idleCompactedCold', {
+      idle: formatIdle(idleCompaction.idleMs),
+      before: formatTokenCount(before),
+      after: after > 0 ? formatTokenCount(after) : '?',
+    }), 'compact');
+    return true;
+  }
+
+  /** The compaction turn is over, done or not: what waited on it goes out. */
+  function finishIdleCompaction() {
+    const run = idleCompaction;
+    if (!run) return;
+    idleCompaction = null;
+    if (!run.compacted) appendSystemNotice(t(run.held.length ? 'chat.idleCompactFailedSend' : 'chat.idleCompactFailed'), 'compact');
+    run.resolve();
+    if (destroyed) return;
+    if (run.held.length) {
+      sendHeld(run.held);
+      return;
+    }
+    // Woken only for this: back to sleep, unless the user came to it meanwhile
+    if (run.wasAsleep && sessionId && !isStreaming && !sendLock && !isActiveTab()) hibernateSession();
+  }
 
   // ── Idle sleep ──
   //
@@ -7489,6 +7761,25 @@ class ChatView extends BaseComponent {
       cloud: !!project.isCloud,
     }),
     hibernate: hibernateSession,
+  });
+
+  warmCompaction = createWarmCompaction({
+    getState: () => ({
+      enabled: idleCompactEnabled(),
+      tokens: inputTokens,
+      // A live session, or a sleeping one this machine can resume as it is
+      resumable: !!(sessionId && sdkSessionId)
+        || (asleepAndResumable() && !remoteChat.isRemote && lastStartOpts?.persistSession !== false),
+      busy: isStreaming || isAborting || sendLock || switchingAccount || !!pendingSwitch || !!idleCompaction
+        || !!remoteChat.isConnectionLost?.(),
+      waitingOnUser: !!messagesEl.querySelector(UNANSWERED_CARDS)
+        || !!(terminalId != null && getTerminal(terminalId)?.pendingPermission),
+      queued: !!(pendingModelPush || pendingEffortPush || pendingQueuedSends.length)
+        || !!messagesEl.querySelector('.chat-msg-user.queued'),
+      handoff: contextHandoff.isSummarizing() || contextHandoff.phase === 'ready',
+      cloud: !!project.isCloud,
+    }),
+    compact: ({ idleMs, tokens }) => runIdleCompaction({ kind: 'warm', idleMs, tokens }),
   });
 
   let userHasScrolled = false;
@@ -7609,6 +7900,8 @@ class ChatView extends BaseComponent {
   const unsubMessage = api.chat.onMessage(({ sessionId: sid, message }) => {
     if (sid !== sessionId) return;
     noteActivity();
+    // The main loop's calls are what keep its prompt cache alive
+    if (isMainApiCall(message)) warmCompaction?.noteApiCall();
 
     // Route subagent messages to their card (messages with parent_tool_use_id)
     const parentId = message.parent_tool_use_id;
@@ -7652,11 +7945,14 @@ class ChatView extends BaseComponent {
       } else if (message.subtype === 'compact_boundary') {
         removeCompactingIndicator();
         removeThinkingIndicator();
-        const preTokens = message.compact_metadata?.pre_tokens;
-        const notice = preTokens
-          ? t('chat.compacted', { tokens: preTokens.toLocaleString() }) || `Conversation compacted (${preTokens.toLocaleString()} tokens before)`
-          : t('chat.compactedSimple') || 'Conversation compacted';
-        appendSystemNotice(notice, 'compact');
+        // An idle conversation's compaction says why, and what it came down to
+        if (!noteIdleCompacted(message)) {
+          const preTokens = message.compact_metadata?.pre_tokens;
+          const notice = preTokens
+            ? t('chat.compacted', { tokens: preTokens.toLocaleString() }) || `Conversation compacted (${preTokens.toLocaleString()} tokens before)`
+            : t('chat.compactedSimple') || 'Conversation compacted';
+          appendSystemNotice(notice, 'compact');
+        }
         // The window just emptied; without this the ring stays full until the
         // next turn's first frame reports the new prefix. The boundary says
         // what survived on CLIs new enough to report it. An older one says
@@ -7767,6 +8063,9 @@ class ChatView extends BaseComponent {
         inputTokens = frameTokens;
         updateStatusInfo();
       }
+      // A conversation that moved to a new session on a summary: its first
+      // frame is what the conversation came down to
+      if (idleResume?.divider && frameTokens > 0) noteIdleResumeSize(frameTokens);
       handleAssistantMessage(message);
       return;
     }
@@ -7840,6 +8139,8 @@ class ChatView extends BaseComponent {
       if (!contextHandoff.onTurnResult(message) && !message.is_error && (!message.subtype || message.subtype === 'success')) {
         contextHandoff.afterTurn();
       }
+      // An idle conversation's compaction ended with this turn
+      if (idleCompaction) finishIdleCompaction();
       return;
     }
   });
@@ -8517,6 +8818,7 @@ class ChatView extends BaseComponent {
     isAborting = false;
     setStreaming(false);
     if (contextHandoff.isSummarizing()) contextHandoff.onAborted();
+    if (idleCompaction) finishIdleCompaction();
   });
   unsubscribers.push(unsubError);
 
@@ -8986,6 +9288,8 @@ class ChatView extends BaseComponent {
     isAborting = false;
     // Stopped while writing the summary: the tab stays on this session.
     if (contextHandoff.isSummarizing()) contextHandoff.onAborted();
+    // The session ended under a compaction: what waited on it goes out anyway
+    if (idleCompaction) finishIdleCompaction();
     removeThinkingIndicator();
     finalizeStreamBlock();
     resolveAllPendingCards();
@@ -9730,6 +10034,9 @@ class ChatView extends BaseComponent {
         inputTokens = result.contextTokens;
         updateStatusInfo();
       }
+      // When the conversation last called the API: how long its prompt cache
+      // has left, for the idle compaction
+      if (result?.contextAt > 0) warmCompaction?.noteApiCall(result.contextAt);
 
       let msgs = rawMsgs;
       // Older main processes truncate client-side; harmless double safety for forks
@@ -9804,6 +10111,9 @@ class ChatView extends BaseComponent {
     const BATCH_BUDGET_MS = 12;
     const MIN_BATCH = 20;
     let idx = 0;
+    // The last compaction line drawn, for the idle compaction's command that
+    // the CLI records right after it (see the idle-compact branch below)
+    let lastCompactNotice = null;
 
     function renderBatch() {
       if (destroyed) return;
@@ -9827,14 +10137,33 @@ class ChatView extends BaseComponent {
 
         } else if (msg.role === 'notice') {
           const text = msg.icon === 'compact'
-            ? (msg.preTokens > 0
-              ? t('chat.compacted', { tokens: msg.preTokens.toLocaleString() })
-              : (t('chat.compactedSimple') || 'Conversation compacted'))
+            ? (msg.preTokens > 0 && msg.postTokens > 0
+              ? t('chat.compactedFromTo', { before: formatTokenCount(msg.preTokens), after: formatTokenCount(msg.postTokens) })
+              : msg.preTokens > 0
+                ? t('chat.compacted', { tokens: msg.preTokens.toLocaleString() })
+                : (t('chat.compactedSimple') || 'Conversation compacted'))
             : (msg.text || '');
           if (!text) continue;
           const el = buildSystemNotice(text, msg.icon || 'info');
           el.classList.add('history');
           fragment.appendChild(el);
+          if (msg.icon === 'compact') lastCompactNotice = { el, msg };
+
+        } else if (msg.role === 'user' && isIdleCompactCommand(msg.text)) {
+          // The compaction an idle conversation ran, which the user never
+          // typed. The CLI writes its boundary first: that line says why too,
+          // rather than a second line under it.
+          const boundary = lastCompactNotice?.msg === messages[idx - 1] ? lastCompactNotice : null;
+          if (boundary && boundary.msg.preTokens > 0 && boundary.msg.postTokens > 0) {
+            boundary.el.querySelector('.chat-system-notice-text').textContent = t('chat.idleCompactReplayedFromTo', {
+              before: formatTokenCount(boundary.msg.preTokens),
+              after: formatTokenCount(boundary.msg.postTokens),
+            });
+          } else {
+            const el = buildSystemNotice(t('chat.idleCompactReplayed'), 'compact');
+            el.classList.add('history');
+            fragment.appendChild(el);
+          }
 
         } else if (msg.role === 'user' && parseHandoffRequest(msg.text)) {
           // The old session's last prompt, which the user never typed
@@ -10095,6 +10424,7 @@ class ChatView extends BaseComponent {
         } catch (e) { /* events not ready */ }
       }
       idleHibernation?.destroy();
+      warmCompaction?.destroy();
       waitBanner.destroy();
       if (sessionId) api.chat.close({ sessionId });
       remoteChat.destroy();

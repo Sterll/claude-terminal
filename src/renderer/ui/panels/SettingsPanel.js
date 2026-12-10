@@ -1749,6 +1749,16 @@ class SettingsPanel extends BasePanel {
                     min="${MIN_HANDOFF_THRESHOLD / 1000}" step="10"
                     value="${normalizeHandoffThreshold(settings.contextHandoffThreshold) / 1000}">
                 </div>
+                <div class="settings-toggle-row">
+                  <div class="settings-toggle-label">
+                    <div>${t('settings.idleCompact')}</div>
+                    <div class="settings-toggle-desc">${t('settings.idleCompactDesc')}</div>
+                  </div>
+                  <label class="settings-toggle">
+                    <input type="checkbox" id="idle-compact-toggle" ${settings.idleCompactEnabled !== false ? 'checked' : ''}>
+                    <span class="settings-toggle-slider"></span>
+                  </label>
+                </div>
                 <div class="settings-row">
                   <div class="settings-label">
                     <div>${t('settings.chatHibernate')}</div>
@@ -2655,6 +2665,8 @@ class SettingsPanel extends BasePanel {
         : null;
       const contextHandoffToggle = document.getElementById('context-handoff-toggle');
       const newContextHandoffEnabled = contextHandoffToggle ? contextHandoffToggle.checked : settings.contextHandoffEnabled === true;
+      const idleCompactToggle = document.getElementById('idle-compact-toggle');
+      const newIdleCompactEnabled = idleCompactToggle ? idleCompactToggle.checked : settings.idleCompactEnabled !== false;
       // Typed in thousands of tokens, stored in tokens.
       const handoffThresholdInput = document.getElementById('context-handoff-threshold-input');
       const parsedHandoffThreshold = handoffThresholdInput ? parseFloat(handoffThresholdInput.value) : NaN;
@@ -2783,6 +2795,7 @@ class SettingsPanel extends BasePanel {
         maxTurns: newMaxTurns,
         contextHandoffEnabled: newContextHandoffEnabled,
         contextHandoffThreshold: newContextHandoffThreshold,
+        idleCompactEnabled: newIdleCompactEnabled,
         chatHibernateMinutes: newChatHibernateMinutes,
         chatSubagentEffort: newChatSubagentEffort,
         chatBlockWritesOutsideCwd: newChatBlockWritesOutsideCwd,

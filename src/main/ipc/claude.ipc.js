@@ -499,7 +499,12 @@ function collectLineMessages(obj) {
   // summary the CLI writes back is transcript-only (skipped above).
   if (obj.type === 'system' && obj.subtype === 'compact_boundary') {
     const meta = obj.compactMetadata || obj.compact_metadata || {};
-    push({ role: 'notice', icon: 'compact', preTokens: meta.preTokens || meta.pre_tokens || 0 });
+    push({
+      role: 'notice',
+      icon: 'compact',
+      preTokens: meta.preTokens || meta.pre_tokens || 0,
+      postTokens: meta.postTokens || meta.post_tokens || 0,
+    });
   }
 
   // Newer CLIs record a command's output here rather than as a user line
@@ -663,6 +668,18 @@ function decodeLine(buf) {
 const CONTEXT_HINTS = ['"usage"', 'ostTokens', 'ost_tokens', '"context_usage"'].map(s => Buffer.from(s));
 
 /**
+ * When a measuring line was written, in ms: the time of the conversation's
+ * last API call, which is what its prompt cache counts from (the chat's idle
+ * compaction, chat/idleCompact.js). 0 when the line carries no timestamp.
+ * @param {object} obj - A parsed transcript line
+ * @returns {number}
+ */
+function lineTime(obj) {
+  const at = typeof obj?.timestamp === 'string' ? Date.parse(obj.timestamp) : NaN;
+  return Number.isFinite(at) ? at : 0;
+}
+
+/**
  * @param {Buffer} line
  * @returns {boolean} - Whether the line is worth parsing for context occupancy
  */
@@ -692,7 +709,8 @@ function mayMeasureContext(line) {
  *
  * @param {string} filePath
  * @param {number} limit - Max messages to return; always > 0 here
- * @returns {Promise<{messages: Array, total: number|null, truncated: boolean, contextTokens: number}>}
+ * @returns {Promise<{messages: Array, total: number|null, truncated: boolean, contextTokens: number, contextAt: number}>}
+ *   `contextAt`: when the line that measured `contextTokens` was written, 0 if unknown
  */
 async function loadHistoryTail(filePath, limit) {
   return loadHistoryTailFrom((onLine) => forEachLineFromEnd(filePath, onLine), limit);
@@ -707,6 +725,7 @@ async function loadHistoryTailFrom(walkFromEnd, limit) {
   const pages = []; // messages per line, newest line first
   let collected = 0;
   let contextTokens = 0;
+  let contextAt = 0;
 
   await walkFromEnd((raw) => {
     const wantMessages = collected <= limit;
@@ -725,7 +744,10 @@ async function loadHistoryTailFrom(walkFromEnd, limit) {
     // window and are rejected by contextTokensFromMessage.
     if (contextTokens === 0) {
       const turnTokens = contextTokensFromMessage(obj);
-      if (turnTokens > 0) contextTokens = turnTokens;
+      if (turnTokens > 0) {
+        contextTokens = turnTokens;
+        contextAt = lineTime(obj);
+      }
     }
     if (wantMessages) {
       const msgs = collectLineMessages(obj);
@@ -763,7 +785,7 @@ async function loadHistoryTailFrom(walkFromEnd, limit) {
   // the walk stopped early, and the chat labels its "earlier messages" marker
   // without a count in that case. When the session fits in the window the walk
   // reached the start of the file, so the count is exact.
-  return { messages: window, total: truncated ? null : messages.length, truncated, contextTokens };
+  return { messages: window, total: truncated ? null : messages.length, truncated, contextTokens, contextAt };
 }
 
 /**
@@ -825,6 +847,7 @@ function createSequentialHistory(limit, until) {
   // is already on disk. Tracked across every line rather than the returned
   // window, so a trimmed replay still reports the real tail.
   let contextTokens = 0;
+  let contextAt = 0;
   let done = false;
 
   function onLine(line) {
@@ -834,7 +857,10 @@ function createSequentialHistory(limit, until) {
 
       // Sidechain lines are a subagent's own window, not this conversation's.
       const turnTokens = contextTokensFromMessage(obj);
-      if (turnTokens > 0) contextTokens = turnTokens;
+      if (turnTokens > 0) {
+        contextTokens = turnTokens;
+        contextAt = lineTime(obj);
+      }
 
       for (const msg of collectLineMessages(obj)) {
         total++;
@@ -867,7 +893,7 @@ function createSequentialHistory(limit, until) {
       droppedTotal += start;
       window = messages.slice(start);
     }
-    return { messages: window, total, truncated: droppedTotal > 0, contextTokens };
+    return { messages: window, total, truncated: droppedTotal > 0, contextTokens, contextAt };
   }
 
   return { onLine, result };
@@ -2195,8 +2221,8 @@ function registerClaudeHandlers() {
   // Load full session history for chat UI replay
   ipcMain.handle('chat-load-history', async (event, { projectPath, sessionId, limit, until }) => {
     try {
-      const { messages, total, truncated, contextTokens } = await loadSessionHistory(projectPath, sessionId, { limit, until });
-      return { success: true, messages, total, truncated, contextTokens };
+      const { messages, total, truncated, contextTokens, contextAt = 0 } = await loadSessionHistory(projectPath, sessionId, { limit, until });
+      return { success: true, messages, total, truncated, contextTokens, contextAt };
     } catch (err) {
       console.error('[chat-load-history] Error:', err.message);
       return { success: false, error: err.message, messages: [], total: 0, truncated: false, contextTokens: 0, ...remoteFailure(err) };
