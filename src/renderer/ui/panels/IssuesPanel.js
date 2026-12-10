@@ -1035,6 +1035,9 @@ async function loadPanel(container) {
   on(document, 'keydown', onDocumentKeydown);
   const offLinks = deps.api.issueLinks?.onChanged?.(() => loadSessionCounts());
   if (offLinks) listeners.push(offLinks);
+  // Connected or disconnected elsewhere (another window, Settings): the empty state and the switcher follow.
+  const offConnections = deps.api.issueTrackers?.onConnectionsChanged?.(() => loadConnections());
+  if (offConnections) listeners.push(offConnections);
   startPolling();
   await loadConnections();
 }

@@ -55,8 +55,12 @@ function bridgeFor(service) {
     listIssues: jest.fn(wrap((id, q, c) => service.listIssues(id, q, c))),
     getIssue: wrap((id, key) => service.getIssue(id, key), 'issue'),
     updateIssue: jest.fn(wrap((id, key, patch) => service.updateIssue(id, key, patch), 'issue')),
+    onConnectionsChanged: (fn) => { connectionListeners.add(fn); return () => connectionListeners.delete(fn); },
   };
 }
+
+// What main broadcasts after each write of the connection store.
+const connectionListeners = new Set();
 
 let dir;
 let service;
@@ -72,6 +76,7 @@ async function setup({ connect = true } = {}) {
     secrets: { get: async (a) => secrets.get(a) ?? null, set: async (a, v) => { secrets.set(a, v); }, delete: async (a) => secrets.delete(a) },
     registry: { get: (id) => (id === 'fake' ? fake : null), describe: () => describeTrackers([fake]) },
     fetch: fixture.fetch,
+    onConnectionsChanged: () => connectionListeners.forEach((fn) => fn()),
   });
   if (connect) await service.connect('fake', fixture.secret);
   api = { issueTrackers: bridgeFor(service), dialog: { openExternal: jest.fn() } };
@@ -122,6 +127,16 @@ test('without a connection it says so and leads to the settings', async () => {
   expect(root.querySelector('.issues-toolbar').hidden).toBe(true);
   root.querySelector('.issues-open-settings').click();
   expect(deps.openSettings).toHaveBeenCalledWith('tickets');
+});
+
+test('a tracker connected while the screen is open replaces the empty state, and leaving stops listening', async () => {
+  await setup({ connect: false });
+  await service.connect('fake', fixture.secret);
+  await flush();
+  expect(root.querySelector('.issues-state-title')).toBeNull();
+  expect(rowKeys().length).toBeGreaterThan(0);
+  panel.cleanup();
+  expect(connectionListeners.size).toBe(0);
 });
 
 test('a first visit lists every open ticket of the workspace, grouped by status', async () => {

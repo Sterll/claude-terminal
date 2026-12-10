@@ -173,6 +173,44 @@ describe('test', () => {
   });
 });
 
+describe('onConnectionsChanged', () => {
+  let changed;
+  beforeEach(() => {
+    changed = jest.fn();
+    service = createIssueTrackerService({ storePath, secrets, registry, fetch, onConnectionsChanged: changed });
+  });
+
+  test('is told after a connect, a disconnect and a re-check, once the store is written', async () => {
+    const seen = () => JSON.parse(fs.readFileSync(storePath, 'utf8')).connections.map((c) => c.id);
+    changed.mockImplementation(() => { changed.store = seen(); });
+    const conn = await service.connect('fake', fixture.secret);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(changed.store).toEqual([conn.id]);
+    await service.test(conn.id);
+    expect(changed).toHaveBeenCalledTimes(2);
+    await service.disconnect(conn.id);
+    expect(changed).toHaveBeenCalledTimes(3);
+    expect(changed.store).toEqual([]);
+  });
+
+  test('is not told when nothing was written', async () => {
+    await service.disconnect('fake-unknown');
+    await expect(service.connect('fake', 'not-the-key')).rejects.toBeTruthy();
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  test('a listener that throws does not fail the connect', async () => {
+    changed.mockImplementation(() => { throw new Error('window gone'); });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await expect(service.connect('fake', fixture.secret)).resolves.toMatchObject({ provider: 'fake' });
+      expect(readStore().connections).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 describe('client', () => {
   test('is built once per connection and talks to the provider', async () => {
     const conn = await service.connect('fake', fixture.secret);
@@ -182,8 +220,10 @@ describe('client', () => {
     expect(me.workspace.name).toBe('acme');
   });
 
-  test('an unknown connection is NOT_FOUND', async () => {
-    await expect(service.client('fake-unknown')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  // Not NOT_FOUND, which the UI words as "the ticket is gone": no provider was asked.
+  test('an unknown connection is NO_CONNECTION', async () => {
+    await expect(service.client('fake-unknown')).rejects.toMatchObject({ code: 'NO_CONNECTION', message: 'No connection fake-unknown' });
+    await expect(service.test('fake-unknown')).rejects.toMatchObject({ code: 'NO_CONNECTION' });
   });
 });
 
@@ -311,7 +351,7 @@ describe('reading tickets', () => {
   test('disconnecting drops the cached metadata and client', async () => {
     await service.metadata(conn.id);
     await service.disconnect(conn.id);
-    await expect(service.metadata(conn.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(service.metadata(conn.id)).rejects.toMatchObject({ code: 'NO_CONNECTION' });
   });
 });
 

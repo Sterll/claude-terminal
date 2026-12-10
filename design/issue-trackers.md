@@ -71,6 +71,8 @@ The client:
 
 Every method is async. Failures reject with an `Error` whose `code` is one of `AUTH`, `RATE_LIMITED` (with `retryAfterMs` when known), `NOT_FOUND`, `NETWORK` or `PROVIDER`; build them with `trackerError()` from `_contract.js`. The UI branches on the code: `AUTH` asks for a new key, `RATE_LIMITED` waits, `NOT_FOUND` shows the ticket as gone without unlinking it. Messages are in English, like every main-process error.
 
+The service adds one code of its own, never an adapter's: `NO_CONNECTION`, for a connection id it does not have. A ticket linked through a connection that was removed since answers with it, and the UI says the tracker is no longer connected rather than that the ticket is gone, since no provider was asked. Every write of the connection store (connect, disconnect, a re-check) is broadcast to the windows as `issue-trackers-changed`, so the Tickets tab of a session already open appears after a connect and goes after the last disconnect, without the session being reopened.
+
 `metadata()` is fetched once per connection and cached. It holds what the filter bar and the board need:
 
 - `keys`: the prefixes `fromText` accepts (`['ENG', 'OPS']`). Empty for a tracker whose references have no prefix.

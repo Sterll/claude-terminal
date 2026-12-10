@@ -1043,6 +1043,7 @@
       "rateLimited": "Terlalu banyak permintaan ke {provider}. Akan dicoba lagi sebentar lagi.",
       "network": "Tidak dapat menghubungi {provider}.",
       "notFound": "Tidak ditemukan di {provider}.",
+      "noConnection": "{provider} tidak lagi terhubung. Hubungkan kembali di pengaturan.",
       "provider": "{provider} mengembalikan galat: {message}",
       "openSettings": "Buka pengaturan",
       "updateFailed": "Tidak dapat mengubah {key}"
@@ -2601,6 +2602,7 @@
       "empty": "Belum ada tiket yang ditautkan ke sesi ini. Tautkan satu, atau sebut dengan @tickets dalam pesan.",
       "unlink": "Lepaskan",
       "loadFailed": "Gagal memuat",
+      "notConnected": "Tidak terhubung",
       "sourceManual": "ditautkan manual",
       "sourceMention": "disebut dalam pesan",
       "sourceStart": "sesi dimulai dari tiket ini",

@@ -116,6 +116,12 @@ function createTerminalTicketsButton(deps) {
       initialKey: active.td.claudeSessionId,
       getProjectId: () => active.td.project?.id || null,
       onAvailable: () => { button.hidden = false; },
+      // The last tracker was disconnected: the button goes, with its popover.
+      onUnavailable: () => {
+        close();
+        button.hidden = true;
+        badgeEl.hidden = true;
+      },
       showToast: deps.showToast,
     });
     current = { terminalId: active.terminalId, key: active.td.claudeSessionId, tab };

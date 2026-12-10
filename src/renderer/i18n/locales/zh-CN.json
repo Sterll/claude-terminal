@@ -1043,6 +1043,7 @@
       "rateLimited": "对 {provider} 的请求过多，稍后将自动重试。",
       "network": "无法连接到 {provider}。",
       "notFound": "在 {provider} 中未找到。",
+      "noConnection": "{provider} 已不再连接，请在设置中重新连接。",
       "provider": "{provider} 返回错误：{message}",
       "openSettings": "打开设置",
       "updateFailed": "无法修改 {key}"
@@ -2601,6 +2602,7 @@
       "empty": "本次会话尚未关联工单。可以手动关联，或在消息中用 @tickets 提及。",
       "unlink": "取消关联",
       "loadFailed": "无法加载",
+      "notConnected": "未连接",
       "sourceManual": "手动关联",
       "sourceMention": "在消息中提及",
       "sourceStart": "从此工单开始的会话",

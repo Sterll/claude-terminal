@@ -58,6 +58,13 @@ const ASSIGNEE_NONE = 'none';
  */
 const ERROR_CODES = Object.freeze(['AUTH', 'RATE_LIMITED', 'NOT_FOUND', 'NETWORK', 'PROVIDER']);
 
+/**
+ * Not an adapter code: the service's own, for a connection id it does not
+ * have (disconnected since a ticket was linked through it). No provider was
+ * asked, so it must not read as NOT_FOUND, "the ticket is gone".
+ */
+const NO_CONNECTION = 'NO_CONNECTION';
+
 const LIMITS = Object.freeze({
   defaultPageSize: 50,
   maxPageSize: 100,
@@ -583,6 +590,7 @@ module.exports = {
   ASSIGNEE_ME,
   ASSIGNEE_NONE,
   ERROR_CODES,
+  NO_CONNECTION,
   LIMITS,
   isProviderId,
   formatRef,

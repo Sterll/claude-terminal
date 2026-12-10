@@ -16,6 +16,7 @@ const { t } = require('../../../i18n');
 const { escapeHtml } = require('../../../utils');
 const issueView = require('../../panels/issues/issueView');
 const { sourceLabel } = require('./ticketsTab');
+const { NO_CONNECTION } = require('../../../../shared/issue-trackers');
 
 const ICONS = {
   dismiss: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
@@ -36,7 +37,7 @@ function linkedRowHtml(link, hit) {
        ${issueView.priorityIcon(issue.priority)}
        ${issue.assignee ? issueView.avatarHtml(issue.assignee, 'issue-avatar-sm') : ''}
        ${issueView.progressHtml(issue.subIssues)}`
-    : `<span>${escapeHtml(hit?.error ? t('chat.tickets.loadFailed') : t('tickets.panel.loading'))}</span>`;
+    : `<span>${escapeHtml(!hit?.error ? t('tickets.panel.loading') : t(hit.error.code === NO_CONNECTION ? 'chat.tickets.notConnected' : 'chat.tickets.loadFailed'))}</span>`;
   return `<div class="chat-side-ticket" data-ref="${escapeHtml(link.ref)}" role="button" tabindex="0" title="${escapeHtml(t('chat.side.showInTicketsTab'))}">
       ${issue ? issueView.stateDot(issue.state) : '<span class="issue-state" data-category="backlog"></span>'}
       <div class="chat-side-ticket-main">

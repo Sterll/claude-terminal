@@ -586,8 +586,8 @@ class ChatView extends BaseComponent {
   // background do not each read a transcript, git and GitHub at startup.
   if (!project.isCloud) gitTab.probeWhenOnScreen(chatView);
 
-  // The tickets this session works on (chat/ticketsTab.js). Shown once a
-  // tracker is connected. Keyed by the CLI session id; a new tab has none yet,
+  // The tickets this session works on (chat/ticketsTab.js). Shown while a
+  // tracker is connected, following connects and disconnects. Keyed by the CLI session id; a new tab has none yet,
   // so it starts provisional and moves when the CLI names the session.
   const ticketsPanelEl = chatView.querySelector('.session-tickets-panel');
   const ticketsTabBtn = chatView.querySelector('.chat-tab[data-tab="tickets"]');
@@ -604,6 +604,12 @@ class ChatView extends BaseComponent {
     onAvailable: () => {
       ticketsTabBtn.hidden = false;
       tabbarEl.hidden = false;
+      updateSideTickets();
+    },
+    // The last tracker was disconnected in Settings: the tab goes, and a reader on it goes back to the conversation.
+    onUnavailable: () => {
+      ticketsTabBtn.hidden = true;
+      if (activeChatTab === 'tickets') switchChatTab('conversation');
       updateSideTickets();
     },
     showToast: (opts) => require('./Toast').showToast(opts),
