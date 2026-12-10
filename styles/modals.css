@@ -2729,3 +2729,20 @@ mark.qp-hl {
   flex-shrink: 0;
   white-space: nowrap;
 }
+
+/* The dialog that puts a conversation on hold (terminal/sessionWait.js). */
+.session-wait-hint {
+  margin: 6px 0 0 24px;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.session-wait-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-sm);
+}
+
+.session-wait-error[hidden] {
+  display: none;
+}

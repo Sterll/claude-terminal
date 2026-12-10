@@ -452,7 +452,7 @@ class ShortcutsManager extends BasePanel {
     registerShortcut(this.getShortcutKey('closeTerminal'), () => {
       const currentId = this._ctx.terminalsState.get().activeTerminal;
       if (currentId) {
-        this._ctx.TerminalManager.closeTerminal(currentId);
+        this._ctx.TerminalManager.closeTerminal(currentId, { closedBy: 'user' });
       }
     }, { global: true });
 

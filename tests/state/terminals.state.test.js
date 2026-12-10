@@ -24,6 +24,10 @@ const {
   markTabSend,
   clearTabSend,
   tabWaitMatches,
+  CLOSED_TAB_TTL_MS,
+  getClosedTab,
+  getClosedTabs,
+  clearClosedTabs,
   waitForTabStatus: waitForTab,
   waitForAnyTabStatus: waitForAny,
   appendTerminalOutput,
@@ -41,6 +45,7 @@ function resetState() {
 beforeEach(() => {
   jest.clearAllMocks();
   resetState();
+  clearClosedTabs();
 });
 
 // ── Initial State ──
@@ -165,6 +170,88 @@ describe('removeTerminal', () => {
     addTerminal(1, { projectIndex: 0 });
     removeTerminal(999);
     expect(getTerminals().size).toBe(1);
+  });
+});
+
+// ── Closed-tab trace ──
+
+describe('closed-tab trace', () => {
+  test('remembers who closed a tab and when', () => {
+    addTerminal(1, { tabId: 'tab_x', projectIndex: 0 });
+    const before = Date.now();
+    removeTerminal(1, { closedBy: 'mcp' });
+
+    const trace = getClosedTab('tab_x');
+    expect(trace).toEqual({ tabId: 'tab_x', closedAt: expect.any(String), closedBy: 'mcp' });
+    expect(Date.parse(trace.closedAt)).toBeGreaterThanOrEqual(before);
+  });
+
+  test('a close with no reason is recorded as unknown, never as the user', () => {
+    addTerminal(1, { tabId: 'tab_x', projectIndex: 0 });
+    removeTerminal(1);
+    expect(getClosedTab('tab_x').closedBy).toBe('unknown');
+  });
+
+  test('a terminal without a tabId leaves no trace', () => {
+    addTerminal(1, { projectIndex: 0, type: 'file' });
+    removeTerminal(1, { closedBy: 'user' });
+    expect(getClosedTabs()).toEqual([]);
+  });
+
+  test('forgets a tab once the TTL has passed', () => {
+    addTerminal(1, { tabId: 'tab_old', projectIndex: 0 });
+    removeTerminal(1, { closedBy: 'user' });
+    const closedAt = Date.parse(getClosedTab('tab_old').closedAt);
+
+    expect(getClosedTab('tab_old', closedAt + CLOSED_TAB_TTL_MS - 1)).not.toBeNull();
+    expect(getClosedTab('tab_old', closedAt + CLOSED_TAB_TTL_MS)).toBeNull();
+    // Expired traces are dropped, not just hidden.
+    expect(getClosedTabs()).toEqual([]);
+  });
+
+  test('expires on the real clock too', () => {
+    jest.useFakeTimers({ now: new Date('2026-12-08T12:00:00Z') });
+    try {
+      addTerminal(1, { tabId: 'tab_a', projectIndex: 0 });
+      removeTerminal(1, { closedBy: 'user' });
+      jest.advanceTimersByTime(CLOSED_TAB_TTL_MS / 2);
+      addTerminal(2, { tabId: 'tab_b', projectIndex: 0 });
+      removeTerminal(2, { closedBy: 'exit' });
+      expect(getClosedTabs().map(t => t.tabId)).toEqual(['tab_a', 'tab_b']);
+
+      jest.advanceTimersByTime(CLOSED_TAB_TTL_MS / 2);
+      expect(getClosedTabs().map(t => t.tabId)).toEqual(['tab_b']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('hands out copies, so a reader cannot rewrite the trace', () => {
+    addTerminal(1, { tabId: 'tab_x', projectIndex: 0 });
+    removeTerminal(1, { closedBy: 'mcp' });
+    getClosedTab('tab_x').closedBy = 'user';
+    getClosedTabs()[0].closedBy = 'user';
+    expect(getClosedTab('tab_x').closedBy).toBe('mcp');
+  });
+
+  test('the bulk removals pass their reason on', () => {
+    addTerminal(1, { tabId: 'tab_a', projectIndex: 0 });
+    addTerminal(2, { tabId: 'tab_b', projectIndex: 1 });
+    killTerminalsForProject(0, null, { closedBy: 'project-removed' });
+    clearAllTerminals(null, { closedBy: 'shutdown' });
+
+    expect(getClosedTab('tab_a').closedBy).toBe('project-removed');
+    expect(getClosedTab('tab_b').closedBy).toBe('shutdown');
+  });
+
+  test('the bulk removals default to unknown', () => {
+    addTerminal(1, { tabId: 'tab_a', projectIndex: 0 });
+    addTerminal(2, { tabId: 'tab_b', projectIndex: 1 });
+    killTerminalsForProject(0, null);
+    clearAllTerminals(null);
+
+    expect(getClosedTab('tab_a').closedBy).toBe('unknown');
+    expect(getClosedTab('tab_b').closedBy).toBe('unknown');
   });
 });
 
@@ -675,9 +762,19 @@ describe('phase 2 — subscribe-based wait (single tab)', () => {
   test('a tab closed during the wait ends it with status closed', async () => {
     addTerminal(1, { tabId: 'tab_x', status: 'working', mode: 'chat' });
     const p = waitForTab('tab_x', { timeoutMs: 5000 });
-    setTimeout(() => removeTerminal(1), 20);
+    setTimeout(() => removeTerminal(1, { closedBy: 'mcp' }), 20);
     const r = await p;
-    expect(r).toEqual({ ok: true, tabId: 'tab_x', status: 'closed', timedOut: false });
+    expect(r).toEqual({
+      ok: true, tabId: 'tab_x', status: 'closed', timedOut: false,
+      closedBy: 'mcp', closedAt: getClosedTab('tab_x').closedAt,
+    });
+  });
+
+  test('a tab already closed answers with its trace instead of Tab not found', async () => {
+    addTerminal(1, { tabId: 'tab_x', status: 'working', mode: 'chat' });
+    removeTerminal(1, { closedBy: 'user' });
+    const r = await waitForTab('tab_x', { timeoutMs: 5000 });
+    expect(r).toMatchObject({ ok: true, tabId: 'tab_x', status: 'closed', timedOut: false, closedBy: 'user' });
   });
 
   test('waits for the close alone when only closed is targeted', async () => {
@@ -755,8 +852,23 @@ describe('phase 2 — subscribe-based wait (any)', () => {
     const p = waitForAny(['tab_a', 'tab_b'], { timeoutMs: 5000 });
     setTimeout(() => removeTerminal(2), 20);
     const r = await p;
-    expect(r).toEqual({ ok: true, tabId: 'tab_b', status: 'closed', timedOut: false });
+    expect(r).toMatchObject({ ok: true, tabId: 'tab_b', status: 'closed', timedOut: false, closedBy: 'unknown' });
     expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  test('a watched tab already closed ends the wait with its trace', async () => {
+    addTerminal(1, { tabId: 'tab_a', status: 'working', mode: 'chat' });
+    addTerminal(2, { tabId: 'tab_b', status: 'working', mode: 'chat' });
+    removeTerminal(2, { closedBy: 'exit' });
+    const r = await waitForAny(['tab_a', 'tab_b'], { timeoutMs: 5000 });
+    expect(r).toMatchObject({ ok: true, tabId: 'tab_b', status: 'closed', closedBy: 'exit' });
+  });
+
+  test('an id with no trace still fails, even beside a traced one', async () => {
+    addTerminal(1, { tabId: 'tab_b', status: 'working', mode: 'chat' });
+    removeTerminal(1, { closedBy: 'user' });
+    const r = await waitForAny(['tab_b', 'tab_typo'], { timeoutMs: 5000 });
+    expect(r).toMatchObject({ ok: false, error: 'Tab not found: tab_typo' });
   });
 
   test('fails at once on an id that is unknown when the wait starts', async () => {

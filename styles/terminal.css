@@ -899,6 +899,14 @@
   animation: none;
 }
 
+/* A turn that finished while the tab was not on screen: the green of a
+   session at rest, as a ring, until the tab is opened. The quietest of the
+   three, and background work still running for it outranks it. */
+.terminal-tab.attention-result .status-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--success);
+}
+
 /* Off-screen tabs are the ones that need it most: tint them so they read
    from across the strip, not only from their dot. */
 .terminal-tab.attention-input:not(.active) {
@@ -909,6 +917,37 @@
 .terminal-tab.attention-error:not(.active) {
   background: rgba(var(--danger-rgb), 0.08);
   border-bottom-color: rgba(var(--danger-rgb), 0.6);
+}
+
+/* A conversation on hold until a date (services/SessionWaits.js): a clock in
+   place of the dot. A turn running, background work, a question or an error
+   still say more, so each keeps its own mark. */
+.terminal-tab.waits-until:not(.status-working):not(.background-running):not(.attention-input):not(.attention-error) .status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 0;
+  background: var(--text-secondary);
+  box-shadow: none;
+  animation: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 6.5V12l3.5 2.2'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 6.5V12l3.5 2.2'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Its date has come: the user resumes it, so it reads as a tab waiting on them. */
+.terminal-tab.wait-due:not(.status-working) .status-dot {
+  position: relative;
+  background: var(--info);
+  box-shadow: none;
+  animation: none;
+}
+
+.terminal-tab.wait-due:not(.status-working) .status-dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 2px solid var(--info);
+  border-radius: 50%;
+  animation: attention-ring 1.6s ease-out infinite;
 }
 
 /* Terminal Loading Overlay */

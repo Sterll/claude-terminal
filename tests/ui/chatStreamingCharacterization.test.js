@@ -273,4 +273,126 @@ describe('chat streaming lifecycle (characterization)', () => {
       expect(wrapper.querySelectorAll('.chat-tool-card')).toHaveLength(mainToolCards);
     });
   });
+
+  // ── Background agents past their turn ──
+
+  describe('a subagent the view has no card for', () => {
+    // A background agent keeps streaming after the turn that launched it has
+    // ended, and that end drops its card's entry; a restored tab never had
+    // one. Its frames used to be drawn as the session's own, below an open
+    // question, pushing it out of view.
+    const subFrame = (event, id = 'toolu_bg') => emit({ type: 'stream_event', parent_tool_use_id: id, event });
+    const subTool = (toolId, name = 'Bash', id = 'toolu_bg') =>
+      subFrame({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: toolId, name } }, id);
+    const cards = () => [...wrapper.querySelectorAll('.chat-subagent-card')];
+
+    // The Agent call's result also goes looking for a plain tool card and
+    // says so when it finds none; that is not what is under test here.
+    beforeEach(() => { jest.spyOn(console, 'warn').mockImplementation(() => {}); });
+    afterEach(() => { console.warn.mockRestore(); });
+
+    const launchAndEndTurn = () => {
+      streamEvent({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_bg', name: 'Agent' } });
+      streamEvent({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ subagent_type: 'general-purpose', description: 'Fix the review', prompt: 'p', run_in_background: true }) } });
+      streamEvent({ type: 'content_block_stop', index: 0 });
+      emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_bg', content: 'Async agent launched successfully.' }] } });
+      listeners.onDone({ sessionId, interrupted: false });
+    };
+
+    it('opens a card for it instead of drawing its tools in the transcript', () => {
+      launchAndEndTurn();
+      const mainToolCards = wrapper.querySelectorAll('.chat-tool-card').length;
+      const before = cards().length;
+
+      subTool('toolu_sub1');
+      subTool('toolu_sub2', 'Read');
+
+      expect(wrapper.querySelectorAll('.chat-tool-card')).toHaveLength(mainToolCards);
+      expect(cards()).toHaveLength(before + 1);
+      expect(cards().pop().querySelectorAll('.sa-tool')).toHaveLength(2);
+    });
+
+    it('keeps its text out of the main thread', () => {
+      launchAndEndTurn();
+      const replies = wrapper.querySelectorAll('.chat-msg-assistant').length;
+
+      emit({ type: 'assistant', parent_tool_use_id: 'toolu_bg', message: { content: [{ type: 'text', text: 'Waiting for CI before the next step.' }] } });
+
+      expect(wrapper.querySelectorAll('.chat-msg-assistant')).toHaveLength(replies);
+      expect(wrapper.querySelector('.chat-messages').textContent).not.toMatch(/Waiting for CI/);
+    });
+
+    it('names it from the background-task records, which survive a restart', () => {
+      require('../../src/renderer/state/backgroundTasks.state').taskStarted({
+        taskId: 'task-1', sessionId, toolUseId: 'toolu_restored', subagentType: 'general-purpose', description: 'Implement ENG-101',
+      });
+
+      subTool('toolu_sub', 'Bash', 'toolu_restored');
+
+      const card = cards().pop();
+      expect(card.querySelector('.chat-subagent-type').textContent).toBe('general-purpose');
+      expect(card.querySelector('.chat-subagent-desc').textContent).toBe('Implement ENG-101');
+    });
+
+    it('calls it a background agent when nothing is known of it', () => {
+      subTool('toolu_sub', 'Bash', 'toolu_unknown');
+
+      expect(cards().pop().querySelector('.chat-subagent-type').textContent).toBe('Background agent');
+    });
+
+    it('opens no card for a frame that shows nothing', () => {
+      subFrame({ type: 'ping' }, 'toolu_quiet');
+      emit({ type: 'user', parent_tool_use_id: 'toolu_quiet', message: { content: [{ type: 'tool_result', tool_use_id: 'x', content: 'ok' }] } });
+
+      expect(cards()).toHaveLength(0);
+      expect(wrapper.querySelectorAll('.chat-tool-card')).toHaveLength(0);
+    });
+
+    it('leaves the footer as it was: the session is not the one working', () => {
+      listeners.onPermissionRequest({ sessionId, requestId: 'r1', toolName: 'AskUserQuestion', input: { questions: [{ question: 'Q?', options: [{ label: 'A' }] }] } });
+      const dot = wrapper.querySelector('.chat-status-dot').className;
+
+      subTool('toolu_sub', 'Bash', 'toolu_unknown');
+
+      expect(wrapper.querySelector('.chat-status-dot').className).toBe(dot);
+      // The question is still the last thing the session itself said.
+      const items = [...wrapper.querySelector('.chat-messages').children];
+      const question = items.findIndex(el => el.classList.contains('chat-question-card'));
+      expect(question).toBeGreaterThanOrEqual(0);
+      expect(items.slice(question + 1).every(el => el.classList.contains('chat-subagent-card'))).toBe(true);
+    });
+
+    it('closes its card when the task says it ended, and stays closed', () => {
+      subTool('toolu_sub', 'Bash', 'toolu_unknown');
+      const card = cards().pop();
+
+      emit({ type: 'system', subtype: 'task_notification', task_id: 'task-9', tool_use_id: 'toolu_unknown', status: 'completed', summary: 'done' });
+      subTool('toolu_late', 'Bash', 'toolu_unknown');
+
+      expect(card.classList.contains('done')).toBe(true);
+      expect(card.querySelectorAll('.sa-tool')).toHaveLength(1);
+      expect(cards()).toHaveLength(1);
+    });
+
+    it('is not closed by the end of a turn, since it is not the turn\'s', () => {
+      subTool('toolu_sub', 'Bash', 'toolu_unknown');
+      const card = cards().pop();
+
+      // A turn ends on its result; the stream, and `chat-done`, go on.
+      emit({ type: 'result', subtype: 'success', result: 'done' });
+      subTool('toolu_sub2', 'Read', 'toolu_unknown');
+
+      expect(card.classList.contains('done')).toBe(false);
+      expect(card.querySelectorAll('.sa-tool')).toHaveLength(2);
+    });
+
+    it('is closed when the stream ends, since no frame can reach it after', () => {
+      subTool('toolu_sub', 'Bash', 'toolu_unknown');
+      const card = cards().pop();
+
+      listeners.onDone({ sessionId, interrupted: false });
+
+      expect(card.classList.contains('done')).toBe(true);
+    });
+  });
 });

@@ -314,6 +314,26 @@ function renderBgTaskCard(toolName, input, overrideState) {
 }
 
 const renderers = {
+  // A session putting itself on hold until a date (shared/session-wait.js):
+  // the date it asked for, the user's way, and why. The banner above the
+  // composer (chat/waitBanner.js) is where it is changed or lifted.
+  SessionWaitUntil(input) {
+    const { parseWaitDate } = require('../../shared/session-wait');
+    const { waitDateLabel } = require('../ui/components/terminal/sessionWait');
+    const date = parseWaitDate(input.until || '');
+    const label = date ? waitDateLabel(date) : String(input.until || '');
+    const reason = input.reason || '';
+    return `
+      <div class="chat-special-card chat-wakeup-card">
+        <div class="chat-special-icon">${ICONS.clock}</div>
+        <div class="chat-special-body">
+          <div class="chat-special-title">${escHtml(tr('sessionWait.until', 'Waits until {date}', { date: label }))}</div>
+          ${reason ? `<div class="chat-special-desc">${escHtml(reason)}</div>` : ''}
+        </div>
+      </div>
+    `;
+  },
+
   ScheduleWakeup(input) {
     const delay = Number(input.delaySeconds) || 0;
     const wakeAt = Date.now() + delay * 1000;
@@ -534,6 +554,9 @@ const TOOL_DEFS = {
   // MCP notification tool shipped by Claude Terminal — reuse the same card.
   'mcp__claude-terminal__notification_send': {
     category: 'notify', icon: ICONS.bell, detail: detailFns.notification, render: renderers.PushNotification,
+  },
+  'mcp__claude-terminal__session_wait_until': {
+    category: 'notify', icon: ICONS.clock, render: renderers.SessionWaitUntil,
   },
 
   // Skills / discovery

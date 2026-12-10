@@ -232,7 +232,7 @@ describe('the compaction window set by the context handoff', () => {
 });
 
 describe('remote sessions', () => {
-  async function startRemote(overrides = {}) {
+  async function startRemote(overrides = {}, sessionExtra = {}) {
     const pending = pendingStream();
     let child = null;
     const query = jest.fn(({ options }) => {
@@ -248,9 +248,18 @@ describe('remote sessions', () => {
     });
     mockSpawn.mockImplementation(() => fakeChild());
     const harness = loadChatService(query);
-    await harness.service.startSession({ cwd: URI, projectId: 'r1', accountId: null, prompt: 'hi', sessionId: 's-remote', remote: { ...REMOTE, ...overrides } });
+    await harness.service.startSession({ cwd: URI, projectId: 'r1', accountId: null, prompt: 'hi', sessionId: 's-remote', remote: { ...REMOTE, ...overrides }, ...sessionExtra });
     return { ...harness, query, pending, child: () => child };
   }
+
+  test('a remote tab is not asked for session_wait_until, which its CLI does not have', async () => {
+    const { query } = await startRemote({}, { tabId: 't-remote' });
+    const { hooks, systemPrompt } = query.mock.calls[0][0].options;
+    // UserWaitGuard only: no dated-wait Stop check sending the turn back.
+    expect(hooks.Stop).toHaveLength(1);
+    expect(systemPrompt.append).toMatch(/AskUserQuestion/);
+    expect(systemPrompt.append).not.toMatch(/session_wait_until/);
+  });
 
   test('only a remote session carries spawnClaudeCodeProcess, with the local home as cwd', async () => {
     const { query } = await startRemote();
