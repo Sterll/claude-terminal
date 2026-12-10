@@ -336,6 +336,46 @@ describe('chat transcript rendering (characterization)', () => {
       });
     });
 
+    describe('a card mixing a single-choice and a multiple-choice question', () => {
+      const ask = () => listeners.onPermissionRequest({
+        sessionId,
+        requestId: 'req-mix',
+        toolName: 'AskUserQuestion',
+        input: { questions: [
+          { question: 'Which plan?', options: [{ label: 'Free' }, { label: 'Pro' }] },
+          { question: 'Which regions?', multiSelect: true, options: [{ label: 'EU' }, { label: 'US' }, { label: 'Asia' }] },
+        ] },
+      });
+      const group = (step) => wrapper.querySelector(`.chat-question-group[data-step="${step}"]`);
+      const option = (step, label) => group(step).querySelector(`.chat-question-option[data-label="${label}"]`);
+      const selected = (step) => Array.from(group(step).querySelectorAll('.chat-question-option.selected')).map(b => b.dataset.label);
+
+      it('keeps one answer for the single-choice question, however many options are clicked', () => {
+        ask();
+        option(0, 'Free').click();
+        option(0, 'Pro').click();
+
+        expect(selected(0)).toEqual(['Pro']);
+      });
+
+      it('lets the multiple-choice question keep several answers', () => {
+        ask();
+        option(1, 'EU').click();
+        option(1, 'Asia').click();
+
+        expect(selected(1)).toEqual(['EU', 'Asia']);
+      });
+
+      it('leaves the other question alone when one is answered', () => {
+        ask();
+        option(1, 'US').click();
+        option(0, 'Free').click();
+
+        expect(selected(1)).toEqual(['US']);
+        expect(selected(0)).toEqual(['Free']);
+      });
+    });
+
     it('ignores a prompt addressed to another session', () => {
       listeners.onPermissionRequest({
         sessionId: 'some-other-session',
