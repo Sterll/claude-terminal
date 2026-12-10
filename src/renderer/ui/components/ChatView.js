@@ -3652,6 +3652,46 @@ class ChatView extends BaseComponent {
 
   let sendLock = false;
 
+  // Messages handed over from outside (sendMessage: tab_send, terminal_send_command,
+  // a dated wait that resumes) while the previous send still holds the lock,
+  // which spans its awaits (opening the session, enhancing the prompt).
+  // handleSend drops a send that finds the lock taken, and the caller was told
+  // it went: two messages reaching a tab together lost the second. They wait
+  // here and go in order once the lock is free.
+  const lockedSends = [];
+
+  function releaseSendLock() {
+    sendLock = false;
+    if (lockedSends.length) queueMicrotask(drainLockedSends);
+  }
+
+  function drainLockedSends() {
+    if (destroyed) { lockedSends.length = 0; return; }
+    if (sendLock || !lockedSends.length) return;
+    const next = lockedSends.shift();
+    sendFromOutside(next.text, next.images, next.mentions, next.background);
+    // handleSend takes the lock before its first await. A message it answers
+    // without taking it (a local command such as /mcp, an empty text) is
+    // followed by no release, so go on to the next one here.
+    if (!sendLock && lockedSends.length) queueMicrotask(drainLockedSends);
+  }
+
+  function sendFromOutside(text, images, mentions, inBackground) {
+    for (const img of images) {
+      attachments.push({ base64: img.base64, mediaType: img.mediaType, name: img.name || 'visual', dataUrl: '' });
+    }
+    for (const m of mentions) {
+      pendingMentions.push(m);
+    }
+    keepUserSelection = inBackground;
+    try {
+      setInputText(text);
+      handleSend();
+    } finally {
+      keepUserSelection = false;
+    }
+  }
+
   let _forceParallelTask = false;
 
   async function handleSend() {
@@ -3812,7 +3852,7 @@ class ChatView extends BaseComponent {
     // session that comes next, and opens it once the summary is in.
     if (contextHandoff.isSummarizing()) {
       contextHandoff.hold({ text: enhancedText, images: imagesPayload, documents: documentsPayload, mentions: resolvedMentions, userMessageUuid: userMsgUuid });
-      sendLock = false;
+      releaseSendLock();
       return;
     }
 
@@ -3975,7 +4015,7 @@ class ChatView extends BaseComponent {
       appendError(err.message);
       if (!isStreaming) setStreaming(false);
     } finally {
-      sendLock = false;
+      releaseSendLock();
     }
 
     if (destroyed) return;
@@ -10273,19 +10313,12 @@ class ChatView extends BaseComponent {
      *   synchronous part of handleSend can move the caret, hence the flag's span.
      */
     sendMessage(text, images = [], mentions = [], { background: inBackground = false } = {}) {
-      for (const img of images) {
-        attachments.push({ base64: img.base64, mediaType: img.mediaType, name: img.name || 'visual', dataUrl: '' });
+      // Behind the one in flight, and behind any already waiting: order holds.
+      if (sendLock || lockedSends.length) {
+        lockedSends.push({ text, images, mentions, background: inBackground });
+        return;
       }
-      for (const m of mentions) {
-        pendingMentions.push(m);
-      }
-      keepUserSelection = inBackground;
-      try {
-        setInputText(text);
-        handleSend();
-      } finally {
-        keepUserSelection = false;
-      }
+      sendFromOutside(text, images, mentions, inBackground);
     },
     addMentionChip(type, data) {
       // From outside (a file added from the explorer): it lands in the composer,
