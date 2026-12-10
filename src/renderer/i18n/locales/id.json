@@ -2637,7 +2637,8 @@
       "filterClear": "Hapus filter"
     },
     "tabTickets": "Tiket",
-    "mentionTickets": "Tiket"
+    "mentionTickets": "Tiket",
+    "mentionTicketsNoTracker": "Belum ada pelacak tiket yang terhubung. Hubungkan di Pengaturan, Tiket."
   },
   "hooks": {
     "consent": {

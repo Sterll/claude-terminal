@@ -2637,7 +2637,8 @@
       "filterClear": "Limpar o filtro"
     },
     "tabTickets": "Tickets",
-    "mentionTickets": "Tickets"
+    "mentionTickets": "Tickets",
+    "mentionTicketsNoTracker": "Nenhum gerenciador de tickets conectado. Conecte um em Configurações, Tickets."
   },
   "hooks": {
     "consent": {

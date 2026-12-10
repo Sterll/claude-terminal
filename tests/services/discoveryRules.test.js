@@ -263,10 +263,14 @@ describe('ticketTracker rule', () => {
     expect(await ticketTracker.condition({ project: { path: '/p' } }, c)).toBe(false);
   });
 
-  test('a connected tracker, or a visit to Tickets, means it is known', async () => {
-    expect(await ticketTracker.isUsed(ctx({ api: { issueTrackers: { connections: async () => ({ ok: true, connections: [{ id: 'l' }] }) } } }))).toBe(true);
-    expect(await ticketTracker.isUsed(ctx({ api: { issueTrackers: { connections: async () => ({ ok: true, connections: [] }) } } }))).toBe(false);
-    expect(ticketTracker.usedWhen).toContain('tab:tickets');
+  test('only a connected tracker means it is known, not a visit to the empty Tickets screen', async () => {
+    const using = (connections) => ticketTracker.isUsed(ctx({ api: { issueTrackers: { connections: async () => ({ ok: true, connections }) } } }));
+    expect(await using([{ id: 'l', available: true }])).toBe(true);
+    expect(await using([])).toBe(false);
+    // A connection whose adapter this build lacks is no tracker.
+    expect(await using([{ id: 'l', available: false }])).toBe(false);
+    // The Tickets screen is pinned by default and, with no tracker, only says so.
+    expect(ticketTracker.usedWhen || []).not.toContain('tab:tickets');
     expect(ticketTracker.action).toEqual({ type: 'setting', tab: 'tickets' });
   });
 });

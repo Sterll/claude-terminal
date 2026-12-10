@@ -515,7 +515,8 @@ const CHAPTERS = [
           fr: 'Connectez Linear dans Réglages, Tickets. Démarrez une session depuis un ticket (avec sa branche), citez-en un avec @tickets, et l\'application propose de lier ceux qu\'elle détecte dans la conversation.',
           en: 'Connect Linear in Settings, Tickets. Start a session from a ticket (with its branch), cite one with @tickets, and the app offers to link the ones it detects in the conversation.',
         },
-        action: { tab: 'tickets' },
+        // Where the text says to go: the Tickets screen only says no tracker is connected yet.
+        action: { settings: 'tickets' },
       },
       {
         id: 'cost',
