@@ -114,3 +114,23 @@ test('cancelling moves nothing', async () => {
   expect(setProjectAccount).not.toHaveBeenCalled();
   expect(big.chatView.switchAccount).not.toHaveBeenCalled();
 });
+
+test('the dialog names the account the tab moves to and says what the button does', async () => {
+  const { getAccounts } = require('../../src/renderer/state/accounts.state');
+  getAccounts.mockReturnValueOnce([{ id: 'acc-team', name: 'Team' }]);
+  mockTerminals = [chatTab({ tokens: 400000 })];
+
+  const pending = applyProjectAccount('p1', 'acc-team');
+  await flush();
+
+  expect(dialog().querySelector('.modal-header h3').textContent).toBe('Switch to Team');
+  expect(confirmButton().textContent.trim()).toBe('Switch account');
+  // One conversation is one conversation, not "1 conversation(s)".
+  expect(dialog().querySelector('.account-switch-scope').textContent)
+    .toBe('The running conversation will restart on the new account and pick up where it stopped.');
+  // The cost sits in its own chip rather than mid-sentence.
+  expect(dialog().querySelector('.account-carry-cost').textContent).toBe('400k uncached');
+
+  dialog().querySelector('[data-action="cancel"]').click();
+  await expect(pending).resolves.toBe(false);
+});
