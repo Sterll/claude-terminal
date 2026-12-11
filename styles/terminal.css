@@ -2507,6 +2507,17 @@ mark.md-search-hit.md-search-current {
   height: 13px;
 }
 
+/* A teleport tab before its local copy exists: clicking says why it waits. */
+.terminal-tab:hover .tab-mode-toggle.is-waiting {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tab-mode-toggle.is-waiting:hover {
+  color: var(--text-tertiary);
+  background: none;
+}
+
 body.hide-tab-mode-toggle .tab-mode-toggle {
   display: none !important;
 }

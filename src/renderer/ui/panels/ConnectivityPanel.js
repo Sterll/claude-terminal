@@ -1,7 +1,12 @@
 /**
  * ConnectivityPanel
- * Unified "Connectivity" tab — merges Local Wi-Fi (RemotePanel) and
- * Cloud relay (CloudPanel) into a single panel with sub-tabs.
+ * Unified "Connectivity" tab: merges Local Wi-Fi (RemotePanel), the
+ * self-hosted relay (CloudPanel) and claude.ai (ClaudeRemotePanel) into a
+ * single panel with sub-tabs.
+ *
+ * The relay's sub-tab used to read "Cloud", which users took for Claude's own
+ * cloud: someone whose sessions live on claude.ai/code went there to find
+ * them. It now says "Relay", and claude.ai/code sessions are under claude.ai.
  */
 
 const { t } = require('../../i18n');
@@ -29,7 +34,7 @@ function buildHtml(settings) {
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
           </svg>
-          <span>${t('connectivity.cloudTab', 'Cloud')}</span>
+          <span>${t('connectivity.cloudTab')}</span>
         </button>
         <button class="cn-tab ${_activeSubTab === 'claude' ? 'active' : ''}" data-cn-tab="claude">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -79,14 +84,20 @@ function setupHandlers(context) {
       });
 
       // The mirror count and the last error go stale while the tab is hidden.
-      if (target === 'claude') ClaudeRemotePanel.refresh();
+      if (target === 'claude') {
+        ClaudeRemotePanel.refresh();
+        ClaudeRemotePanel.refreshCloudSessions();
+      }
     });
   });
 
-  // Setup both sub-panels
+  // Setup the sub-panels
   RemotePanel.setupHandlers(context);
   CloudPanel.setupHandlers(context);
   ClaudeRemotePanel.setupHandlers(context);
+  // The claude.ai/code list is a network read with the account's token: only
+  // when its sub-tab is the one showing.
+  if (_activeSubTab === 'claude') ClaudeRemotePanel.refreshCloudSessions();
 }
 
 function cleanup() {
@@ -101,4 +112,12 @@ function openCloudConflicts() {
   document.querySelector('#cp-conflicts')?.scrollIntoView?.({ block: 'center' });
 }
 
-module.exports = { openCloudConflicts, buildHtml, setupHandlers, cleanup };
+/** Connectivity → claude.ai, scrolled to the claude.ai/code session list. */
+function openClaudeSessions() {
+  _activeSubTab = 'claude';
+  document.querySelector('.nav-tab[data-tab="connectivity"]')?.click();
+  document.querySelector('[data-cn-tab="claude"]')?.click();
+  document.querySelector('#crp-cloud-section')?.scrollIntoView?.({ block: 'start' });
+}
+
+module.exports = { openCloudConflicts, openClaudeSessions, buildHtml, setupHandlers, cleanup };
