@@ -129,8 +129,8 @@ class TerminalService {
    * @param {string} [options.teleportSessionId] - A claude.ai/code session to
    *   continue here (`claude --teleport <id>`). The CLI fetches its branch and
    *   conversation into this checkout, or says why it cannot (uncommitted
-   *   changes, a checkout of another repository). An interactive CLI flag,
-   *   which is why it gets a terminal. Local Claude tabs only.
+   *   changes, a checkout of another repository), which a terminal shows as
+   *   the CLI words it. Local Claude tabs only.
    * @returns {Object} - { success: boolean, id?: number, error?: string }
    */
   create({ cwd, runClaude, skipPermissions, resumeSessionId, projectId, projectPath, accountEnv = null, command = null, remote = null, claudeCommand = null, shell = null, teleportSessionId = null }) {

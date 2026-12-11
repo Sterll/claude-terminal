@@ -2126,8 +2126,10 @@ class TerminalManager extends BaseComponent {
 
     // A command handed over from the chat needs the CLI's own terminal UI,
     // which is the whole reason it could not run in the chat. So does a
-    // claude.ai session coming over: `--teleport` is an interactive CLI flag
-    // the Agent SDK behind the chat view has no equivalent of.
+    // claude.ai session coming over: the Agent SDK has no teleport option,
+    // and the CLI's refusals (uncommitted changes, another repository) read
+    // as it words them. The tab moves to the chat view once the local copy
+    // exists (_followTeleport).
     const mode = (claudeCommand || teleportSessionId) ? 'terminal' : (explicitMode || (runClaude ? (getSetting('defaultTerminalMode') || 'terminal') : 'terminal'));
 
     // A remote (SSH) project's terminals and chats both run on its host:
