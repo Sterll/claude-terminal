@@ -79,6 +79,16 @@
     "notifNoProject": "Su proyecto ya no está en Claude Terminal: vuelve a abrirla desde la lista de sesiones.",
     "late": "llegó mientras la app estaba cerrada"
   },
+  "sessionCron": {
+    "next": "Próximo envío {date}",
+    "due": "Pendiente: se envía cuando la conversación esté libre",
+    "repeats": "Se repite",
+    "once": "Una vez",
+    "delete": "Eliminar",
+    "tabTitleMany": "{count} envíos programados · {next}",
+    "notifTitle": "Envío programado: {name}",
+    "notifNoProject": "Su proyecto ya no está en Claude Terminal: el envío programado se eliminó."
+  },
   "common": {
     "close": "Cerrar",
     "cancel": "Cancelar",

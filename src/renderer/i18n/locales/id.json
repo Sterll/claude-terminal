@@ -79,6 +79,16 @@
     "notifNoProject": "Proyeknya tidak lagi ada di Claude Terminal: buka kembali dari daftar sesi.",
     "late": "tiba saat aplikasi ditutup"
   },
+  "sessionCron": {
+    "next": "Kirim berikutnya {date}",
+    "due": "Jatuh tempo: dikirim saat percakapan senggang",
+    "repeats": "Berulang",
+    "once": "Sekali",
+    "delete": "Hapus",
+    "tabTitleMany": "{count} kiriman terjadwal · {next}",
+    "notifTitle": "Kiriman terjadwal: {name}",
+    "notifNoProject": "Proyeknya tidak ada lagi di Claude Terminal: kiriman terjadwal dihapus."
+  },
   "common": {
     "close": "Tutup",
     "cancel": "Batal",

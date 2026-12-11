@@ -5064,6 +5064,9 @@ class ChatView extends BaseComponent {
 
   function completeToolCard(el) {
     if (!el) return;
+    // A custom card (CronCreate, ScheduleWakeup...) replaces its status pill
+    // with its own markup: the group below reads this instead.
+    el.dataset.toolDone = '1';
     const status = el.querySelector('.chat-tool-status');
     if (status) {
       status.classList.remove('running');
@@ -5074,7 +5077,7 @@ class ChatView extends BaseComponent {
     const group = el.closest('.chat-tool-group');
     if (group) {
       const cards = group.querySelectorAll('.chat-tool-group-items > .chat-tool-card');
-      const allComplete = [...cards].every(c => c.querySelector('.chat-tool-status.complete'));
+      const allComplete = [...cards].every(c => c.dataset.toolDone === '1' || c.querySelector('.chat-tool-status.complete'));
       if (allComplete) {
         const gs = group.querySelector('.chat-tool-group-status');
         if (gs) {
