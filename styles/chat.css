@@ -492,6 +492,141 @@ mark.chat-search-hit.current {
   opacity: 0.6;
 }
 
+/* What another session sent this one (chat/sessionMessages.js), drawn apart
+   from the user's prompts, which are pills: no bubble, a rule on the left, a
+   faint tint and a line that says who it is from, the text open under it. */
+.chat-relayed-report {
+  --relayed-color: var(--info);
+  width: fit-content;
+  max-width: 85%;
+  padding: 5px 12px 6px;
+  border-left: 2px solid var(--relayed-color);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: color-mix(in srgb, var(--relayed-color) 7%, transparent);
+  font-size: var(--font-sm);
+}
+
+.chat-relayed-report + .chat-relayed-report {
+  margin-top: 4px;
+}
+
+.chat-relayed-report[data-failed="true"] {
+  --relayed-color: var(--danger);
+}
+
+/* Sent from this session (tab_send): its tool card gives up its own frame,
+   so the message reads like the one the other tab receives. */
+.chat-tool-card.chat-tool-card--custom:has(> .chat-relayed-report[data-kind="sent"]) {
+  display: block;
+  max-width: 85%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+/* The card is as wide as what it holds: a percentage of it would take 85%
+   of the line from itself, so the card holds the limit instead. */
+.chat-tool-card > .chat-relayed-report[data-kind="sent"] {
+  max-width: 100%;
+}
+
+/* Open, the first line is the start of the text right below it. */
+.chat-relayed-report[data-kind="sent"][open] .chat-relayed-title {
+  display: none;
+}
+
+.chat-relayed-error {
+  margin-top: 4px;
+  color: var(--danger);
+  font-size: var(--font-xs);
+}
+
+/* The line: an arrow, who sent it or to whom, how it starts, and a chevron
+   on the right in place of the platform's triangle. */
+.chat-relayed-report > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  list-style: none;
+  cursor: pointer;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.chat-relayed-report > summary::-webkit-details-marker {
+  display: none;
+}
+
+.chat-relayed-report[open] > summary {
+  margin-bottom: 4px;
+}
+
+.chat-relayed-icon {
+  flex: none;
+  color: var(--relayed-color);
+}
+
+.chat-relayed-chevron {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.chat-relayed-report[open] .chat-relayed-chevron {
+  transform: rotate(-90deg);
+}
+
+.chat-relayed-report > summary:hover .chat-relayed-chevron {
+  color: var(--text-secondary);
+}
+
+.chat-relayed-from,
+.chat-relayed-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-relayed-report[open] .chat-relayed-from,
+.chat-relayed-report[open] .chat-relayed-title {
+  white-space: normal;
+}
+
+.chat-relayed-kind {
+  flex: none;
+  font-size: var(--font-2xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--relayed-color);
+}
+
+.chat-relayed-from {
+  flex: none;
+  max-width: 40%;
+  color: var(--text-muted);
+}
+
+/* Short of room, the text gives way before the name of who it is to. */
+.chat-relayed-title {
+  flex: 0 1 auto;
+  color: var(--text-primary);
+}
+
+/* The body is markdown, typed like the chat's, without the pill around it. */
+.chat-msg-user .chat-relayed-report .chat-msg-content {
+  display: block;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: var(--font-sm);
+}
+
 .chat-msg-queued-badge {
   display: inline-block;
   font-size: 0.5625rem;

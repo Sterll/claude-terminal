@@ -5874,5 +5874,12 @@
   },
   "ticketSessions": {
     "worktreeFailed": "Tidak dapat membuka worktree tiket"
+  },
+  "sessionMessages": {
+    "from": "Dari",
+    "to": "Ke",
+    "notSent": "Tidak terkirim",
+    "otherSession": "sesi lain",
+    "otherTab": "tab lain"
   }
 }

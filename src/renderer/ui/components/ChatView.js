@@ -50,6 +50,7 @@ const { createTicketsTab } = require('./chat/ticketsTab');
 const { createTicketsWiring } = require('./chat/ticketsWiring');
 const { formatTokenCount, contextSummaryText, contextSummaryHtml, contextUsageRows } = require('./chat/contextUsage');
 const { createContextHandoff, normalizeHandoffThreshold, autoCompactWindowFor, buildHandoffSeed, parseHandoffSeed, parseHandoffRequest } = require('./chat/contextHandoff');
+const { parseMessages, promptText, messagesHtml } = require('./chat/sessionMessages');
 const { carryWorthOffering } = require('./accountSwitchCarry');
 const { createIdleHibernation, hibernateDelayMs } = require('./chat/idleHibernation');
 const { createSessionBrief } = require('./chat/sessionBrief');
@@ -3796,10 +3797,11 @@ class ChatView extends BaseComponent {
     // Clear follow-up chips when user sends a new message
     followupChips.clear();
 
-    // Prompt enhancement via Haiku (opt-in)
+    // Prompt enhancement via Haiku (opt-in), for what the user types: what
+    // another session sent goes as written, in the frame that says who it is from.
     let enhancedText = text;
     let wasEnhanced = false;
-    if (text && getSetting('enhancePrompts') && !text.startsWith('/')) {
+    if (text && getSetting('enhancePrompts') && !text.startsWith('/') && !parseMessages(text)) {
       try {
         const enhanceNotice = appendSystemNotice(t('settings.enhancingPrompt') || 'Enhancing prompt...', 'command');
         const res = await api.chat.enhancePrompt({ text });
@@ -4024,13 +4026,15 @@ class ChatView extends BaseComponent {
     // A tab whose name was chosen by the user (rename, custom title) is locked:
     // no truncation flash, no haiku call.
     if (onTabRename && !text.startsWith('/') && getSetting('aiTabNaming') !== false && !isTabNameLocked()) {
+      // Named after what was asked, not after the frame a session's message comes in.
+      const asked = promptText(text);
       // Immediate: smart truncation
-      const words = text.split(/\s+/).slice(0, 5).join(' ');
+      const words = asked.split(/\s+/).slice(0, 5).join(' ');
       onTabRename(words.length > 30 ? words.slice(0, 28) + '...' : words);
       // Async: haiku generates a proper short title
       if (!tabNamePending) {
         tabNamePending = true;
-        api.chat.generateTabName({ userMessage: text }).then(res => {
+        api.chat.generateTabName({ userMessage: asked }).then(res => {
           if (!destroyed && res?.success && res.name) onTabRename(res.name);
         }).catch(() => {}).finally(() => { tabNamePending = false; });
       }
@@ -4678,7 +4682,13 @@ class ChatView extends BaseComponent {
     if (originalText) {
       html += `<div class="chat-msg-original" style="display:none"><div class="chat-msg-original-label">${escapeHtml(t('settings.originalPrompt') || 'Original prompt')}</div><div class="chat-msg-content">${renderMarkdown(originalText)}</div></div>`;
     }
-    if (text) {
+    // What another session sent this one, drawn apart from the user's prompts
+    // (chat/sessionMessages.js), open under who sent it.
+    const fromSession = text ? parseMessages(text) : null;
+    if (fromSession) {
+      el.classList.add('relayed');
+      html += messagesHtml(fromSession, { escapeHtml, renderMarkdown, t });
+    } else if (text) {
       html += `<div class="chat-msg-content">${renderMarkdown(text)}</div>`;
     }
     el.innerHTML = html;
@@ -5030,9 +5040,11 @@ class ChatView extends BaseComponent {
   function appendToolCard(toolName, detail) {
     const truncated = detail && detail.length > 80 ? '...' + detail.slice(-77) : (detail || '');
     const last = messagesEl.lastElementChild;
+    // A message to another session is a message of its own, never one of "×3".
+    const groupable = !/__tab_send$/.test(toolName || '');
 
     // Add to existing group for same tool
-    if (last?.classList.contains('chat-tool-group') && last.dataset.toolName === toolName) {
+    if (groupable && last?.classList.contains('chat-tool-group') && last.dataset.toolName === toolName) {
       const card = _makeToolCard(toolName, truncated);
       last.querySelector('.chat-tool-group-items').appendChild(card);
       _updateGroupBadge(last);
@@ -5041,7 +5053,7 @@ class ChatView extends BaseComponent {
     }
 
     // Convert previous lone card + new card into a group
-    if (last?.classList.contains('chat-tool-card') &&
+    if (groupable && last?.classList.contains('chat-tool-card') &&
         !last.classList.contains('history') &&
         last.dataset.toolName === toolName) {
       const group = _makeToolGroup(toolName);
@@ -9904,7 +9916,11 @@ class ChatView extends BaseComponent {
             }).join('')}</div>`;
           }
           const shownText = handoff ? handoff.text : msg.text;
-          if (shownText) {
+          const fromSession = shownText ? parseMessages(shownText) : null;
+          if (fromSession) {
+            el.classList.add('relayed');
+            userHtml += messagesHtml(fromSession, { escapeHtml, renderMarkdown, t });
+          } else if (shownText) {
             userHtml += `<div class="chat-msg-content">${renderMarkdown(shownText)}</div>`;
           }
           el.innerHTML = userHtml;
@@ -9991,6 +10007,22 @@ class ChatView extends BaseComponent {
             el.querySelector('.chat-subagent-header').addEventListener('click', () => {
               el.classList.toggle('expanded');
             });
+            fragment.appendChild(el);
+            continue;
+          }
+
+          // A message this session sent another (tab_send): drawn as the
+          // message it was, as it is live, named from the tool's answer since
+          // the tab may have closed since.
+          const sentHtml = /__tab_send$/.test(msg.toolName || '')
+            ? renderToolResultHtml(msg.toolName, toolResults.get(msg.toolUseId) || '', msg.toolInput || {})
+            : null;
+          if (sentHtml) {
+            const el = document.createElement('div');
+            el.className = 'chat-tool-card chat-tool-card--custom history';
+            el.dataset.toolName = msg.toolName;
+            if (msg.toolUseId) el.dataset.toolUseId = msg.toolUseId;
+            el.innerHTML = sentHtml;
             fragment.appendChild(el);
             continue;
           }
