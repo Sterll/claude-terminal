@@ -14,7 +14,8 @@ const HOVER_MS = 120;
 
 /**
  * Items, at any level:
- *   { label, icon?, shortcut?, count?, danger?, disabled?, title?, onClick(target) }
+ *   { label, detail?, icon?, shortcut?, count?, danger?, disabled?, title?, onClick(target) }
+ *     `detail` is a second, muted line under the label.
  *   { label, icon?, submenu: Item[] | () => Item[], filterPlaceholder? }   a row opening a menu
  *   { separator: true }
  *   { header: 'text' }                                                    a section's title
@@ -76,7 +77,9 @@ class ContextMenu extends BaseComponent {
       return `
         <button type="button" class="${classes}" data-index="${index}" role="menuitem"${item.disabled ? ' disabled' : ''}${sub ? ' aria-haspopup="menu" aria-expanded="false"' : ''}${item.title ? ` title="${escapeHtml(item.title)}"` : ''}>
           ${item.icon ? `<span class="context-menu-icon">${item.icon}</span>` : ''}
-          <span class="context-menu-label">${escapeHtml(item.label)}</span>
+          ${item.detail
+    ? `<span class="context-menu-text"><span class="context-menu-label">${escapeHtml(item.label)}</span><span class="context-menu-detail">${escapeHtml(item.detail)}</span></span>`
+    : `<span class="context-menu-label">${escapeHtml(item.label)}</span>`}
           ${item.count != null ? `<span class="context-menu-count">${escapeHtml(String(item.count))}</span>` : ''}
           ${item.shortcut ? `<span class="context-menu-shortcut">${escapeHtml(item.shortcut)}</span>` : ''}
           ${sub ? '<span class="context-menu-chevron" aria-hidden="true">›</span>' : ''}

@@ -782,7 +782,8 @@
     "terminalRightClickPaste": "Colar com clique direito",
     "terminalRightClickCopyPaste": "Copiar/colar com clique direito (estilo Windows Terminal)",
     "splitRight": "Dividir à direita",
-    "splitDown": "Dividir para baixo"
+    "splitDown": "Dividir para baixo",
+    "nextWaiting": "Próxima sessão esperando por você"
   },
   "contextMenu": {
     "newSubfolder": "Nova subpasta",
@@ -3399,7 +3400,26 @@
     "openRight": "Abrir à direita",
     "openBelow": "Abrir abaixo",
     "removeFromSplit": "Remover da visão dividida",
-    "exitSplit": "Sair da visão dividida"
+    "exitSplit": "Sair da visão dividida",
+    "yourTurn": {
+      "label": "Sua vez",
+      "next": "Abrir {name} · {reason}",
+      "back": "Voltar para {name}, onde você começou",
+      "backTo": "Voltar para {name}",
+      "list": "Sessões esperando por você",
+      "menuTitle": "Esperando por você: {count}",
+      "unnamed": "Sessão sem nome",
+      "reason": {
+        "error": "Erro",
+        "plan": "Plano para aprovar",
+        "question": "Pergunta para você",
+        "action": "Ação para você",
+        "permission": "Permissão: {tool}",
+        "input": "Esperando sua resposta",
+        "due": "A data chegou",
+        "dueTitled": "A data chegou: {title}"
+      }
+    }
   },
   "telemetry": {
     "noticeTitle": "A telemetria anônima está ativada",

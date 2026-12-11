@@ -782,7 +782,8 @@
     "terminalRightClickPaste": "Right-click paste",
     "terminalRightClickCopyPaste": "Right-click copy/paste (Windows Terminal style)",
     "splitRight": "Split right",
-    "splitDown": "Split down"
+    "splitDown": "Split down",
+    "nextWaiting": "Next session waiting on you"
   },
   "contextMenu": {
     "newSubfolder": "New subfolder",
@@ -3399,7 +3400,26 @@
     "openRight": "Open to the right",
     "openBelow": "Open below",
     "removeFromSplit": "Remove from split view",
-    "exitSplit": "Exit split view"
+    "exitSplit": "Exit split view",
+    "yourTurn": {
+      "label": "Your turn",
+      "next": "Open {name} · {reason}",
+      "back": "Back to {name}, where you started",
+      "backTo": "Back to {name}",
+      "list": "Sessions waiting on you",
+      "menuTitle": "Waiting on you: {count}",
+      "unnamed": "Untitled session",
+      "reason": {
+        "error": "Error",
+        "plan": "Plan to approve",
+        "question": "Question for you",
+        "action": "Action for you",
+        "permission": "Permission: {tool}",
+        "input": "Waiting for your answer",
+        "due": "Its date has come",
+        "dueTitled": "Its date has come: {title}"
+      }
+    }
   },
   "telemetry": {
     "noticeTitle": "Anonymous telemetry is on",

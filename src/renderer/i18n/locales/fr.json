@@ -877,7 +877,8 @@
     "terminalRightClickPaste": "Coller au clic droit",
     "terminalRightClickCopyPaste": "Copier/coller au clic droit (style Windows Terminal)",
     "splitRight": "Diviser à droite",
-    "splitDown": "Diviser en bas"
+    "splitDown": "Diviser en bas",
+    "nextWaiting": "Session suivante qui t’attend"
   },
   "contextMenu": {
     "newSubfolder": "Nouveau sous-dossier",
@@ -3399,7 +3400,26 @@
     "openRight": "Ouvrir à droite",
     "openBelow": "Ouvrir en bas",
     "removeFromSplit": "Retirer de la vue divisée",
-    "exitSplit": "Quitter la vue divisée"
+    "exitSplit": "Quitter la vue divisée",
+    "yourTurn": {
+      "label": "À toi",
+      "next": "Ouvrir {name} · {reason}",
+      "back": "Revenir à {name}, ton point de départ",
+      "backTo": "Revenir à {name}",
+      "list": "Sessions qui t’attendent",
+      "menuTitle": "T’attendent : {count}",
+      "unnamed": "Session sans nom",
+      "reason": {
+        "error": "Erreur",
+        "plan": "Plan à valider",
+        "question": "Question pour toi",
+        "action": "Action à faire",
+        "permission": "Permission : {tool}",
+        "input": "Attend ta réponse",
+        "due": "Date atteinte",
+        "dueTitled": "Date atteinte : {title}"
+      }
+    }
   },
   "telemetry": {
     "noticeTitle": "La télémétrie anonyme est activée",

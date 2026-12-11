@@ -782,7 +782,8 @@
     "terminalRightClickPaste": "Tempel dengan klik kanan",
     "terminalRightClickCopyPaste": "Salin/tempel dengan klik kanan (gaya Windows Terminal)",
     "splitRight": "Bagi ke kanan",
-    "splitDown": "Bagi ke bawah"
+    "splitDown": "Bagi ke bawah",
+    "nextWaiting": "Sesi berikutnya yang menunggu Anda"
   },
   "contextMenu": {
     "newSubfolder": "Subfolder baru",
@@ -3399,7 +3400,26 @@
     "openRight": "Buka di kanan",
     "openBelow": "Buka di bawah",
     "removeFromSplit": "Keluarkan dari tampilan terbagi",
-    "exitSplit": "Keluar dari tampilan terbagi"
+    "exitSplit": "Keluar dari tampilan terbagi",
+    "yourTurn": {
+      "label": "Giliranmu",
+      "next": "Buka {name} · {reason}",
+      "back": "Kembali ke {name}, tempat Anda mulai",
+      "backTo": "Kembali ke {name}",
+      "list": "Sesi yang menunggu Anda",
+      "menuTitle": "Menunggu Anda: {count}",
+      "unnamed": "Sesi tanpa nama",
+      "reason": {
+        "error": "Galat",
+        "plan": "Rencana perlu disetujui",
+        "question": "Pertanyaan untukmu",
+        "action": "Tindakan untukmu",
+        "permission": "Izin: {tool}",
+        "input": "Menunggu jawabanmu",
+        "due": "Tanggalnya sudah tiba",
+        "dueTitled": "Tanggalnya sudah tiba: {title}"
+      }
+    }
   },
   "telemetry": {
     "noticeTitle": "Telemetri anonim aktif",

@@ -782,7 +782,8 @@
     "terminalRightClickPaste": "Pegar con clic derecho",
     "terminalRightClickCopyPaste": "Copiar/pegar con clic derecho (estilo Windows Terminal)",
     "splitRight": "Dividir a la derecha",
-    "splitDown": "Dividir hacia abajo"
+    "splitDown": "Dividir hacia abajo",
+    "nextWaiting": "Siguiente sesión que te espera"
   },
   "contextMenu": {
     "newSubfolder": "Nueva subcarpeta",
@@ -3396,7 +3397,26 @@
     "openRight": "Abrir a la derecha",
     "openBelow": "Abrir abajo",
     "removeFromSplit": "Quitar de la vista dividida",
-    "exitSplit": "Salir de la vista dividida"
+    "exitSplit": "Salir de la vista dividida",
+    "yourTurn": {
+      "label": "Tu turno",
+      "next": "Abrir {name} · {reason}",
+      "back": "Volver a {name}, donde empezaste",
+      "backTo": "Volver a {name}",
+      "list": "Sesiones que te esperan",
+      "menuTitle": "Te esperan: {count}",
+      "unnamed": "Sesión sin nombre",
+      "reason": {
+        "error": "Error",
+        "plan": "Plan por aprobar",
+        "question": "Pregunta para ti",
+        "action": "Acción para ti",
+        "permission": "Permiso: {tool}",
+        "input": "Espera tu respuesta",
+        "due": "Ha llegado su fecha",
+        "dueTitled": "Ha llegado su fecha: {title}"
+      }
+    }
   },
   "telemetry": {
     "noticeTitle": "La telemetría anónima está activada",

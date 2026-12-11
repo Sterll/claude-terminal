@@ -782,7 +782,8 @@
     "terminalRightClickPaste": "右键粘贴",
     "terminalRightClickCopyPaste": "右键单击复制/粘贴（Windows 终端样式）",
     "splitRight": "向右拆分",
-    "splitDown": "向下拆分"
+    "splitDown": "向下拆分",
+    "nextWaiting": "下一个等待你的会话"
   },
   "contextMenu": {
     "newSubfolder": "新子文件夹",
@@ -3399,7 +3400,26 @@
     "openRight": "在右侧打开",
     "openBelow": "在下方打开",
     "removeFromSplit": "从拆分视图中移除",
-    "exitSplit": "退出拆分视图"
+    "exitSplit": "退出拆分视图",
+    "yourTurn": {
+      "label": "轮到你",
+      "next": "打开 {name} · {reason}",
+      "back": "返回 {name}（你的出发点）",
+      "backTo": "返回 {name}",
+      "list": "等待你的会话",
+      "menuTitle": "等待你：{count}",
+      "unnamed": "未命名会话",
+      "reason": {
+        "error": "错误",
+        "plan": "待批准的计划",
+        "question": "给你的问题",
+        "action": "需要你操作",
+        "permission": "权限：{tool}",
+        "input": "等待你的回复",
+        "due": "日期已到",
+        "dueTitled": "日期已到：{title}"
+      }
+    }
   },
   "telemetry": {
     "noticeTitle": "匿名遥测已启用",

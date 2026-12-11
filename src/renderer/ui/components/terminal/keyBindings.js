@@ -57,18 +57,29 @@ const SPLIT_SHORTCUTS = {
 };
 
 /**
- * Whether a key event is one of the split shortcuts, as currently bound.
+ * The "your turn" button's shortcut (terminal/yourTurn.js): the next session
+ * waiting on the user. Not Ctrl+J: the Claude CLI takes it as a line feed in
+ * its prompt, the way a newline is typed in a terminal.
+ */
+const NEXT_WAITING_SHORTCUT = 'Ctrl+Shift+J';
+
+/** Every rebindable app shortcut a terminal has to step aside for, and its default. */
+const PASSTHROUGH_SHORTCUTS = { ...SPLIT_SHORTCUTS, nextWaiting: NEXT_WAITING_SHORTCUT };
+
+/**
+ * Whether a key event is one of the app shortcuts a terminal lets through
+ * (the split ones, the next waiting session), as currently bound.
  * @param {KeyboardEvent} e
  * @param {Object} [customShortcuts] - the `shortcuts` setting
  */
-function isSplitShortcut(e, customShortcuts) {
+function isAppShortcut(e, customShortcuts) {
   if (!e || !e.key) return false;
   const custom = customShortcuts || {};
   const pressed = eventToNormalizedKey(e);
-  return Object.keys(SPLIT_SHORTCUTS).some((id) => {
-    const bound = normalizeStoredKey(custom[id] || SPLIT_SHORTCUTS[id]);
+  return Object.keys(PASSTHROUGH_SHORTCUTS).some((id) => {
+    const bound = normalizeStoredKey(custom[id] || PASSTHROUGH_SHORTCUTS[id]);
     return bound !== '' && bound === pressed;
   });
 }
 
-module.exports = { normalizeStoredKey, eventToNormalizedKey, SPLIT_SHORTCUTS, isSplitShortcut };
+module.exports = { normalizeStoredKey, eventToNormalizedKey, SPLIT_SHORTCUTS, NEXT_WAITING_SHORTCUT, isAppShortcut };

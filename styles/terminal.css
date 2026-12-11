@@ -1398,6 +1398,146 @@ body.has-topic-bar:not(.ct-layout-focus) .terminals-tabs-row.no-topic-open {
   display: none;
 }
 
+/* "Your turn" (terminal/yourTurn.js): at the end of the sessions row, every
+   session waiting on the user wherever it is, then the way back. A split
+   button, the jump and a caret listing them. A flex item of the row, outside
+   the tabs' scroll, so it never covers a tab: the tabs shrink beside it. */
+.your-turn {
+  display: inline-flex;
+  align-items: stretch;
+  align-self: center;
+  flex-shrink: 0;
+  height: 26px;
+  margin: 0 8px 0 auto;
+  border: 1px solid rgba(var(--info-rgb), 0.55);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--info) 14%, var(--ct-surface));
+  color: var(--info);
+  font-size: 12px;
+  overflow: hidden;
+}
+
+.your-turn[hidden] {
+  display: none;
+}
+
+.your-turn.has-error {
+  border-color: rgba(var(--danger-rgb), 0.6);
+}
+
+/* Nothing left to answer: a quiet way back to where the tour started. */
+.your-turn[data-mode="back"] {
+  border-color: var(--border-color);
+  background: var(--ct-surface);
+  color: var(--text-secondary);
+}
+
+.your-turn button {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.your-turn button:hover {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.your-turn button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.your-turn .your-turn-main {
+  gap: 6px;
+  min-width: 0;
+  max-width: 220px;
+  padding: 0 8px 0 9px;
+  font-weight: 600;
+}
+
+.your-turn[data-mode="back"] .your-turn-main {
+  font-weight: 500;
+}
+
+.your-turn[data-mode="back"] .your-turn-main:hover {
+  color: var(--text-primary);
+}
+
+.your-turn-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.your-turn-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.your-turn-icon .topic-state-waiting {
+  margin: 0 1px;
+}
+
+.your-turn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.your-turn-count {
+  flex-shrink: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--info);
+  color: var(--bg-primary);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
+}
+
+.your-turn.has-error .your-turn-count {
+  background: var(--danger);
+}
+
+.your-turn-count:empty {
+  display: none;
+}
+
+.your-turn .your-turn-more {
+  justify-content: center;
+  width: 22px;
+  border-left: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+}
+
+.your-turn-more svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* The focus layout hides the tab row and moves the button beside its
+   session chip (focusLayout.js). */
+.focus-your-turn-slot {
+  display: contents;
+}
+
+body.ct-layout-focus .your-turn {
+  height: 30px;
+  margin: 0 0 0 4px;
+  border-radius: 10px;
+}
+
+
 /* The sessions bar shows the open group: the others' tabs stay in its DOM,
    where the code that orders, saves and filters tabs reads them, hidden. The
    focus layout has no topics bar, so it shows them all. */
