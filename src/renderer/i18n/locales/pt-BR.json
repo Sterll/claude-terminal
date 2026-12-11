@@ -2989,7 +2989,11 @@
     "cloneRepo": "Clonar o repositório",
     "cloneFirst": "Clone o repositório para continuá-la aqui",
     "emptyAll": "Nenhuma sessão no claude.ai/code para esta conta.",
-    "truncated": "Apenas as sessões mais recentes são exibidas."
+    "truncated": "Apenas as sessões mais recentes são exibidas.",
+    "onThisComputer": "Neste computador",
+    "resumeLocal": "Retomar a cópia neste computador",
+    "toggleWaiting": "A visualização de chat fica disponível quando a sessão for salva neste computador, o que acontece com a primeira mensagem enviada aqui.",
+    "unboundHeader": "Sem repositório: podem ser continuadas em qualquer projeto"
   },
   "claudeRemote": {
     "enable": "Remote Control (claude.ai)",

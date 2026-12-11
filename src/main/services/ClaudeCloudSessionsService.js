@@ -29,8 +29,12 @@
 
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const https = require('https');
 const { getRemotes } = require('../utils/git');
+const { dataDir } = require('../utils/paths');
+const { listProjectSessionDirs } = require('../../shared/session-dirs');
 
 const API_HOST = 'api.anthropic.com';
 const API_PATH = '/v1/code/sessions';
@@ -156,7 +160,9 @@ function normalizeSession(row) {
     createdAt: row.created_at || null,
     lastActivityAt: row.last_event_at || row.updated_at || row.created_at || null,
     environmentKind: typeof row.environment_kind === 'string' ? row.environment_kind : null,
-    url: `https://claude.ai/code/${row.id}`,
+    // The list names a session `cse_…`; the CLI prints and links it as
+    // `session_…` with the same suffix, and `--teleport` takes either.
+    url: `https://claude.ai/code/${row.id.replace(/^cse_/, 'session_')}`,
   };
 }
 
@@ -290,16 +296,164 @@ async function repoSlugsByPath(projectPaths) {
   return out;
 }
 
+// ── The local copy of a session brought over ────────────────────────────────
+//
+// `claude --teleport` replays the cloud conversation and keeps it in memory: a
+// local transcript, with an id of its own, is only written when something is
+// recorded in it, the first message or even a local command such as /rename
+// (checked against a real session, CLI 2.1.322). That transcript then holds
+// the whole cloud history, and a `remote_session_change` attachment carrying
+// the session's claude.ai URL, which is what identifies it here.
+//
+// The cloud session goes on existing on claude.ai, unchanged, and nothing on
+// either side records that the two are related, so a second click on the
+// same card would make a second copy. The app keeps the link itself, in
+// cloud-session-links.json (terminal/teleportLink.js finds the copy).
+
+/** A local transcript id: what `--resume` accepts. */
+const LOCAL_ID_RE = /^[a-f0-9-]{8,64}$/;
+/** Bytes of a transcript read to find the cloud session it came from. */
+const HEAD_BYTES = 256 * 1024;
+
+let _dirsFor = listProjectSessionDirs;
+let _linksFile = path.join(dataDir, 'cloud-session-links.json');
+let _linkWrites = Promise.resolve();
+
+/** Whether a transcript's head mentions `needle`; false when unreadable. */
+async function headMentions(file, needle) {
+  let fh = null;
+  try {
+    fh = await fs.promises.open(file, 'r');
+    const buf = Buffer.alloc(HEAD_BYTES);
+    const { bytesRead } = await fh.read(buf, 0, HEAD_BYTES, 0);
+    return buf.toString('utf8', 0, bytesRead).includes(needle);
+  } catch {
+    return false; // removed meanwhile, or unreadable
+  } finally {
+    if (fh) await fh.close().catch(() => {});
+  }
+}
+
+/**
+ * A project's local transcripts. `ids` is every one of them, read from the
+ * directory listing alone; with `exclude`, `fresh` lists the others, and with
+ * `cloudId` each says whether it came from that cloud session.
+ *
+ * @param {string} projectPath
+ * @param {{ exclude?: string[]|null, cloudId?: string|null }} [options]
+ * @returns {Promise<{ ids: string[], fresh: Array<{ id: string, fromCloud: boolean }> }>}
+ */
+async function localSessions(projectPath, { exclude = null, cloudId = null } = {}) {
+  const ids = [];
+  const fresh = [];
+  const skip = Array.isArray(exclude) ? new Set(exclude) : null;
+  // `cse_X` and `session_X` are one session; the transcript links it as the latter.
+  const needle = typeof cloudId === 'string' && SESSION_ID_RE.test(cloudId) ? cloudId.replace(/^(?:cse|session)_/, '') : null;
+  for (const { dir, missing } of _dirsFor(projectPath)) {
+    if (missing) continue; // a worktree that is gone: nothing new lands there
+    let names;
+    try {
+      names = await fs.promises.readdir(dir);
+    } catch {
+      continue; // no session ever ran there
+    }
+    for (const name of names) {
+      if (!name.endsWith('.jsonl')) continue;
+      const id = name.slice(0, -'.jsonl'.length);
+      if (!LOCAL_ID_RE.test(id)) continue;
+      ids.push(id);
+      if (skip && !skip.has(id)) {
+        fresh.push({ id, fromCloud: needle ? await headMentions(path.join(dir, name), needle) : false });
+      }
+    }
+  }
+  return { ids, fresh };
+}
+
+/**
+ * The stored links. Absent is empty; unreadable throws, so that a write never
+ * replaces a file it could not read with the one link it was adding.
+ */
+function readLinks() {
+  let raw;
+  try {
+    raw = fs.readFileSync(_linksFile, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return {};
+    throw err;
+  }
+  const data = JSON.parse(raw);
+  if (!data || typeof data !== 'object' || !data.links || typeof data.links !== 'object') {
+    throw new Error('cloud-session-links.json does not hold a links map');
+  }
+  return data.links;
+}
+
+/**
+ * Remember that a claude.ai session was brought over as a local transcript.
+ * Writes are serialised: two teleports finishing together must not each
+ * write the file back without the other's link.
+ *
+ * @param {{ cloudId: string, localSessionId: string, projectPath: string }} link
+ * @returns {Promise<{ ok: boolean, error?: string }>}
+ */
+function linkSession({ cloudId, localSessionId, projectPath } = {}) {
+  if (typeof cloudId !== 'string' || !SESSION_ID_RE.test(cloudId)) return Promise.resolve({ ok: false, error: 'invalid cloud session id' });
+  if (typeof localSessionId !== 'string' || !LOCAL_ID_RE.test(localSessionId)) return Promise.resolve({ ok: false, error: 'invalid local session id' });
+  if (typeof projectPath !== 'string' || !projectPath) return Promise.resolve({ ok: false, error: 'missing project path' });
+  const write = _linkWrites.then(async () => {
+    const links = readLinks();
+    links[cloudId] = { localSessionId, projectPath, linkedAt: Date.now() };
+    await fs.promises.mkdir(path.dirname(_linksFile), { recursive: true });
+    const tmp = `${_linksFile}.${process.pid}.tmp`;
+    await fs.promises.writeFile(tmp, JSON.stringify({ version: 1, links }, null, 2), 'utf8');
+    await fs.promises.rename(tmp, _linksFile);
+    return { ok: true };
+  });
+  _linkWrites = write.catch(() => {});
+  return write.catch(err => ({ ok: false, error: err.message }));
+}
+
+/**
+ * The links whose local copy is still there, by cloud session id. A deleted
+ * transcript drops its link, so the card offers a fresh teleport again.
+ *
+ * @returns {Object<string, { localSessionId: string, projectPath: string }>}
+ */
+function liveLinks() {
+  let links;
+  try {
+    links = readLinks();
+  } catch (err) {
+    console.warn('[ClaudeCloudSessions] cloud-session-links.json is unreadable, ignoring it:', err.message);
+    return {};
+  }
+  const out = {};
+  for (const [cloudId, link] of Object.entries(links)) {
+    if (!link || typeof link.localSessionId !== 'string' || !LOCAL_ID_RE.test(link.localSessionId)) continue;
+    if (typeof link.projectPath !== 'string' || !link.projectPath) continue;
+    const there = _dirsFor(link.projectPath).some(({ dir }) => fs.existsSync(path.join(dir, `${link.localSessionId}.jsonl`)));
+    if (there) out[cloudId] = { localSessionId: link.localSessionId, projectPath: link.projectPath };
+  }
+  return out;
+}
+
 /** Drop the cached listings, so the next call reads again. */
 function invalidate() {
   _cache.clear();
 }
 
-/** Test seam: replace the HTTP GET, the token reader and `git remote`. */
-function _setTransport({ get, readToken, remotes } = {}) {
+/**
+ * Test seam: replace the HTTP GET, the token reader, `git remote`, the
+ * session directories of a project and the links file.
+ */
+function _setTransport({ get, readToken, remotes, dirsFor, linksFile } = {}) {
   _get = get || getJson;
   _getRemotes = remotes || getRemotes;
   _readToken = readToken || ((accountId, force) => require('./UsageService').readOAuthToken(accountId, force));
+  _dirsFor = dirsFor || listProjectSessionDirs;
+  _linksFile = linksFile || path.join(dataDir, 'cloud-session-links.json');
+  _linkWrites = Promise.resolve();
   _cache.clear();
 }
 
@@ -307,6 +461,9 @@ module.exports = {
   SESSION_ID_RE,
   listSessions,
   repoSlugsByPath,
+  localSessions,
+  linkSession,
+  liveLinks,
   repoSlugFromUrl,
   normalizeSession,
   invalidate,

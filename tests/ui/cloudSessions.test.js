@@ -44,10 +44,12 @@ const listing = {
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('sessionsForProject', () => {
-  it('keeps the sessions of the repository the project is a checkout of', () => {
-    const { mine, otherCount, hasRepo } = sessionsForProject(listing, '/work/widgets');
+  it('keeps the sessions of the repository the project is a checkout of, and those of no repository', () => {
+    const { mine, unbound, otherCount, hasRepo } = sessionsForProject(listing, '/work/widgets');
     expect(mine.map(s => s.id)).toEqual(['session_01AAA']);
-    expect(otherCount).toBe(2);
+    // `claude --cloud` from a checkout uploads a bundle: no repository, any project can take it.
+    expect(unbound.map(s => s.id)).toEqual(['session_03CCC']);
+    expect(otherCount).toBe(1);
     expect(hasRepo).toBe(true);
   });
 
@@ -119,8 +121,9 @@ describe('mountProjectCloudSessions', () => {
     });
 
     const cards = container.querySelectorAll('.session-card--cloud');
-    expect(cards).toHaveLength(1);
-    expect(onDrawn).toHaveBeenCalledWith(listing, [expect.objectContaining({ id: 'session_01AAA' })]);
+    expect([...cards].map(c => c.dataset.cloudSid)).toEqual(['session_01AAA', 'session_03CCC']);
+    expect(container.querySelector('.cloud-sessions-subhead')).not.toBeNull();
+    expect(onDrawn).toHaveBeenCalledWith(listing, [expect.objectContaining({ id: 'session_01AAA' }), expect.objectContaining({ id: 'session_03CCC' })]);
     expect(container.querySelector('[data-cloud-show-all]')).not.toBeNull();
 
     cards[0].querySelector('.session-card-title').click();
@@ -163,7 +166,7 @@ describe('mountProjectCloudSessions', () => {
     container.querySelector('[data-cloud-retry]').click();
     await flush();
     expect(reload).toHaveBeenCalled();
-    expect(container.querySelectorAll('.session-card--cloud')).toHaveLength(1);
+    expect(container.querySelectorAll('.session-card--cloud')).toHaveLength(2);
   });
 });
 
@@ -193,11 +196,49 @@ describe('mountAllCloudSessions', () => {
     container.querySelector('[data-cloud-sid="session_02BBB"] .session-card-title').click();
     expect(onClone).toHaveBeenCalledWith(expect.objectContaining({ slug: 'acme/docs' }), expect.objectContaining({ id: 'session_02BBB' }));
 
-    // No repository: nothing to continue it in, so a click does nothing.
+    // No repository: it continues in the project picked for its group.
     onTeleport.mockClear();
-    onClone.mockClear();
     container.querySelector('[data-cloud-sid="session_03CCC"] .session-card-title').click();
+    expect(onTeleport).toHaveBeenCalledWith(widgets, expect.objectContaining({ id: 'session_03CCC' }));
+  });
+
+  it('leaves a session of no repository inert when there is no project to take it', async () => {
+    const container = document.createElement('div');
+    document.body.replaceChildren(container);
+    const onTeleport = jest.fn();
+    const view = mountAllCloudSessions(container, {
+      api: { claude: { cloudSessions: async () => listing } },
+      getProjects: () => [],
+      onTeleport,
+      onClone: jest.fn(),
+    });
+    await view.refresh();
+    const card = container.querySelector('[data-cloud-sid="session_03CCC"]');
+    expect(card.classList.contains('session-card--inert')).toBe(true);
+    card.querySelector('.session-card-title').click();
     expect(onTeleport).not.toHaveBeenCalled();
-    expect(onClone).not.toHaveBeenCalled();
+  });
+});
+
+describe('a session already brought over', () => {
+  it('carries its local copy, shows it, and hands it over on click', async () => {
+    const linked = { ...listing, links: { session_01AAA: { localSessionId: '0f1e2d3c-aaaa', projectPath: '/work/widgets' } } };
+    const api = { claude: { cloudSessions: async () => linked } };
+    const res = await loadCloudSessions(api, { projectPaths: ['/work/widgets'] });
+    expect(res.sessions[0].local).toEqual({ localSessionId: '0f1e2d3c-aaaa', projectPath: '/work/widgets' });
+    expect(res.sessions[1].local).toBeNull();
+
+    const container = document.createElement('div');
+    document.body.replaceChildren(container);
+    const onTeleport = jest.fn();
+    await mountProjectCloudSessions(container, {
+      api, project: { path: '/work/widgets' }, listing: Promise.resolve(res), reload: jest.fn(), onTeleport,
+    });
+    const card = container.querySelector('[data-cloud-sid="session_01AAA"]');
+    expect(card.classList.contains('session-card--local-copy')).toBe(true);
+    expect(card.querySelector('.session-cloud-local')).not.toBeNull();
+    expect(card.querySelector('.session-card-arrow--cloud')).toBeNull();
+    card.querySelector('.session-card-title').click();
+    expect(onTeleport).toHaveBeenCalledWith(expect.objectContaining({ id: 'session_01AAA', local: expect.objectContaining({ localSessionId: '0f1e2d3c-aaaa' }) }));
   });
 });

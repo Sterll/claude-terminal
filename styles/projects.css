@@ -3253,6 +3253,40 @@ body.compact-projects .project-item:not(.active):hover {
   background: color-mix(in srgb, var(--warning) 12%, transparent);
 }
 
+/* A session already brought over: its badge says the click resumes the copy. */
+.session-cloud-local {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-2xs);
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+}
+
+.session-cloud-local svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
+.cloud-sessions-note {
+  margin: 0;
+  padding: 0 12px;
+}
+
+.cloud-sessions-subhead {
+  margin: 14px 0 4px;
+  padding: 0 12px;
+  font-size: var(--font-2xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
 .cloud-sessions-intro {
   margin: 0 0 10px;
   font-size: var(--font-xs);

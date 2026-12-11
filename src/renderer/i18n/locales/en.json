@@ -2989,7 +2989,11 @@
     "cloneRepo": "Clone the repository",
     "cloneFirst": "Clone the repository to continue it here",
     "emptyAll": "No session on claude.ai/code for this account.",
-    "truncated": "Only the most recent sessions are listed."
+    "truncated": "Only the most recent sessions are listed.",
+    "onThisComputer": "On this computer",
+    "resumeLocal": "Resume the copy on this computer",
+    "toggleWaiting": "The chat view becomes available once this session is saved on this computer, which happens with the first message sent here.",
+    "unboundHeader": "Not tied to a repository: can be continued in any project"
   },
   "claudeRemote": {
     "enable": "Remote Control (claude.ai)",

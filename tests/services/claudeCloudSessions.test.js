@@ -12,6 +12,9 @@
  * `bridge` environment kind), with made-up titles and repositories.
  */
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const cloud = require('../../src/main/services/ClaudeCloudSessionsService');
 
 function row(overrides = {}) {
@@ -74,6 +77,16 @@ describe('normalizeSession', () => {
       environmentKind: 'anthropic_cloud',
       url: 'https://claude.ai/code/session_01AAA',
     });
+  });
+
+  it('links a `cse_` session by its `session_` name, the one the CLI prints and claude.ai serves', () => {
+    expect(cloud.normalizeSession(row({ id: 'cse_01Svkq' })).url).toBe('https://claude.ai/code/session_01Svkq');
+  });
+
+  it('keeps a session started with `claude --cloud` from a checkout, which has no repository (a git bundle)', () => {
+    // Shape of a real row (2026-12-11): sources and outcomes both empty.
+    const s = cloud.normalizeSession(row({ id: 'cse_01Bundle', config: { origin: 'claude_code_cli', sources: [], outcomes: [] } }));
+    expect(s).toMatchObject({ id: 'cse_01Bundle', repo: null, branch: null });
   });
 
   it('falls back to the outcome for the repository and to the revision for the branch', () => {
@@ -212,5 +225,82 @@ describe('repoSlugsByPath', () => {
 
     expect(out).toEqual({ '/work/widgets': ['me/widgets', 'acme/widgets'] });
     expect(remotes).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the local copy of a teleported session', () => {
+  let tmp;
+  let sessionsDir;
+  const write = (id, text) => fs.writeFileSync(path.join(sessionsDir, `${id}.jsonl`), text);
+
+  beforeEach(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-cloud-links-'));
+    sessionsDir = path.join(tmp, 'sessions');
+    fs.mkdirSync(sessionsDir);
+    cloud._setTransport({
+      dirsFor: () => [{ dir: sessionsDir, missing: false }, { dir: path.join(tmp, 'gone'), missing: true }],
+      linksFile: path.join(tmp, 'cloud-session-links.json'),
+    });
+  });
+
+  afterEach(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }));
+
+  it('lists ids from the directory alone, and says which new transcript came from the cloud session', async () => {
+    write('11111111-aaaa', '{"type":"user"}\n');
+    expect(await cloud.localSessions('/p')).toEqual({ ids: ['11111111-aaaa'], fresh: [] });
+
+    // What a real copy holds: the claude.ai URL in a remote_session_change attachment.
+    write('22222222-bbbb', '{"type":"attachment","attachment":{"type":"remote_session_change","url":"https://claude.ai/code/session_01Svkq"}}\n');
+    write('33333333-cccc', '{"type":"user","message":{"content":"unrelated"}}\n');
+    write('not-a-session', '{}');
+    const res = await cloud.localSessions('/p', { exclude: ['11111111-aaaa'], cloudId: 'cse_01Svkq' });
+
+    expect(res.ids.sort()).toEqual(['11111111-aaaa', '22222222-bbbb', '33333333-cccc']);
+    expect(res.fresh.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+      { id: '22222222-bbbb', fromCloud: true },
+      { id: '33333333-cccc', fromCloud: false },
+    ]);
+  });
+
+  it('remembers a link, and reports it only while the local copy exists', async () => {
+    write('22222222-bbbb', '{}');
+    await expect(cloud.linkSession({ cloudId: 'cse_01Svkq', localSessionId: '22222222-bbbb', projectPath: '/p' })).resolves.toEqual({ ok: true });
+    expect(cloud.liveLinks()).toEqual({ cse_01Svkq: { localSessionId: '22222222-bbbb', projectPath: '/p' } });
+
+    fs.unlinkSync(path.join(sessionsDir, '22222222-bbbb.jsonl'));
+    expect(cloud.liveLinks()).toEqual({});
+  });
+
+  it('keeps every link when two land together', async () => {
+    write('22222222-bbbb', '{}');
+    write('33333333-cccc', '{}');
+    await Promise.all([
+      cloud.linkSession({ cloudId: 'cse_01A', localSessionId: '22222222-bbbb', projectPath: '/p' }),
+      cloud.linkSession({ cloudId: 'cse_01B', localSessionId: '33333333-cccc', projectPath: '/p' }),
+    ]);
+    expect(Object.keys(cloud.liveLinks()).sort()).toEqual(['cse_01A', 'cse_01B']);
+  });
+
+  it('refuses to write over a links file it cannot read', async () => {
+    const file = path.join(tmp, 'cloud-session-links.json');
+    fs.writeFileSync(file, '{"version":1,"links":{"cse_01A":');
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const res = await cloud.linkSession({ cloudId: 'cse_01B', localSessionId: '22222222-bbbb', projectPath: '/p' });
+
+    expect(res.ok).toBe(false);
+    expect(fs.readFileSync(file, 'utf8')).toBe('{"version":1,"links":{"cse_01A":');
+    expect(cloud.liveLinks()).toEqual({});
+    warn.mockRestore();
+  });
+
+  it('rejects ids that are not what they claim to be', async () => {
+    for (const bad of [
+      { cloudId: 'session_a;b', localSessionId: '22222222-bbbb', projectPath: '/p' },
+      { cloudId: 'cse_01A', localSessionId: '../etc/passwd', projectPath: '/p' },
+      { cloudId: 'cse_01A', localSessionId: '22222222-bbbb', projectPath: '' },
+    ]) {
+      expect((await cloud.linkSession(bad)).ok).toBe(false);
+    }
   });
 });

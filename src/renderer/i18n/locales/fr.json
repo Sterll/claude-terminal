@@ -2989,7 +2989,11 @@
     "cloneRepo": "Cloner le dépôt",
     "cloneFirst": "Clonez le dépôt pour la reprendre ici",
     "emptyAll": "Aucune session sur claude.ai/code pour ce compte.",
-    "truncated": "Seules les sessions les plus récentes sont affichées."
+    "truncated": "Seules les sessions les plus récentes sont affichées.",
+    "onThisComputer": "Sur cet ordinateur",
+    "resumeLocal": "Reprendre la copie sur cet ordinateur",
+    "toggleWaiting": "La vue chat sera disponible une fois la session enregistrée sur cet ordinateur, ce qui se fait au premier message envoyé ici.",
+    "unboundHeader": "Sans dépôt : peuvent être reprises dans n'importe quel projet"
   },
   "claudeRemote": {
     "enable": "Contrôle à distance (claude.ai)",

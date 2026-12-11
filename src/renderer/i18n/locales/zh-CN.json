@@ -2989,7 +2989,11 @@
     "cloneRepo": "克隆仓库",
     "cloneFirst": "克隆仓库后即可在此继续",
     "emptyAll": "此账户在 claude.ai/code 上没有会话。",
-    "truncated": "仅显示最近的会话。"
+    "truncated": "仅显示最近的会话。",
+    "onThisComputer": "在本机",
+    "resumeLocal": "继续本机上的副本",
+    "toggleWaiting": "会话保存到本机后即可使用聊天视图，即在此处发送第一条消息时。",
+    "unboundHeader": "未关联仓库：可在任意项目中继续"
   },
   "claudeRemote": {
     "enable": "远程控制 (claude.ai)",

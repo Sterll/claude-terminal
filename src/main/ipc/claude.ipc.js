@@ -2311,11 +2311,31 @@ function registerClaudeHandlers() {
         cloud.listSessions({ accountId: typeof accountId === 'string' && accountId ? accountId : null, force: !!force }),
         cloud.repoSlugsByPath(localPaths),
       ]);
-      return { ...listing, repos };
+      return { ...listing, repos, links: cloud.liveLinks() };
     } catch (err) {
       console.error('[claude-cloud-sessions] Error:', err.message);
-      return { ok: false, reason: 'unavailable', repos: {} };
+      return { ok: false, reason: 'unavailable', repos: {}, links: {} };
     }
+  });
+
+  // A project's local transcripts, for the teleport tab watching for the copy
+  // `claude --teleport` writes: every id, and the ones not in `exclude`, each
+  // saying whether it came from `cloudId`.
+  ipcMain.handle('claude-cloud-local-sessions', async (event, { projectPath, exclude = null, cloudId = null } = {}) => {
+    try {
+      if (typeof projectPath !== 'string' || !projectPath || isRemotePath(projectPath)) return { ok: false, ids: [], fresh: [] };
+      const cloud = require('../services/ClaudeCloudSessionsService');
+      return { ok: true, ...(await cloud.localSessions(projectPath, { exclude: Array.isArray(exclude) ? exclude : null, cloudId })) };
+    } catch (err) {
+      console.error('[claude-cloud-local-sessions] Error:', err.message);
+      return { ok: false, ids: [], fresh: [] };
+    }
+  });
+
+  // Remember which local transcript a claude.ai session was brought over as.
+  ipcMain.handle('claude-cloud-link', async (event, { cloudId, localSessionId, projectPath } = {}) => {
+    if (isRemotePath(projectPath)) return { ok: false, error: 'remote project' };
+    return require('../services/ClaudeCloudSessionsService').linkSession({ cloudId, localSessionId, projectPath });
   });
 }
 

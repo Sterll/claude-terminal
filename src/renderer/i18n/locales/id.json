@@ -2989,7 +2989,11 @@
     "cloneRepo": "Kloning repositori",
     "cloneFirst": "Kloning repositori untuk melanjutkannya di sini",
     "emptyAll": "Tidak ada sesi di claude.ai/code untuk akun ini.",
-    "truncated": "Hanya sesi terbaru yang ditampilkan."
+    "truncated": "Hanya sesi terbaru yang ditampilkan.",
+    "onThisComputer": "Di komputer ini",
+    "resumeLocal": "Lanjutkan salinan di komputer ini",
+    "toggleWaiting": "Tampilan chat tersedia setelah sesi ini tersimpan di komputer ini, yaitu saat pesan pertama dikirim di sini.",
+    "unboundHeader": "Tanpa repositori: dapat dilanjutkan di proyek mana pun"
   },
   "claudeRemote": {
     "enable": "Kontrol Jarak Jauh (claude.ai)",

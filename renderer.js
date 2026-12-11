@@ -2257,20 +2257,37 @@ function createTerminalForProject(project) {
  * A claude.ai/code session continued in a local project: the project shown as
  * if picked in the sidebar, and a terminal tab running `claude --teleport`,
  * which checks out the session's branch and brings its conversation over.
+ *
+ * A session brought over before resumes its local copy instead, in the
+ * project that copy was made in and in the default tab mode: a second
+ * teleport would only make a second copy.
  */
 function teleportCloudSession(project, session) {
-  if (!project || !session?.id) return null;
-  const projectIndex = projectsState.get().projects.findIndex((p) => p.id === project.id);
+  if (!session?.id) return null;
+  const projects = projectsState.get().projects;
+  const local = session.local
+    ? projects.find((p) => p.path === session.local.projectPath) || null
+    : null;
+  const target = local || project;
+  if (!target) return null;
+  const projectIndex = projects.findIndex((p) => p.id === target.id);
   document.querySelector('[data-tab="claude"]')?.click();
   if (projectIndex !== -1) {
     setSelectedProjectFilter(projectIndex);
     ProjectList.render();
     TerminalManager.filterByProject(projectIndex);
   }
-  return TerminalManager.createTerminal(project, {
+  const name = _truncateModalText(session.title || '', 40) || null;
+  if (local) {
+    return TerminalManager.resumeSession(local, session.local.localSessionId, {
+      skipPermissions: settingsState.get().skipPermissions,
+      name,
+    });
+  }
+  return TerminalManager.createTerminal(target, {
     teleportSessionId: session.id,
     skipPermissions: settingsState.get().skipPermissions,
-    name: _truncateModalText(session.title || '', 40) || null,
+    name,
   });
 }
 

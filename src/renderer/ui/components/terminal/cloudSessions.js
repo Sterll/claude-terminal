@@ -30,6 +30,8 @@ const CLOUD_SVG_DEFS = `<svg style="display:none" xmlns="http://www.w3.org/2000/
   <symbol id="sc-branch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
   <symbol id="sc-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
   <symbol id="sc-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+  <symbol id="sc-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></symbol>
+  <symbol id="sc-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></symbol>
 </svg>`;
 
 /**
@@ -42,24 +44,36 @@ const CLOUD_SVG_DEFS = `<svg style="display:none" xmlns="http://www.w3.org/2000/
 async function loadCloudSessions(api, { accountId = null, projectPaths = [], force = false } = {}) {
   try {
     const res = await api?.claude?.cloudSessions?.({ accountId, projectPaths, force });
-    if (res && typeof res === 'object') return { repos: {}, ...res };
+    if (res && typeof res === 'object') {
+      const links = res.links && typeof res.links === 'object' ? res.links : {};
+      // A session already brought over carries its local copy, so a click
+      // resumes that copy instead of teleporting a second one.
+      const sessions = Array.isArray(res.sessions) ? res.sessions.map(s => ({ ...s, local: links[s.id] || null })) : res.sessions;
+      return { repos: {}, ...res, links, sessions };
+    }
   } catch (_) { /* reported below like any other unreadable answer */ }
-  return { ok: false, reason: 'unavailable', repos: {} };
+  return { ok: false, reason: 'unavailable', repos: {}, links: {} };
 }
 
 /**
  * Split a listing for one project: the sessions of the repository it is a
- * checkout of, and how many others there are.
+ * checkout of, the sessions tied to no repository (which any project can
+ * take), and how many others there are.
+ *
+ * A session started with `claude --cloud` from a local checkout is uploaded
+ * as a git bundle and keeps no repository at all; the CLI teleports such a
+ * session from any directory, so it is offered everywhere rather than nowhere.
  *
  * @param {Object} listing
  * @param {string} projectPath
- * @returns {{ mine: Object[], otherCount: number, hasRepo: boolean }}
+ * @returns {{ mine: Object[], unbound: Object[], otherCount: number, hasRepo: boolean }}
  */
 function sessionsForProject(listing, projectPath) {
   const slugs = new Set((listing?.repos && listing.repos[projectPath]) || []);
   const all = listing?.ok && Array.isArray(listing.sessions) ? listing.sessions : [];
   const mine = all.filter(s => s.repo && slugs.has(s.repo));
-  return { mine, otherCount: all.length - mine.length, hasRepo: slugs.size > 0 };
+  const unbound = all.filter(s => !s.repo);
+  return { mine, unbound, otherCount: all.length - mine.length - unbound.length, hasRepo: slugs.size > 0 };
 }
 
 /**
@@ -81,8 +95,10 @@ function groupByRepo(listing, projects) {
   }
   const repos = listing?.repos || {};
   for (const g of groups.values()) {
-    if (!g.slug) continue;
-    g.projects = (projects || []).filter(p => p && p.path && (repos[p.path] || []).includes(g.slug));
+    // No repository: any project can take these (see sessionsForProject).
+    g.projects = g.slug
+      ? (projects || []).filter(p => p && p.path && (repos[p.path] || []).includes(g.slug))
+      : (projects || []).filter(p => p && p.path);
   }
   return [...groups.values()].sort((a, b) => {
     if (!a.slug !== !b.slug) return a.slug ? -1 : 1;
@@ -110,19 +126,28 @@ function activityHtml(activity) {
 function cloudCardHtml(s, { subtitle = '', inert = false } = {}) {
   const openTitle = t('cloudSessions.openOnWeb');
   const when = s.lastActivityAt ? formatRelativeTime(s.lastActivityAt) : '';
-  return `<div class="session-card session-card--cloud session-card--instant${inert ? ' session-card--inert' : ''}" data-cloud-sid="${escapeHtml(s.id)}"${inert ? '' : ` role="button" tabindex="0" title="${escapeHtml(t('cloudSessions.continueHere'))}"`}>
+  const local = !!s.local;
+  const clickTitle = t(local ? 'cloudSessions.resumeLocal' : 'cloudSessions.continueHere');
+  const localBadge = local
+    ? `<span class="session-cloud-local"><svg width="11" height="11"><use href="#sc-monitor"/></svg>${escapeHtml(t('cloudSessions.onThisComputer'))}</span>`
+    : '';
+  const arrow = local
+    ? '<div class="session-card-arrow"><svg width="12" height="12"><use href="#sc-arrow"/></svg></div>'
+    : '<div class="session-card-arrow session-card-arrow--cloud"><svg width="13" height="13"><use href="#sc-download"/></svg></div>';
+  return `<div class="session-card session-card--cloud session-card--instant${local ? ' session-card--local-copy' : ''}${inert ? ' session-card--inert' : ''}" data-cloud-sid="${escapeHtml(s.id)}"${inert ? '' : ` role="button" tabindex="0" title="${escapeHtml(clickTitle)}"`}>
 <div class="session-card-icon session-card-icon--cloud"><svg width="16" height="16"><use href="#sc-cloud"/></svg></div>
 <div class="session-card-body">
 <span class="session-card-title">${escapeHtml(truncateText(s.title, 80))}</span>
 ${subtitle ? `<span class="session-card-subtitle">${escapeHtml(subtitle)}</span>` : ''}
 </div>
 <div class="session-card-meta">
+${localBadge}
 ${activityHtml(s.activity)}
 ${s.branch ? `<span class="session-meta-branch"><svg width="10" height="10"><use href="#sc-branch"/></svg>${escapeHtml(s.branch)}</span>` : ''}
 ${when ? `<span class="session-meta-item"><svg width="11" height="11"><use href="#sc-clock"/></svg>${escapeHtml(when)}</span>` : ''}
 </div>
 <button class="session-card-open-web" data-open-url="${escapeHtml(s.url)}" title="${escapeHtml(openTitle)}" aria-label="${escapeHtml(openTitle)}"><svg width="13" height="13"><use href="#sc-external"/></svg></button>
-${inert ? '' : '<div class="session-card-arrow session-card-arrow--cloud"><svg width="13" height="13"><use href="#sc-download"/></svg></div>'}
+${inert ? '' : arrow}
 </div>`;
 }
 
@@ -193,7 +218,8 @@ async function mountProjectCloudSessions(container, { api, project, listing, rel
   const draw = (res) => {
     drawInner(res);
     try {
-      onDrawn?.(res, res.ok ? sessionsForProject(res, project.path).mine : []);
+      const split = res.ok ? sessionsForProject(res, project.path) : null;
+      onDrawn?.(res, split ? [...split.mine, ...split.unbound] : []);
     } catch (_) { /* a caller's badge is not worth the list */ }
   };
 
@@ -203,19 +229,27 @@ async function mountProjectCloudSessions(container, { api, project, listing, rel
       container.innerHTML = CLOUD_SVG_DEFS + failureHtml(res.reason);
       return;
     }
-    const { mine, otherCount, hasRepo } = sessionsForProject(res, project.path);
+    const { mine, unbound, otherCount, hasRepo } = sessionsForProject(res, project.path);
     const others = otherCount > 0 && onShowAll
       ? `<button class="cloud-sessions-more" data-cloud-show-all>${escapeHtml(t('cloudSessions.otherRepos', { count: otherCount }))}</button>`
       : '';
+    const unboundHtml = unbound.length
+      ? `<div class="cloud-sessions-subhead">${escapeHtml(t('cloudSessions.unboundHeader'))}</div><div class="cloud-sessions-list">${unbound.map(s => cloudCardHtml(s)).join('')}</div>`
+      : '';
+    // With sessions of no repository below, why this project has none of its
+    // own is a side note, not the tab's empty state.
+    const note = (text) => (unbound.length
+      ? `<p class="cloud-sessions-hint cloud-sessions-note">${escapeHtml(text)}</p>`
+      : `<div class="cloud-sessions-state"><p>${escapeHtml(text)}</p></div>`);
+    let mineHtml;
     if (!hasRepo) {
-      container.innerHTML = `${CLOUD_SVG_DEFS}<div class="cloud-sessions-state"><p>${escapeHtml(t('cloudSessions.noRepo'))}</p>${others}</div>`;
-      return;
+      mineHtml = note(t('cloudSessions.noRepo'));
+    } else if (!mine.length) {
+      mineHtml = note(t('cloudSessions.emptyForRepo', { repo: res.repos[project.path][0] }));
+    } else {
+      mineHtml = `<div class="cloud-sessions-list">${mine.map(s => cloudCardHtml(s, { subtitle: s.repo })).join('')}</div>`;
     }
-    if (!mine.length) {
-      container.innerHTML = `${CLOUD_SVG_DEFS}<div class="cloud-sessions-state"><p>${escapeHtml(t('cloudSessions.emptyForRepo', { repo: res.repos[project.path][0] }))}</p>${others}</div>`;
-      return;
-    }
-    container.innerHTML = `${CLOUD_SVG_DEFS}${introHtml()}<div class="cloud-sessions-list">${mine.map(s => cloudCardHtml(s, { subtitle: s.repo })).join('')}</div>${others}`;
+    container.innerHTML = `${CLOUD_SVG_DEFS}${mine.length || unbound.length ? introHtml() : ''}${mineHtml}${unboundHtml}${others}`;
   };
 
   const common = wireCommon(container, {
@@ -273,7 +307,7 @@ function mountAllCloudSessions(container, { api, getProjects, onTeleport, onClon
 
   const groupHtml = (g, gi) => {
     let target;
-    if (!g.slug) {
+    if (!g.slug && !g.projects.length) {
       target = `<span class="cloud-group-target">${escapeHtml(t('cloudSessions.noRepoGroupHint'))}</span>`;
     } else if (g.projects.length === 1) {
       target = `<span class="cloud-group-target">${escapeHtml(t('cloudSessions.continuesIn', { project: g.projects[0].name }))}</span>`;
@@ -283,7 +317,7 @@ function mountAllCloudSessions(container, { api, getProjects, onTeleport, onClon
     } else {
       target = `<button class="crp-row-btn cloud-group-clone" data-clone-group="${gi}">${escapeHtml(t('cloudSessions.cloneRepo'))}</button>`;
     }
-    const inert = !g.slug;
+    const inert = !g.slug && !g.projects.length;
     const subtitle = g.slug && !g.projects.length ? t('cloudSessions.cloneFirst') : '';
     return `<div class="cloud-group" data-group="${gi}">
 <div class="cloud-group-head">
@@ -330,8 +364,9 @@ ${g.sessions.map(s => cloudCardHtml(s, { subtitle, inert })).join('')}
     const found = findSession(card.dataset.cloudSid);
     if (!found) return;
     const project = targetProject(found.group);
-    if (project) onTeleport(project, found.session);
-    else onClone(found.group, found.session);
+    // Already brought over: the caller resumes the copy where it was made.
+    if (project || found.session.local) onTeleport(project, found.session);
+    else if (found.group.slug) onClone(found.group, found.session);
   };
   container.addEventListener('click', (e) => {
     if (common(e)) return;
