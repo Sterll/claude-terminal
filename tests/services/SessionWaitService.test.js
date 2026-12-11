@@ -120,7 +120,8 @@ describe('scheduled jobs (shared/session-cron.js)', () => {
     const b = await service.addCron({ cliSessionId: 'conv-b', cron: '30 14 * * *', prompt: 'Poll the deploy' });
     expect(b.job).toMatchObject({ recurring: true, nextAt: local(9, 14, 30), expiresAt: new Date(NOW + 7 * 86400e3).toISOString() });
     expect((await service.listCrons()).map((j) => j.cliSessionId)).toEqual(['conv-b', 'conv-a']);
-    expect(Object.keys(onDisk().crons)).toEqual([a.job.id, b.job.id]);
+    // Ids are random hex: an all-digit one is an integer key, which JavaScript lists first.
+    expect(Object.keys(onDisk().crons).sort()).toEqual([a.job.id, b.job.id].sort());
     expect(sent.at(-1)).toEqual({ channel: 'session-waits-changed', data: { waits: [], crons: [b.job, a.job] } });
   });
 
