@@ -718,7 +718,7 @@ body.platform-darwin .titlebar-drag {
 }
 
 /* Truncate rather than wrap — the full label is already in the `title`. */
-.nav-tab > span:not(.more-tabs-badge):not(.nav-tab-drag-handle) {
+.nav-tab > span:not(.more-tabs-badge):not(.nav-tab-drag-handle):not(.nav-tab-badge) {
   flex: 1 1 auto;
   min-width: 0;
   white-space: nowrap;
@@ -1500,4 +1500,30 @@ body.platform-darwin .titlebar-drag {
   color: var(--text-secondary);
   flex-shrink: 0;
   opacity: 0.8;
+}
+
+/* The Dashboard tab's count of cards waiting on the user (MoveBoard.updateBadges).
+   On the collapsed rail it sits on the icon's corner, the label being gone. */
+.nav-tab-badge {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--warning);
+  color: var(--bg-primary);
+  font-size: var(--font-2xs);
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.sidebar.collapsed .nav-tabs .nav-tab .nav-tab-badge {
+  display: block;
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 15px;
+  padding: 0 3px;
+  line-height: 15px;
 }

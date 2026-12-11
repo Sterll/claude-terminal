@@ -608,6 +608,9 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
   // Conversations on hold until a date: on their tabs, and back when it comes.
   require('./src/renderer/services/SessionWaits').init({ notify: showNotification });
 
+  // The sessions board's count on the Dashboard tab and the dock, from boot.
+  require('./src/renderer/ui/components/MoveBoard').startMoveBadges();
+
   // Restore terminal sessions from previous run
   try {
     const { setSkipExplorerCapture } = require('./src/renderer/services/TerminalSessionService');

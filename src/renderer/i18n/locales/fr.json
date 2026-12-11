@@ -644,6 +644,43 @@
     "nothingToCommit": "Rien à commiter. L'arbre de travail est propre."
   },
   "dashboard": {
+    "moves": {
+      "title": "Topics",
+      "count": "{count} attendent ton action",
+      "none": "Rien ne t’attend",
+      "more": "+{count} autres",
+      "working": "Au travail : {count}",
+      "sessions": "Sessions : {count}",
+      "allMerged": "Tout est mergé",
+      "until": "Reprend le {date}",
+      "col": {
+        "you": "À toi",
+        "working": "Agents au travail",
+        "others": "En attente",
+        "resting": "Au repos"
+      },
+      "empty": {
+        "you": "Rien à faire"
+      },
+      "reason": {
+        "error": "Erreur",
+        "plan": "Plan à valider",
+        "question": "Question pour toi",
+        "action": "Action à faire",
+        "actionTitled": "À faire : {title}",
+        "permission": "Permission : {tool}",
+        "input": "Attend ta réponse",
+        "result": "Résultat à lire",
+        "due": "Date atteinte",
+        "dueTitled": "Date atteinte : {title}"
+      }
+    },
+    "views": {
+      "cockpit": "Cockpit",
+      "project": "Projet",
+      "projects": "Projets",
+      "noSessions": "Aucune session Claude ouverte ici : le tableau se remplit quand des sessions démarrent."
+    },
     "nestedRepos": {
       "title": "{count} dépôt(s) Git",
       "open": "Ouvrir {name} dans l'onglet Git",

@@ -1649,6 +1649,29 @@ class TerminalManager extends BaseComponent {
     return items.length ? [{ separator: true }, ...items] : [];
   }
 
+  /**
+   * Bring a tab to the front from another screen (the dashboard's board): the
+   * Claude view, the tab's project, then the tab. The project filter goes
+   * first, since filterByProject re-activates the project's last tab when the
+   * active one is filtered out; and the tab is asserted again after a frame,
+   * because the view switch can re-activate another one on its way.
+   * @returns {boolean} whether the tab exists
+   */
+  revealTab(id) {
+    const td = getTerminal(id);
+    if (!td) return false;
+    document.querySelector('.nav-tab[data-tab="claude"]')?.click();
+    const projectId = td.parentProjectId || td.project?.id;
+    const idx = projectId ? getProjectIndex(projectId) : -1;
+    if (idx >= 0) {
+      require('../../state/projects.state').setSelectedProjectFilter(idx);
+      this.filterByProject(idx);
+    }
+    this.setActiveTerminal(id);
+    requestAnimationFrame(() => { if (getTerminal(id)) this.setActiveTerminal(id); });
+    return true;
+  }
+
   // ── Tab topics ──
   //
   // A topic lives on its tabs (terminal/topics.js): putting a tab in one is the
@@ -6323,6 +6346,7 @@ module.exports = {
   updateTerminalTabName: (id, name, opts) => _getInstance().updateTerminalTabName(id, name, opts),
   setTabPinned: (id, pinned) => _getInstance().setTabPinned(id, pinned),
   setTabTopic: (id, topic, opts) => _getInstance().setTabTopic(id, topic, opts),
+  revealTab: (id) => _getInstance().revealTab(id),
   listTopics: () => _getInstance().listTopics(),
   openTopic: (topicId) => _getInstance().openTopic(topicId),
   openTopicInfo: () => _getInstance().openTopicInfo(),

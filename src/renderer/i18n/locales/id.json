@@ -549,6 +549,43 @@
     "nothingToCommit": "Tidak ada yang di-commit. Working tree bersih."
   },
   "dashboard": {
+    "moves": {
+      "title": "Topik",
+      "count": "{count} menunggu tindakanmu",
+      "none": "Tidak ada yang menunggumu",
+      "more": "+{count} lagi",
+      "working": "Bekerja: {count}",
+      "sessions": "Sesi: {count}",
+      "allMerged": "Semua sudah di-merge",
+      "until": "Lanjut {date}",
+      "col": {
+        "you": "Giliranmu",
+        "working": "Agen bekerja",
+        "others": "Menunggu",
+        "resting": "Istirahat"
+      },
+      "empty": {
+        "you": "Semua beres"
+      },
+      "reason": {
+        "error": "Galat",
+        "plan": "Rencana perlu disetujui",
+        "question": "Pertanyaan untukmu",
+        "action": "Tindakan untukmu",
+        "actionTitled": "Perlu dikerjakan: {title}",
+        "permission": "Izin: {tool}",
+        "input": "Menunggu jawabanmu",
+        "result": "Hasil untuk dibaca",
+        "due": "Tanggalnya sudah tiba",
+        "dueTitled": "Tanggalnya sudah tiba: {title}"
+      }
+    },
+    "views": {
+      "cockpit": "Cockpit",
+      "project": "Proyek",
+      "projects": "Semua proyek",
+      "noSessions": "Belum ada sesi Claude yang terbuka di sini: papan terisi saat sesi dimulai."
+    },
     "nestedRepos": {
       "title": "{count} repositori Git",
       "open": "Buka {name} di tab Git",

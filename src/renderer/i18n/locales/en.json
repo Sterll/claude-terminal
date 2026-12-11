@@ -549,6 +549,43 @@
     "nothingToCommit": "Nothing to commit. The working tree is clean."
   },
   "dashboard": {
+    "moves": {
+      "title": "Topics",
+      "count": "{count} waiting on you",
+      "none": "Nothing waits on you",
+      "more": "+{count} more",
+      "working": "Working: {count}",
+      "sessions": "Sessions: {count}",
+      "allMerged": "All merged",
+      "until": "Resumes {date}",
+      "col": {
+        "you": "Your move",
+        "working": "Agents working",
+        "others": "Pending",
+        "resting": "Resting"
+      },
+      "empty": {
+        "you": "All clear"
+      },
+      "reason": {
+        "error": "Error",
+        "plan": "Plan to approve",
+        "question": "Question for you",
+        "action": "Action for you",
+        "actionTitled": "To do: {title}",
+        "permission": "Permission: {tool}",
+        "input": "Waiting for your answer",
+        "result": "Result to read",
+        "due": "Its date has come",
+        "dueTitled": "Its date has come: {title}"
+      }
+    },
+    "views": {
+      "cockpit": "Cockpit",
+      "project": "Project",
+      "projects": "Projects",
+      "noSessions": "No Claude session open here: the board fills in as sessions start."
+    },
     "nestedRepos": {
       "title": "{count} Git repo(s)",
       "open": "Open {name} in the Git tab",

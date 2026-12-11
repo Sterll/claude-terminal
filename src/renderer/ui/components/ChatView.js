@@ -9148,6 +9148,8 @@ class ChatView extends BaseComponent {
             tool: data.toolName,
             summary,
             since: Date.now(),
+            // What the board says the session waits for (dashboard/moves.js).
+            ...(userAction && typeof data.input?.title === 'string' ? { title: data.input.title.slice(0, 200) } : {}),
           },
         });
       } catch (_) {}

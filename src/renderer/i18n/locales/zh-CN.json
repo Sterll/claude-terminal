@@ -549,6 +549,43 @@
     "nothingToCommit": "没有需要提交的更改。工作树是干净的。"
   },
   "dashboard": {
+    "moves": {
+      "title": "主题",
+      "count": "{count} 个等你处理",
+      "none": "没有等你处理的",
+      "more": "另外 {count} 项",
+      "working": "工作中：{count}",
+      "sessions": "会话：{count}",
+      "allMerged": "已全部合并",
+      "until": "{date} 继续",
+      "col": {
+        "you": "轮到你",
+        "working": "代理工作中",
+        "others": "等待中",
+        "resting": "空闲"
+      },
+      "empty": {
+        "you": "全部处理完毕"
+      },
+      "reason": {
+        "error": "错误",
+        "plan": "待批准的计划",
+        "question": "给你的问题",
+        "action": "需要你操作",
+        "actionTitled": "待办：{title}",
+        "permission": "权限：{tool}",
+        "input": "等待你的回复",
+        "result": "待查看的结果",
+        "due": "日期已到",
+        "dueTitled": "日期已到：{title}"
+      }
+    },
+    "views": {
+      "cockpit": "驾驶舱",
+      "project": "项目",
+      "projects": "所有项目",
+      "noSessions": "这里没有打开的 Claude 会话：会话开始后看板会填满。"
+    },
     "nestedRepos": {
       "title": "{count} 个 Git 仓库",
       "open": "在 Git 标签页中打开 {name}",

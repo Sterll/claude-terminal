@@ -171,6 +171,8 @@ describe('cached loaders', () => {
 
 describe('dashboard views', () => {
   const DashboardService = require('../../src/renderer/services/DashboardService');
+  // These tests read the Project and Projects pages; the Cockpit opens first by default.
+  DashboardService._setDefaultViews({ project: 'overview', overview: 'projects' });
   const project = { id: 'p1', name: 'Alpha', path: '/alpha', type: 'standalone' };
   let container;
 

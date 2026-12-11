@@ -549,6 +549,43 @@
     "nothingToCommit": "Nada que commitear. El árbol de trabajo está limpio."
   },
   "dashboard": {
+    "moves": {
+      "title": "Temas",
+      "count": "{count} esperan tu acción",
+      "none": "Nada te espera",
+      "more": "+{count} más",
+      "working": "Trabajando: {count}",
+      "sessions": "Sesiones: {count}",
+      "allMerged": "Todo fusionado",
+      "until": "Se reanuda el {date}",
+      "col": {
+        "you": "Tu turno",
+        "working": "Agentes trabajando",
+        "others": "En espera",
+        "resting": "En reposo"
+      },
+      "empty": {
+        "you": "Todo al día"
+      },
+      "reason": {
+        "error": "Error",
+        "plan": "Plan por aprobar",
+        "question": "Pregunta para ti",
+        "action": "Acción para ti",
+        "actionTitled": "Por hacer: {title}",
+        "permission": "Permiso: {tool}",
+        "input": "Espera tu respuesta",
+        "result": "Resultado por leer",
+        "due": "Ha llegado su fecha",
+        "dueTitled": "Ha llegado su fecha: {title}"
+      }
+    },
+    "views": {
+      "cockpit": "Cockpit",
+      "project": "Proyecto",
+      "projects": "Proyectos",
+      "noSessions": "Ninguna sesión de Claude abierta aquí: el tablero se llena cuando empiezan sesiones."
+    },
     "nestedRepos": {
       "title": "{count} repositorio(s) Git",
       "open": "Abrir {name} en la pestaña Git",
