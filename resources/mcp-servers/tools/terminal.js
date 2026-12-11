@@ -229,6 +229,9 @@ async function handle(name, args) {
       if (typeof args.name === 'string' && args.name.trim()) triggerPayload.name = args.name.trim().slice(0, 80);
       if (prompt) triggerPayload.prompt = prompt;
       if (ticket) triggerPayload.ticket = ticket;
+      // The calling tab, stamped by the app's hook (SessionCallerStamp): the
+      // brief reaches the new session as that session's message, not the user's.
+      if (typeof args.callerTabId === 'string' && args.callerTabId) triggerPayload.callerTabId = args.callerTabId;
       // Forward skipPermissions only when explicitly set; the renderer falls
       // back to the user's global setting when this field is undefined.
       if (typeof args.skipPermissions === 'boolean') {

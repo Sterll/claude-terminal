@@ -1,0 +1,171 @@
+/**
+ * What one session sends another, framed so that nobody takes it for the
+ * user's own words.
+ *
+ * A session writes to another tab with `tab_send`, or opens one with a first
+ * message (`terminal_create` with `prompt`). Either reaches a chat tab as a
+ * user message. Before this, the chat drew it in the same pill as what the
+ * user types, and the session reading it took it for the user's instruction,
+ * so agents took to signing their messages themselves. The app now wraps the
+ * text on its way in (renderer.js, the mcpTab handlers):
+ *
+ *   <session-message from="Checkout plan" tab="t-3">
+ *   The review is in: fix F1 to F3 in one round, then report.
+ *   </session-message>
+ *
+ * `from` is the sending tab's name and `tab` its id, so the session reading
+ * it can answer with tab_send. Both come from the tab the app's hook stamped
+ * on the call (main/services/SessionCallerStamp.js). A session without that
+ * hook (Claude in a terminal tab) is still another session, only unnamed. A
+ * slash command and a terminal tab get the text as it was written.
+ *
+ * The chat draws it apart from the user's prompts, live and on replay: a
+ * tinted frame with a rule on the left, an arrow coming in, who sent it, the
+ * text open under it, and a chevron to fold it. In the session that sent it,
+ * the same message replaces the "Tab Send" tool card, which named neither
+ * the tab nor what went: the same frame with an arrow going out, folded to
+ * one line (to whom, how it starts).
+ *
+ * Pure, apart from the markdown and translation functions it is handed.
+ */
+
+'use strict';
+
+const TAG = 'session-message';
+
+/** An attribute value: one line, no double quote to close it early. */
+const attr = (v) => String(v || '').replace(/"/g, '\'').replace(/\s+/g, ' ').trim();
+
+/**
+ * A session's text, as the receiving session reads it.
+ * @param {{ text: string, from?: string, tab?: string }} message
+ * @returns {string}
+ */
+function formatMessage({ text, from = '', tab = '' }) {
+  const attrs = [];
+  if (from) attrs.push(`from="${attr(from)}"`);
+  if (tab) attrs.push(`tab="${attr(tab)}"`);
+  return [`<${TAG}${attrs.length ? ` ${attrs.join(' ')}` : ''}>`, String(text ?? '').trim(), `</${TAG}>`].join('\n');
+}
+
+// Attributes are read quote by quote: a tab may be called "Export -> CSV".
+const BLOCK = new RegExp(`<${TAG}((?: (?:[^>"\\n]|"[^"\\n]*")*)?)>\\n([\\s\\S]*?)\\n?</${TAG}>`, 'g');
+
+function attrsOf(s) {
+  const out = {};
+  for (const m of s.matchAll(/(\w+)="([^"]*)"/g)) out[m[1]] = m[2];
+  return out;
+}
+
+/**
+ * The messages a user message is made of, or null when it is anything else
+ * (or holds something more around them, drawn as written).
+ * @param {string} text
+ * @returns {Array<{ from: string, tab: string, body: string }>|null}
+ */
+function parseMessages(text) {
+  if (typeof text !== 'string' || !text.trim()) return null;
+  const messages = [];
+  const rest = text.replace(BLOCK, (_, attrs, body) => {
+    const at = attrsOf(attrs);
+    messages.push({ from: at.from || '', tab: at.tab || '', body: body.trim() });
+    return '';
+  });
+  return messages.length && !rest.trim() ? messages : null;
+}
+
+/**
+ * A session's text for a chat tab, framed with who sent it. A command stays
+ * a command, and a message already framed is not framed twice.
+ * @param {string} text
+ * @param {{ from?: string, tab?: string }} [who]
+ * @returns {string}
+ */
+function framed(text, who = {}) {
+  const s = String(text ?? '');
+  if (!s.trim() || s.trimStart().startsWith('/') || parseMessages(s)) return s;
+  return formatMessage({ text: s, ...who });
+}
+
+/**
+ * What a session sends a tab over MCP, as that tab receives it: framed for a
+ * chat tab, as typed for a terminal.
+ * @param {string} content what the agent wrote
+ * @param {{ to?: { data?: { mode?: string } }|null, from?: { data?: { name?: string } }|null, fromTabId?: string|null }} tabs
+ *   the receiving tab, and the sending one when the call was stamped and it is still open
+ * @returns {string}
+ */
+function messageForTab(content, { to = null, from = null, fromTabId = null } = {}) {
+  const text = String(content ?? '');
+  if (to?.data?.mode !== 'chat') return text;
+  return framed(text, { from: from?.data?.name || '', tab: from && fromTabId ? fromTabId : '' });
+}
+
+/**
+ * What a user message holds for naming its tab: what the other session
+ * wrote, without the frame around it, or the text itself.
+ * @param {string} text
+ * @returns {string}
+ */
+function promptText(text) {
+  const messages = parseMessages(text);
+  return messages ? messages.map((m) => m.body).filter(Boolean).join('\n') : text;
+}
+
+const svg = (paths, cls) => `<svg class="${cls}" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+/** An arrow going in: this came into the session, from another one. */
+const INCOMING_ICON = svg('<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/>', 'chat-relayed-icon');
+/** Points left when folded, down when open. */
+const CHEVRON = svg('<path d="m15 18-6-6 6-6"/>', 'chat-relayed-chevron');
+/** An arrow going out: this session sent it to another. */
+const OUTGOING_ICON = svg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>', 'chat-relayed-icon');
+
+/**
+ * Each message open under a line saying who sent it. `<details>` keeps its
+ * state in an attribute, so the transcript pruner rebuilding the entry from
+ * its outerHTML keeps it open or shut.
+ */
+function messagesHtml(messages, { escapeHtml, renderMarkdown, t }) {
+  return messages.map((m) => '<details class="chat-relayed-report" data-kind="message" open><summary>'
+    + INCOMING_ICON
+    + `<span class="chat-relayed-kind">${escapeHtml(t('sessionMessages.from'))}</span>`
+    + `<span class="chat-relayed-from">${escapeHtml(m.from || t('sessionMessages.otherSession'))}</span>`
+    + CHEVRON
+    + `</summary><div class="chat-msg-content">${renderMarkdown(m.body)}</div></details>`).join('');
+}
+
+/**
+ * The receiving tab's name, as tab_send's answer gives it
+ * (`Sent to tab <id> (chat): "Split the export".`), so a replay names a tab
+ * that has closed since.
+ * @param {string} output
+ * @returns {string}
+ */
+function sentToName(output) {
+  const m = /^Sent to tab \S+ \([^)]*\): ("(?:[^"\\]|\\.)*")/.exec(String(output || '').trim());
+  if (!m) return '';
+  try { return JSON.parse(m[1]); } catch (e) { return ''; }
+}
+
+/**
+ * What this session sent another (its tab_send), in the sending session's
+ * chat: the frame the other tab shows, with an arrow going out, folded to
+ * one line (to whom, how it starts), the text once opened. `error`: what
+ * tab_send answered when the message did not go.
+ * @param {{ to?: string, text?: string, error?: string }} sent
+ */
+function sentHtml({ to = '', text = '', error = '' }, { escapeHtml, renderMarkdown, t }) {
+  const body = String(text || '').trim();
+  const first = (body.split('\n').find((l) => l.trim()) || '').replace(/[`*_#>]/g, '').trim();
+  return `<details class="chat-relayed-report" data-kind="sent"${error ? ' data-failed="true"' : ''}><summary>`
+    + OUTGOING_ICON
+    + `<span class="chat-relayed-kind">${escapeHtml(t(error ? 'sessionMessages.notSent' : 'sessionMessages.to'))}</span>`
+    + `<span class="chat-relayed-from">${escapeHtml(to || t('sessionMessages.otherTab'))}</span>`
+    + (first ? `<span class="chat-relayed-title">${escapeHtml(first)}</span>` : '')
+    + CHEVRON
+    + `</summary><div class="chat-msg-content">${renderMarkdown(body)}</div>`
+    + (error ? `<div class="chat-relayed-error">${escapeHtml(error)}</div>` : '')
+    + '</details>';
+}
+
+module.exports = { formatMessage, parseMessages, framed, messageForTab, promptText, messagesHtml, sentHtml, sentToName };

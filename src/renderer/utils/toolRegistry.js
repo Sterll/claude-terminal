@@ -313,7 +313,41 @@ function renderBgTaskCard(toolName, input, overrideState) {
   `;
 }
 
+// ── A message this session sends another (tab_send) ──────────────────────
+// Drawn as the message it is, in the frame the receiving chat uses
+// (chat/sessionMessages.js), rather than as a "Tab Send" card naming neither
+// the tab nor what it was sent.
+
+/** The open tab a tab_send went to, by name, while it is still open. */
+function openTabName(tabId) {
+  try {
+    return require('../state/terminals.state').getTerminalByTabId(tabId)?.data?.name || '';
+  } catch (e) { return ''; }
+}
+
+function tabSendHtml(input, { to = '', error = '' } = {}) {
+  const { sentHtml } = require('../ui/components/chat/sessionMessages');
+  return sentHtml({ to: to || openTabName(input.tabId), text: input.content, error }, {
+    escapeHtml: escHtml,
+    renderMarkdown: (text) => require('../services/MarkdownRenderer').render(text),
+    t,
+  });
+}
+
+/**
+ * tab_send's card once its answer is in: named after the answer, which names
+ * the tab even once it has closed, and marked when nothing went.
+ */
+function tabSendResultHtml(output, input) {
+  const { sentToName } = require('../ui/components/chat/sessionMessages');
+  const text = typeof output === 'string' ? output.trim() : '';
+  const went = !text || text.startsWith('Sent to ');
+  return tabSendHtml(input || {}, { to: sentToName(text), error: went ? '' : text });
+}
+
 const renderers = {
+  TabSend(input) { return tabSendHtml(input || {}); },
+
   // A session putting itself on hold until a date (shared/session-wait.js):
   // the date it asked for, the user's way, and why. The banner above the
   // composer (chat/waitBanner.js) is where it is changed or lifted.
@@ -440,6 +474,8 @@ const renderers = {
 // Called with the parsed tool_result output + original input. Return HTML
 // or null to keep the existing card untouched.
 const resultRenderers = {
+  TabSend: tabSendResultHtml,
+
   CronList(output, input) {
     let crons = [];
     if (Array.isArray(output)) crons = output;
@@ -557,6 +593,12 @@ const TOOL_DEFS = {
   },
   'mcp__claude-terminal__session_wait_until': {
     category: 'notify', icon: ICONS.clock, render: renderers.SessionWaitUntil,
+  },
+
+  // A message to another session: drawn as one (chat/sessionMessages.js sentHtml).
+  'mcp__claude-terminal__tab_send': {
+    category: 'other', icon: ICONS.generic, detail: (i) => i.content || '',
+    render: renderers.TabSend, renderResult: resultRenderers.TabSend,
   },
 
   // Skills / discovery

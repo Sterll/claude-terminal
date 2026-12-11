@@ -33,6 +33,7 @@ fs.writeFileSync(path.join(DATA_DIR, 'projects.json'), JSON.stringify({
 const terminalTool = require('../../resources/mcp-servers/tools/terminal.js');
 const tabs = require('../../resources/mcp-servers/tools/tabs.js');
 const { deriveTabStatus } = require('../../src/renderer/state/terminals.state');
+const { messageForTab } = require('../../src/renderer/ui/components/chat/sessionMessages');
 
 const RENDERER_SRC = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer.js'), 'utf8');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -73,12 +74,14 @@ const OWN_TAB = { tabId: 'tab-own', projectId: 'p1', projectName: 'demo', mode: 
 
 let terminals;
 let sent;
+let createdWith;
 let listedWhenAnswered;
 let stopMain;
 
 function startApp() {
   terminals = new Map([[1, { ...OWN_TAB, project: { id: 'p1', name: 'demo' }, name: 'demo' }]]);
   sent = [];
+  createdWith = [];
   listedWhenAnswered = [];
   let seq = 1;
 
@@ -95,7 +98,9 @@ function startApp() {
     terminalsState,
     settingsState: { get: () => ({ skipPermissions: false }) },
     TerminalManager: {
-      async createTerminal(project, { mode }) {
+      async createTerminal(project, options) {
+        createdWith.push(options);
+        const { mode } = options;
         await new Promise((r) => setTimeout(r, 10));
         const id = ++seq;
         terminals.set(id, { tabId: `tab-${id}`, project, mode, name: project.name, status: 'ready', createdAt: Date.now() });
@@ -104,7 +109,12 @@ function startApp() {
         sent.push({ tabId, content, opts });
         return { ok: true, tabId, mode: 'chat' };
       },
+      getTabByTabId(tabId) {
+        const entry = [...terminals].find(([, td]) => td.tabId === tabId);
+        return entry ? { id: entry[0], data: entry[1] } : null;
+      },
     },
+    sessionMessageFor: messageForTab,
     // What the caller is about to learn, and whether tabs.json already says it.
     _writeTabResponse: (requestId, payload) => {
       if (payload?.tabId && fs.existsSync(TABS_FILE)) {
@@ -160,10 +170,13 @@ describe('tab_send right after terminal_create', () => {
     expect(created.isError).toBeUndefined();
     const { tabId } = JSON.parse(created.content[0].text);
 
-    const res = await tabs.handle('tab_send', { tabId, content: 'Run the nightly evals' });
+    // As the app's hook stamps a chat session's call: the agent's own tab.
+    const res = await tabs.handle('tab_send', { tabId, content: 'Run the nightly evals', callerTabId: 'tab-own' });
 
-    expect(res.content[0].text).toBe(`Sent to tab ${tabId} (chat).`);
-    expect(sent).toEqual([{ tabId, content: 'Run the nightly evals', opts: { background: true } }]);
+    // Named, so the sender's chat can say to whom once the tab has closed.
+    expect(res.content[0].text).toBe(`Sent to tab ${tabId} (chat): "demo".`);
+    // Framed as the calling session's message (chat/sessionMessages.js).
+    expect(sent).toEqual([{ tabId, content: '<session-message from="demo" tab="tab-own">\nRun the nightly evals\n</session-message>', opts: { background: true } }]);
   }, 15000);
 
   test('finds the new tab in tabs.json by the time terminal_create learns its id', async () => {
@@ -228,4 +241,20 @@ describe('a tab missing from tabs.json', () => {
     expect(res.content[0].text).toBe('Tab not found: tab-nope. Use tab_list to see available tabs.');
     expect(fs.existsSync(TRIGGER_DIR)).toBe(false);
   });
+});
+
+describe('the brief terminal_create opens a chat session with', () => {
+  test('is the calling session\'s message, framed like a tab_send, and a command stays one', async () => {
+    startApp();
+    const res = await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', prompt: 'Run the nightly evals', callerTabId: 'tab-own' });
+    expect(res.isError).toBeUndefined();
+    expect(createdWith.at(-1).initialPrompt).toBe('<session-message from="demo" tab="tab-own">\nRun the nightly evals\n</session-message>');
+
+    await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', prompt: '/compact', callerTabId: 'tab-own' });
+    expect(createdWith.at(-1).initialPrompt).toBe('/compact');
+
+    // No prompt, no first message: nothing to frame.
+    await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat' });
+    expect(createdWith.at(-1)).not.toHaveProperty('initialPrompt');
+  }, 15000);
 });

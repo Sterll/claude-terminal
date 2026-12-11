@@ -5874,5 +5874,12 @@
   },
   "ticketSessions": {
     "worktreeFailed": "无法打开工单的工作树"
+  },
+  "sessionMessages": {
+    "from": "来自",
+    "to": "发给",
+    "notSent": "未发送",
+    "otherSession": "另一个会话",
+    "otherTab": "另一个标签页"
   }
 }

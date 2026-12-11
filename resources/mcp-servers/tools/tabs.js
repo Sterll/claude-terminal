@@ -258,7 +258,7 @@ const tools = [
   },
   {
     name: 'tab_send',
-    description: 'Send content to a specific tab by its stable tabId. For chat tabs the content is submitted as a user message; for terminal tabs it is typed as a command with a trailing newline, and refused while the tab shows a permission prompt (typing would approve it) unless the user turned on "Let an agent grant another tab\'s permissions". Fire-and-forget with a short response confirmation (~2-5s).',
+    description: 'Send content to a specific tab by its stable tabId. For chat tabs the content is submitted as a user message; for terminal tabs it is typed as a command with a trailing newline, and refused while the tab shows a permission prompt (typing would approve it) unless the user turned on "Let an agent grant another tab\'s permissions". A session\'s first message (its brief) is as long as its work needs; after that, keep what you send short: the answer, the decision or the next step in a few lines, without repeating what it already knows or pasting logs it can read itself, since it re-reads every line on each turn after. A chat tab receives it framed as a message from another session, not from the user (a <session-message> tag naming your tab), so do not sign it or say who you are. Fire-and-forget with a short response confirmation (~2-5s).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -401,9 +401,18 @@ ${JSON.stringify(status, null, 2)}`);
         return fail(`Tab not found: ${args.tabId}. Use tab_list to see available tabs.`);
       }
 
-      const requestId = writeTrigger('send', { tabId: args.tabId, content: args.content });
+      // The calling tab, stamped on a chat session's call by the app's hook
+      // (main/services/SessionCallerStamp.js), since this server cannot tell
+      // its callers apart: the message can then say who it is from.
+      const requestId = writeTrigger('send', {
+        tabId: args.tabId,
+        content: args.content,
+        ...(typeof args.callerTabId === 'string' && args.callerTabId ? { callerTabId: args.callerTabId } : {}),
+      });
       const resp = await awaitResponse(requestId);
-      if (resp.ok) return ok(`Sent to tab ${args.tabId} (${resp.mode || 'tab'}).`);
+      // Named, so the sender's chat can say to whom even once the tab has
+      // closed (chat/sessionMessages.js sentToName).
+      if (resp.ok) return ok(`Sent to tab ${args.tabId} (${resp.mode || 'tab'})${tab.title ? `: ${JSON.stringify(String(tab.title))}` : ''}.`);
       return fail(`Failed to send: ${resp.error || 'unknown error'}`);
     }
 
