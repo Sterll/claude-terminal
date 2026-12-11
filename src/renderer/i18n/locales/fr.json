@@ -45,6 +45,14 @@
     "name": "Français",
     "code": "fr"
   },
+  "sessionHold": {
+    "hold": "Mise en attente par {name}",
+    "holdNoName": "Mise en attente par une autre session",
+    "resumes": "Elle reprend au prochain message qu’elle reçoit, de cette session ou de toi.",
+    "since": "depuis {time}",
+    "open": "Voir",
+    "openTitle": "Aller à {name}"
+  },
   "sessionWait": {
     "until": "En attente jusqu’au {date}",
     "due": "Date atteinte ({date})",

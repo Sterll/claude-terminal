@@ -45,6 +45,14 @@
     "name": "Português (Brasil)",
     "code": "pt-BR"
   },
+  "sessionHold": {
+    "hold": "Colocada em espera por {name}",
+    "holdNoName": "Colocada em espera por outra sessão",
+    "resumes": "Ela retoma na próxima mensagem que receber, dessa sessão ou sua.",
+    "since": "desde {time}",
+    "open": "Ver",
+    "openTitle": "Ir para {name}"
+  },
   "sessionWait": {
     "until": "Em espera até {date}",
     "due": "A data chegou ({date})",

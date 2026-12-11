@@ -37,6 +37,7 @@ const { isCardFrame: isSubagentCardFrame, opensCard: opensOrphanCard, describeOr
 const { createContextSuggestions } = require('./chat/contextSuggestions');
 const { createFollowupChips } = require('./chat/followupChips');
 const { createWaitBanner } = require('./chat/waitBanner');
+const { makeHold } = require('./terminal/sessionHold');
 const { createGitTab, ciStatusText } = require('./chat/gitTab');
 const { createElapsedTimer } = require('./chat/elapsedTimer');
 const { createLightbox } = require('./chat/lightbox');
@@ -3660,6 +3661,27 @@ class ChatView extends BaseComponent {
   // here and go in order once the lock is free.
   const lockedSends = [];
 
+  // The hold the message being handed over carries (sendMessage's `hold`:
+  // another session putting this one on hold), read by handleSend where the
+  // message goes out. Set only for the span of that synchronous call.
+  let outsideHold = null;
+
+  /**
+   * A message is going out to the session: it puts it on hold, or it is the
+   * message a held session waited for, from the session that held it or from
+   * the user typing here (terminal/sessionHold.js). Either way the tab says so
+   * from now.
+   */
+  function applyHold(hold) {
+    if (terminalId == null) return;
+    const td = getTerminal(terminalId);
+    if (!td || (!hold && !td.onHold)) return;
+    try {
+      updateTerminal(terminalId, { onHold: hold ? makeHold(hold) : null });
+      saveTerminalSessions();
+    } catch (_) { /* the tab is gone */ }
+  }
+
   function releaseSendLock() {
     sendLock = false;
     if (lockedSends.length) queueMicrotask(drainLockedSends);
@@ -3669,14 +3691,14 @@ class ChatView extends BaseComponent {
     if (destroyed) { lockedSends.length = 0; return; }
     if (sendLock || !lockedSends.length) return;
     const next = lockedSends.shift();
-    sendFromOutside(next.text, next.images, next.mentions, next.background);
+    sendFromOutside(next.text, next.images, next.mentions, next.background, next.hold);
     // handleSend takes the lock before its first await. A message it answers
     // without taking it (a local command such as /mcp, an empty text) is
     // followed by no release, so go on to the next one here.
     if (!sendLock && lockedSends.length) queueMicrotask(drainLockedSends);
   }
 
-  function sendFromOutside(text, images, mentions, inBackground) {
+  function sendFromOutside(text, images, mentions, inBackground, hold = null) {
     for (const img of images) {
       attachments.push({ base64: img.base64, mediaType: img.mediaType, name: img.name || 'visual', dataUrl: '' });
     }
@@ -3684,11 +3706,13 @@ class ChatView extends BaseComponent {
       pendingMentions.push(m);
     }
     keepUserSelection = inBackground;
+    outsideHold = hold || null;
     try {
       setInputText(text);
       handleSend();
     } finally {
       keepUserSelection = false;
+      outsideHold = null;
     }
   }
 
@@ -3765,6 +3789,9 @@ class ChatView extends BaseComponent {
     }
 
     sendLock = true;
+    // Past every early return: this message reaches the session. Before the
+    // first await, while outsideHold still belongs to it.
+    applyHold(outsideHold);
     // The first prompt is the moment the premium notice has done its job.
     if (!hasSentPrompt) {
       hasSentPrompt = true;
@@ -10308,17 +10335,18 @@ class ChatView extends BaseComponent {
       return true;
     },
     /**
-     * @param {{ background?: boolean }} [opts] - `background`: sent by an agent
+     * @param {{ background?: boolean, hold?: Object|null }} [opts] - `background`: sent by an agent
      *   (tab_send), so the user's focus and caret stay where they are. Only the
      *   synchronous part of handleSend can move the caret, hence the flag's span.
+     *   `hold`: the message puts this session on hold (terminal/sessionHold.js).
      */
-    sendMessage(text, images = [], mentions = [], { background: inBackground = false } = {}) {
+    sendMessage(text, images = [], mentions = [], { background: inBackground = false, hold = null } = {}) {
       // Behind the one in flight, and behind any already waiting: order holds.
       if (sendLock || lockedSends.length) {
-        lockedSends.push({ text, images, mentions, background: inBackground });
+        lockedSends.push({ text, images, mentions, background: inBackground, hold });
         return;
       }
-      sendFromOutside(text, images, mentions, inBackground);
+      sendFromOutside(text, images, mentions, inBackground, hold);
     },
     addMentionChip(type, data) {
       // From outside (a file added from the explorer): it lands in the composer,

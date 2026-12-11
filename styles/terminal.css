@@ -950,6 +950,20 @@
   animation: attention-ring 1.6s ease-out infinite;
 }
 
+/* Put on hold by another session (terminal/sessionHold.js): a grey pause mark,
+   the dated wait's colour since both wait on someone other than the user. Not
+   the clock: a hold has no date and ends when a message reaches the session. */
+.terminal-tab.on-hold:not(.status-working):not(.background-running):not(.attention-input):not(.attention-error) .status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+  background: var(--text-secondary);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Crect x='5' y='3.5' width='5' height='17' rx='1.4'/%3E%3Crect x='14' y='3.5' width='5' height='17' rx='1.4'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Crect x='5' y='3.5' width='5' height='17' rx='1.4'/%3E%3Crect x='14' y='3.5' width='5' height='17' rx='1.4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
 /* Terminal Loading Overlay */
 .terminal-loading-overlay {
   position: absolute;

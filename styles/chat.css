@@ -7258,3 +7258,8 @@ button.session-tickets-state:hover { background: var(--bg-hover); }
   opacity: 0.5;
   cursor: default;
 }
+
+/* A hold above a dated wait (chat/waitBanner.js): one card under the other. */
+.chat-wait-card + .chat-wait-card {
+  margin-top: 4px;
+}
