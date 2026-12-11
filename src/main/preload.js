@@ -854,8 +854,11 @@ contextBridge.exposeInMainWorld('electron_api', {
     update: (cliSessionId, patch) => ipcRenderer.invoke('session-wait:update', { cliSessionId, patch }),
     clear: (cliSessionId) => ipcRenderer.invoke('session-wait:clear', { cliSessionId }),
     rekey: (from, to) => ipcRenderer.invoke('session-wait:rekey', { from, to }),
+    deleteCron: (id) => ipcRenderer.invoke('session-wait:cron-delete', { id }),
+    cronFired: (id, dueAt) => ipcRenderer.invoke('session-wait:cron-fired', { id, dueAt }),
     onChanged: createListener('session-waits-changed'),
     onDue: createListener('session-wait-due'),
+    onCronDue: createListener('session-cron-due'),
   },
 
   // ==================== WORKFLOW AUTOMATION ====================

@@ -61,7 +61,7 @@ const { showContextMenu } = require('./ContextMenu');
 const { showConfirm } = require('./Modal');
 const sessionWait = require('./terminal/sessionWait');
 const { isDue: isWaitDue } = require('../../../shared/session-wait');
-const { waitTitle } = sessionWait;
+const { waitTitle, cronTitle } = sessionWait;
 const ContextPromptService = require('../../services/ContextPromptService');
 const { registerOsc52Handler } = require('./terminal/osc52');
 const { attachProgramStatus, attentionOf, attentionSource } = require('./terminal/programStatus');
@@ -1568,15 +1568,19 @@ class TerminalManager extends BaseComponent {
     const wait = td?.wait || null;
     const due = !!wait && isWaitDue(wait);
     const waiting = !!wait && !due;
+    // Jobs it scheduled (shared/session-cron.js) put the same clock on it: a
+    // wait says more, so it wins when there are both.
+    const crons = !wait && Array.isArray(td?.crons) && td.crons.length > 0;
     if (tab.classList.contains('waits-until') !== waiting) tab.classList.toggle('waits-until', waiting);
     if (tab.classList.contains('wait-due') !== due) tab.classList.toggle('wait-due', due);
+    if (tab.classList.contains('has-crons') !== crons) tab.classList.toggle('has-crons', crons);
     const dot = tab.querySelector('.status-dot');
     if (!dot) return;
     // A question or an error says more than the date: its tooltip stays
     // (setTerminalAttention), and only a tooltip of ours is ever removed.
     const blocked = tab.classList.contains('attention-input') || tab.classList.contains('attention-error');
-    if (wait && !blocked) {
-      const title = waitTitle(wait, due);
+    if ((wait || crons) && !blocked) {
+      const title = wait ? waitTitle(wait, due) : cronTitle(td.crons);
       if (dot.title !== title) dot.title = title;
       dot.dataset.waitTitle = '1';
     } else if (dot.dataset.waitTitle) {

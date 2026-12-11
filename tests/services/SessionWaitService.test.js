@@ -109,3 +109,95 @@ describe('a file that cannot be read', () => {
     expect(await service.list()).toEqual([]);
   });
 });
+
+describe('scheduled jobs (shared/session-cron.js)', () => {
+  const local = (d, h, m) => new Date(2026, 11, d, h, m).toISOString();
+
+  test('kept by conversation beside the waits, with their next run, and broadcast with them', async () => {
+    const a = await service.addCron({ cliSessionId: 'conv-a', cron: '0  9 16 12 *', prompt: 'Read the overnight report', recurring: false, projectId: 'p1', cwd: '/repo' });
+    expect(a).toMatchObject({ success: true, job: { cliSessionId: 'conv-a', cron: '0 9 16 12 *', recurring: false, nextAt: local(16, 9, 0), dueAt: null, expiresAt: null } });
+    expect(a.job.id).toMatch(/^[a-f0-9]{8}$/);
+    const b = await service.addCron({ cliSessionId: 'conv-b', cron: '30 14 * * *', prompt: 'Poll the deploy' });
+    expect(b.job).toMatchObject({ recurring: true, nextAt: local(9, 14, 30), expiresAt: new Date(NOW + 7 * 86400e3).toISOString() });
+    expect((await service.listCrons()).map((j) => j.cliSessionId)).toEqual(['conv-b', 'conv-a']);
+    // Ids are random hex: an all-digit one is an integer key, which JavaScript lists first.
+    expect(Object.keys(onDisk().crons).sort()).toEqual([a.job.id, b.job.id].sort());
+    expect(sent.at(-1)).toEqual({ channel: 'session-waits-changed', data: { waits: [], crons: [b.job, a.job] } });
+  });
+
+  test("a title goes on the conversation's jobs, with or without a wait: the name a closed tab comes back under", async () => {
+    const a = await service.addCron({ cliSessionId: 'conv-a', cron: '0 9 16 12 *', prompt: 'Read the report', recurring: false });
+    await service.addCron({ cliSessionId: 'conv-b', cron: '0 9 16 12 *', prompt: 'Other', recurring: false });
+    expect(await service.update('conv-a', { title: 'Night checks' })).toEqual({ success: true, wait: null, crons: 1 });
+    expect(onDisk().crons[a.job.id].title).toBe('Night checks');
+    expect((await service.listCrons()).find((j) => j.cliSessionId === 'conv-b').title).toBeFalsy();
+    // Nothing else of a job is touched, and a conversation with neither is still not found.
+    expect(await service.update('conv-a', { title: 'Night checks' })).toEqual({ success: true, wait: null, crons: 0 });
+    expect(await service.update('conv-a', { reason: 'x' })).toEqual({ success: false, error: 'notFound' });
+    expect(await service.update('nobody', { title: 'x' })).toEqual({ success: false, error: 'notFound' });
+  });
+
+  test('refused: not a cron, one that never fires, a prompt missing, too many in one conversation', async () => {
+    expect(await service.addCron({ cliSessionId: 'c', cron: 'every day', prompt: 'x' })).toEqual({ success: false, error: 'invalidCron' });
+    expect(await service.addCron({ cliSessionId: 'c', cron: '0 9 31 2 *', prompt: 'x' })).toEqual({ success: false, error: 'never' });
+    expect(await service.addCron({ cliSessionId: 'c', cron: '0 9 * * *', prompt: '  ' })).toEqual({ success: false, error: 'invalid' });
+    for (let i = 0; i < 20; i++) await service.addCron({ cliSessionId: 'c', cron: `${i} 9 * * *`, prompt: 'x' });
+    expect(await service.addCron({ cliSessionId: 'c', cron: '59 9 * * *', prompt: 'x' })).toEqual({ success: false, error: 'tooManyHere' });
+    expect((await service.addCron({ cliSessionId: 'other', cron: '59 9 * * *', prompt: 'x' })).success).toBe(true);
+  });
+
+  test('due once on the clock, then a one-shot job is done and a recurring one moves to its next run', async () => {
+    const once = (await service.addCron({ cliSessionId: 'c', cron: '0 13 9 12 *', prompt: 'once', recurring: false })).job;
+    const loop = (await service.addCron({ cliSessionId: 'c', cron: '*/15 * * * *', prompt: 'loop' })).job;
+    clock = new Date(2026, 11, 9, 13, 5).getTime();
+    sent = [];
+    await service.tick();
+    const due = sent.filter((s) => s.channel === 'session-cron-due').map((s) => s.data.job);
+    expect(due.map((j) => j.id).sort()).toEqual([once.id, loop.id].sort());
+    sent = [];
+    await service.tick();
+    expect(sent.filter((s) => s.channel === 'session-cron-due')).toEqual([]);
+
+    const stamp = due[0].dueAt;
+    // An answer about another occurrence moves nothing.
+    expect(await service.cronFired(loop.id, '2020-01-01T00:00:00.000Z')).toEqual({ success: false, error: 'notFound' });
+    expect(await service.cronFired(once.id, stamp)).toEqual({ success: true, done: true });
+    expect((await service.cronFired(loop.id, stamp)).job).toMatchObject({ nextAt: local(9, 13, 15), dueAt: null });
+    expect((await service.listCrons()).map((j) => j.id)).toEqual([loop.id]);
+  });
+
+  test('a recurring job ends after its days, run owed or not', async () => {
+    const loop = (await service.addCron({ cliSessionId: 'c', cron: '0 12 * * *', prompt: 'daily' })).job;
+    // Missed every run for eight days: owed one, then gone instead of moving on.
+    clock = NOW + 8 * 86400e3;
+    await service.tick();
+    const dueAt = (await service.listCrons())[0].dueAt;
+    expect(dueAt).toBeTruthy();
+    expect(await service.cronFired(loop.id, dueAt)).toEqual({ success: true, done: true });
+
+    await service.addCron({ cliSessionId: 'c', cron: '0 0 1 1 *', prompt: 'new year' });
+    clock += 8 * 86400e3;
+    await service.tick();
+    expect(await service.listCrons()).toEqual([]);
+  });
+
+  test('deleted only by its own conversation; moved with it when it is resumed under a new id', async () => {
+    const job = (await service.addCron({ cliSessionId: 'conv-a', cron: '0 9 * * *', prompt: 'x' })).job;
+    expect(await service.deleteCron(job.id, { cliSessionId: 'conv-b' })).toEqual({ success: false, error: 'notFound' });
+    expect(await service.rekey('conv-a', 'conv-a2')).toMatchObject({ success: true, wait: null, crons: 1 });
+    expect((await service.listCrons())[0].cliSessionId).toBe('conv-a2');
+    expect((await service.deleteCron(job.id, { cliSessionId: 'conv-a2' })).success).toBe(true);
+    expect(await service.listCrons()).toEqual([]);
+  });
+
+  test('a file from before jobs existed reads as none; jobs that are not a map block every write', async () => {
+    fs.writeFileSync(storePath, JSON.stringify({ version: 1, waits: {} }));
+    expect(await service.listCrons()).toEqual([]);
+    expect((await service.addCron({ cliSessionId: 'c', cron: '0 9 * * *', prompt: 'x' })).success).toBe(true);
+
+    const other = createSessionWaitService({ storePath: path.join(dir, 'broken.json'), now: () => clock });
+    fs.writeFileSync(path.join(dir, 'broken.json'), JSON.stringify({ version: 1, waits: {}, crons: [] }));
+    await expect(other.addCron({ cliSessionId: 'c', cron: '0 9 * * *', prompt: 'x' })).rejects.toThrow(/crons are not a map/);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'broken.json'), 'utf8')).crons).toEqual([]);
+  });
+});

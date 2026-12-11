@@ -103,3 +103,12 @@ describe('the MCP tool', () => {
     expect((await userAction.handle('request_user_action', { instructions: 'x', shown: true })).isError).toBe(true);
   });
 });
+
+describe('the cron line of the prompt', () => {
+  const { PROMPT, PROMPT_REMOTE } = require('../../src/main/services/UserWaitGuard');
+  test('a tab session is told the app keeps its CronCreate jobs; a remote one, whose CLI keeps its own, is not', () => {
+    expect(PROMPT).toMatch(/schedule it with CronCreate\. Claude Terminal keeps the job on disk/);
+    expect(PROMPT_REMOTE).not.toMatch(/CronCreate/);
+    expect(PROMPT_REMOTE).not.toMatch(/session_wait_until/);
+  });
+});

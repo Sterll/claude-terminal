@@ -5040,6 +5040,16 @@ hr.chat-plan-separator {
   background: rgba(34, 197, 94, 0.15);
 }
 
+/* session_wait_until: the grey and the hourglass of the wait it set, on the
+   tab and in the banner (chat/waitBanner.js), not a scheduled job's colour. */
+.chat-wait-until-card {
+  border-left: 3px solid var(--text-muted);
+}
+.chat-wait-until-card .chat-special-icon {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+
 /* CronCreate */
 .chat-cron-card {
   background: linear-gradient(135deg, rgba(236, 72, 153, 0.05), transparent);
@@ -7257,4 +7267,29 @@ button.session-tickets-state:hover { background: var(--bg-hover); }
 .chat-wait-btn:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* The jobs the conversation scheduled, one row each, under its wait. In the
+   accent, with a clock: a job acts on its own, where the grey wait above it,
+   with its hourglass, sits idle until someone resumes it. */
+.chat-wait-card + .chat-wait-card {
+  margin-top: 4px;
+}
+
+.chat-wait-card--cron {
+  border-left-color: var(--accent);
+}
+
+.chat-wait-card--cron .chat-wait-icon {
+  color: var(--accent);
+}
+
+.chat-wait-cron {
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-2xs);
 }

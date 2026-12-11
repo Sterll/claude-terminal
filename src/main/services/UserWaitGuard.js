@@ -30,22 +30,27 @@ const { isUserActionTool } = require('../../shared/user-action');
 // section reads as one, ending on its "otherwise".
 const SESSION_WAIT_LINE = '- When the work cannot go on before a given date (a measurement window, a deploy, a review planned for that day), call the session_wait_until tool with that date, why, and what to do then, and end your turn. The app shows the session as waiting and brings the conversation back on that date. Do not offer a reminder or an automation in prose instead.';
 
+// CronCreate is the CLI's, answered by services/SessionWaitGuard.js: said here
+// so a session tells a job that acts on its own from a wait on the user.
+const SESSION_CRON_LINE = '- To act later on your own, without the user (a check tonight, a poll every hour, a report before they are back), schedule it with CronCreate. Claude Terminal keeps the job on disk, across restarts, and sends its prompt into this conversation when it fires; cancel one with the cron_delete tool, not CronDelete. A wait (session_wait_until) is for work the user picks up; a cron job is for work you do.';
+
 const PROMPT_LINES = [
   '# Waiting on the user',
   'This session runs in a Claude Terminal tab. The app shows the user which sessions wait on them, but only when the wait goes through a tool:',
   '- To ask the user anything (a question, a choice, a go-ahead), use the AskUserQuestion tool. Never end a turn on a question written in prose, and do not close with an offer such as "want me to...?": if the next step needs their go-ahead, ask for it with AskUserQuestion.',
   '- When only the user can do something (create an API key or an account, run a command on their own machine, sign in somewhere, change a setting in a web console), call the request_user_action tool with the steps. The session waits until they mark it done or say they cannot. Never ask them to paste a secret: tell them where to store it and read it from there.',
   SESSION_WAIT_LINE,
+  SESSION_CRON_LINE,
   '- Otherwise, end your turn without asking anything.',
 ];
 
 const PROMPT = PROMPT_LINES.join('\n');
 
 /**
- * The same section for a remote (SSH) session, without session_wait_until:
- * this app's MCP tools do not reach a CLI running on another host.
+ * The same section for a remote (SSH) session, without session_wait_until nor
+ * the app's hold on cron jobs: neither reaches a CLI running on another host.
  */
-const PROMPT_REMOTE = PROMPT_LINES.filter((line) => line !== SESSION_WAIT_LINE).join('\n');
+const PROMPT_REMOTE = PROMPT_LINES.filter((line) => line !== SESSION_WAIT_LINE && line !== SESSION_CRON_LINE).join('\n');
 
 const BLOCK_REASON = [
   'Your reply ends by waiting on the user in prose (a question, a decision, or something for them to do). Claude Terminal cannot see that, so the session looks at rest and nobody knows it waits. Fix it now, without repeating your message:',

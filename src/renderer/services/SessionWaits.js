@@ -18,12 +18,21 @@
  * A wait that came due while the app was closed is brought back once the
  * previous session's tabs are restored (`ready()`), not before: an earlier
  * pass would reopen a tab the restore is about to open too.
+ *
+ * The jobs a conversation scheduled (shared/session-cron.js) ride along: put on
+ * its tabs as `termData.crons`, and a due one's prompt sent into the
+ * conversation once its tab is idle, as the CLI fires its own only between
+ * turns. A one-shot job whose tab was closed reopens it, like a wait; a
+ * recurring one skips that run instead, so a loop the user closed does not keep
+ * reopening its tab. Main is told each run that went in (`cronFired`), and
+ * moves the job on.
  */
 
 'use strict';
 
 const { t } = require('../i18n');
 const S = require('../../shared/session-wait');
+const C = require('../../shared/session-cron');
 
 const terminals = () => require('../state/terminals.state');
 const projects = () => require('../state/projects.state');
@@ -35,6 +44,8 @@ const SEND_TIMEOUT_MS = 90 * 1000;
 const SEND_POLL_MS = 1000;
 /** How long a sent prompt gets to start a turn before it is sent again. */
 const START_TIMEOUT_MS = 8 * 1000;
+/** How long a job whose prompt could not be sent waits before it is tried again. */
+const CRON_RETRY_MS = 30 * 1000;
 
 let _waits = new Map();
 let _wired = false;
@@ -50,12 +61,20 @@ const _handling = new Set();
  * the same occurrence.
  */
 const _broughtBack = new Set();
-/** Waits given their tab's name, once each: a session's own wait arrives without one. */
+/** Conversations given their tab's name, once per name: a session's own wait and its jobs arrive without one. */
 const _titled = new Set();
 /** Due waits whose conversation was seen idle: its next turn settles them. */
 const _armed = new Set();
 /** Due waits that had a tab on the last pass: one that loses it was closed. */
 let _dueWithTab = new Set();
+/** Scheduled jobs, by id. */
+let _crons = new Map();
+/** Jobs whose prompt is being sent. */
+const _cronSending = new Set();
+/** Runs already sent (or skipped) in this launch, by `<id>|<dueAt>`: once each. */
+const _cronDone = new Set();
+/** Jobs that failed to send, and when to try again. */
+const _cronRetryAt = new Map();
 
 const isBusy = (td) => td?.status === 'working' || td?.status === 'loading';
 const sessionIdOf = (td) => (typeof td?.claudeSessionId === 'string' && td.claudeSessionId && !td.claudeSessionId.startsWith('chat-') ? td.claudeSessionId : null);
@@ -63,10 +82,17 @@ const sameWait = (a, b) => (a || null) === (b || null)
   || (!!a && !!b && a.cliSessionId === b.cliSessionId && a.at === b.at && a.dueAt === b.dueAt && a.auto === b.auto
     && a.reason === b.reason && a.prompt === b.prompt && a.title === b.title);
 
-function setWaits(list) {
+/** @param {Object[]} list waits @param {Object[]} [cronList] jobs; left as they are when not given */
+function setWaits(list, cronList) {
   _waits = new Map((Array.isArray(list) ? list : []).filter((w) => w?.cliSessionId).map((w) => [w.cliSessionId, w]));
+  if (cronList !== undefined) {
+    _crons = new Map((Array.isArray(cronList) ? cronList : []).filter((j) => j?.id).map((j) => [j.id, j]));
+  }
   apply();
 }
+
+const cronsKey = (list) => (list || []).map((j) => `${j.id}|${j.nextAt}|${j.dueAt || ''}`).join(',');
+const hasCrons = (sid) => [..._crons.values()].some((j) => j.cliSessionId === sid);
 
 /** The open chat tab of a conversation, as [id, termData]: the only kind a prompt can be sent into. */
 function findTab(cliSessionId) {
@@ -76,24 +102,38 @@ function findTab(cliSessionId) {
   return null;
 }
 
-/** Put each wait on its tabs, follow a conversation's new id, settle what was resumed or closed. */
+/** Put each wait and job on its tabs, follow a conversation's new id, settle what was resumed or closed, send what is due. */
 function apply() {
   const api = bridge();
   const withTab = new Set();
+  /** Each conversation's chat tab, for the jobs: the first one, as findTab. */
+  const tabs = new Map();
   for (const [id, td] of terminals().terminalsState.get().terminals) {
     if (td?.mode !== 'chat') continue;
     const sid = sessionIdOf(td);
-    // A conversation resumed under a new id keeps its wait.
+    // A conversation resumed under a new id keeps its wait, and its jobs.
     if (td.wait && sid && td.wait.cliSessionId !== sid && _waits.has(td.wait.cliSessionId) && !_waits.has(sid)) {
       api?.rekey(td.wait.cliSessionId, sid);
       continue;
     }
+    const cronFrom = td.crons?.[0]?.cliSessionId;
+    if (cronFrom && sid && cronFrom !== sid && hasCrons(cronFrom) && !hasCrons(sid)) {
+      api?.rekey(cronFrom, sid);
+      continue;
+    }
+    if (sid && !tabs.has(sid)) tabs.set(sid, [id, td]);
+    const crons = sid ? C.cronsOf([..._crons.values()], sid) : [];
+    if (cronsKey(crons) !== cronsKey(td.crons)) terminals().updateTerminal(id, { crons: crons.length ? crons : null });
     const wait = sid ? _waits.get(sid) || null : null;
     if (!sameWait(wait, td.wait)) terminals().updateTerminal(id, { wait });
-    // The name the conversation comes back under if its tab is closed meanwhile.
-    if (wait && !wait.title && td.name && !_titled.has(sid)) {
-      _titled.add(sid);
-      api?.update(sid, { title: td.name });
+    // The name the conversation comes back under if its tab is closed
+    // meanwhile, by its wait or by a job: the tab's, as it is now.
+    if (td.name && ((wait && wait.title !== td.name) || crons.some((j) => j.title !== td.name))) {
+      const key = `${sid}|${td.name}`;
+      if (!_titled.has(key)) {
+        _titled.add(key);
+        api?.update(sid, { title: td.name });
+      }
     }
     if (!wait || !S.isDue(wait)) continue;
     withTab.add(wait.cliSessionId);
@@ -109,6 +149,82 @@ function apply() {
     if (!withTab.has(sid) && _waits.has(sid) && !_handling.has(sid)) settle(sid);
   }
   _dueWithTab = withTab;
+  sendDueCrons(tabs);
+}
+
+/** Send each due job whose conversation can take it now. */
+function sendDueCrons(tabs) {
+  const now = Date.now();
+  for (const job of _crons.values()) {
+    if (!job.dueAt || _cronSending.has(job.id) || _cronDone.has(`${job.id}|${job.dueAt}`)) continue;
+    if ((_cronRetryAt.get(job.id) || 0) > now) continue;
+    const tab = tabs.get(job.cliSessionId);
+    if (tab) {
+      const [termId, td] = tab;
+      // Between turns only, as the CLI fires its own.
+      if (!td.chatView || isBusy(td) || td.pendingPermission) continue;
+      fireCron(job, termId);
+    } else if (_ready) {
+      // No tab once the restore is over: closed. A one-shot job brings its
+      // conversation back; a recurring one lets this run go.
+      if (job.recurring) skipCron(job);
+      else fireCron(job, null);
+    }
+  }
+}
+
+function skipCron(job) {
+  _cronDone.add(`${job.id}|${job.dueAt}`);
+  bridge()?.cronFired(job.id, job.dueAt);
+}
+
+function retryCronLater(job) {
+  _cronRetryAt.set(job.id, Date.now() + CRON_RETRY_MS);
+  // Nothing on the tabs may change meanwhile: look again on our own.
+  setTimeout(apply, CRON_RETRY_MS + 50);
+}
+
+/** Send a due job's prompt into its conversation, reopened first when its tab is closed. */
+async function fireCron(job, termId) {
+  const once = `${job.id}|${job.dueAt}`;
+  _cronSending.add(job.id);
+  try {
+    if (termId == null) {
+      const project = projectOf(job);
+      if (!project) {
+        _cronDone.add(once);
+        _notify('done', t('sessionCron.notifTitle', { name: job.title || t('sessionWait.untitled') }), t('sessionCron.notifNoProject'), null);
+        // Its project is gone, so is any tab to run it in: said once, then dropped.
+        await bridge()?.deleteCron(job.id);
+        return;
+      }
+      termId = await TM().resumeSession(project, job.cliSessionId, {
+        mode: 'chat', background: true, name: job.title || null, nameCustom: !!job.title, cwd: job.cwd || null,
+      });
+      if (termId == null || !terminals().getTerminal(termId)) {
+        retryCronLater(job);
+        return;
+      }
+    }
+    if (await sendWhenReady(termId, job.prompt)) {
+      _cronDone.add(once);
+      _cronRetryAt.delete(job.id);
+      await bridge()?.cronFired(job.id, job.dueAt);
+    } else {
+      retryCronLater(job);
+    }
+  } catch (e) {
+    console.error('[SessionWaits] Could not send a scheduled job:', e);
+    retryCronLater(job);
+  } finally {
+    _cronSending.delete(job.id);
+  }
+}
+
+/** Delete a scheduled job, from the banner. */
+async function deleteCron(id) {
+  const res = await bridge()?.deleteCron(id);
+  return !!res?.success;
 }
 
 function settle(cliSessionId) {
@@ -241,7 +357,7 @@ async function init({ notify } = {}) {
   const api = bridge();
   if (_wired || !api?.list) return;
   _wired = true;
-  api.onChanged?.((data) => setWaits(data?.waits));
+  api.onChanged?.((data) => setWaits(data?.waits, data?.crons));
   api.onDue?.((data) => {
     const wait = data?.wait;
     if (!wait?.cliSessionId) return;
@@ -249,10 +365,16 @@ async function init({ notify } = {}) {
     apply();
     if (_ready) bringBack(wait);
   });
+  api.onCronDue?.((data) => {
+    const job = data?.job;
+    if (!job?.id) return;
+    _crons.set(job.id, job);
+    apply();
+  });
   _unsubscribe = terminals().terminalsState.subscribe(apply);
   try {
     const res = await api.list();
-    if (res?.success) setWaits(res.waits);
+    if (res?.success) setWaits(res.waits, res.crons);
   } catch (e) {
     console.warn('[SessionWaits] Could not read the waits:', e?.message || e);
   }
@@ -291,6 +413,10 @@ function _resetForTests() {
   _titled.clear();
   _armed.clear();
   _dueWithTab = new Set();
+  _crons = new Map();
+  _cronSending.clear();
+  _cronDone.clear();
+  _cronRetryAt.clear();
 }
 
-module.exports = { init, ready, list, apply, bringBack, resumeNow, clearFor, setAuto, setWaits, _resetForTests };
+module.exports = { init, ready, list, apply, bringBack, resumeNow, clearFor, setAuto, setWaits, deleteCron, _resetForTests };

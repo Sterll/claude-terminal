@@ -79,6 +79,16 @@
     "notifNoProject": "它的项目已不在 Claude Terminal 中：请从会话列表重新打开。",
     "late": "在应用关闭期间到期"
   },
+  "sessionCron": {
+    "next": "下次发送 {date}",
+    "due": "已到期：对话空闲时发送",
+    "repeats": "重复",
+    "once": "一次",
+    "delete": "删除",
+    "tabTitleMany": "{count} 个计划任务 · {next}",
+    "notifTitle": "计划任务：{name}",
+    "notifNoProject": "其项目已不在 Claude Terminal 中：该计划任务已删除。"
+  },
   "common": {
     "close": "关闭",
     "cancel": "取消",
