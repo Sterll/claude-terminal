@@ -69,7 +69,8 @@ const { matchModel, resolveModelSelection, uncataloguedModelLabel, hasOneMContex
 const { PERMISSION_MODES, permissionModeInfo, modeFromSetting, settingFromMode } = require('../../../shared/permission-modes');
 const { contextTokensFromMessage, contextTokensFromUsage, contextWindowFromResult } = require('../../../shared/context-usage');
 const { parseTerminalCommand } = require('../../../shared/terminal-commands');
-const { isUserActionTool } = require('../../../shared/user-action');
+const { isUserActionTool, cannotMessage, readUserActionResult } = require('../../../shared/user-action');
+const { actionFromInput, settleActionCard, buildSettledActionCard, toggleActionSteps } = require('./chat/actionCard');
 const ModelCatalog = require('../../services/ModelCatalogClient');
 const Discovery = require('../../services/discovery');
 
@@ -3639,6 +3640,13 @@ class ChatView extends BaseComponent {
       return;
     }
 
+    // An answered action card shows its steps on demand
+    const actionSummary = e.target.closest('.chat-action-card.settled > .chat-action-summary');
+    if (actionSummary) {
+      toggleActionSteps(actionSummary.parentElement);
+      return;
+    }
+
     // Expandable tool cards
     const toolCard = e.target.closest('.chat-tool-card.expandable');
     if (toolCard) {
@@ -4103,7 +4111,9 @@ class ChatView extends BaseComponent {
       const feedbackRow = card.querySelector('.chat-perm-feedback');
       if (feedbackRow && feedbackRow.style.display === 'none') {
         btn.classList.add('chosen');
-        card.querySelectorAll('.chat-perm-btn:not(.deny)').forEach(b => {
+        // Not the send button the feedback row is about to show: disabled, it
+        // could only be reached with Enter.
+        card.querySelectorAll('.chat-perm-btn:not(.deny):not(.deny-send)').forEach(b => {
           b.disabled = true;
           b.classList.add('disabled');
         });
@@ -4120,6 +4130,10 @@ class ChatView extends BaseComponent {
 
     let result;
     let bypassSession = false;
+    // An action card stays in the conversation once answered, with the answer
+    // (chat/actionCard.js): what to draw once main has taken it.
+    const actionCard = card.classList.contains('chat-action-card');
+    let settled = null;
     if (action === 'allow' || action === 'always-allow') {
       btn.classList.add('chosen');
       card.classList.add('resolved', 'allowed');
@@ -4127,6 +4141,7 @@ class ChatView extends BaseComponent {
       // An action card hands the user's note to the tool with the call.
       const note = card.querySelector('.chat-action-note')?.value?.trim();
       if (note) inputData.note = note;
+      if (actionCard) settled = { outcome: 'done', note: note || '' };
       result = { behavior: 'allow', updatedInput: inputData };
       if (action === 'always-allow') {
         // Use SDK suggestions for granular permissions (e.g. acceptEdits).
@@ -4161,9 +4176,10 @@ class ChatView extends BaseComponent {
       const feedbackInput = card.querySelector('.chat-perm-feedback-input');
       const feedback = feedbackInput?.value?.trim();
       // What the model reads back, so in English like the rest of the protocol.
-      const message = card.classList.contains('chat-action-card')
-        ? `The user cannot do it${feedback ? `: ${feedback}` : '.'} Do not wait for it: find another way, or say what stays blocked.`
+      const message = actionCard
+        ? cannotMessage(feedback)
         : feedback || 'User denied this action';
+      if (actionCard) settled = { outcome: 'cannot', note: feedback || '' };
       card.querySelector('.chat-perm-btn.deny')?.classList.add('chosen');
       card.classList.add('resolved', 'denied');
       result = { behavior: 'deny', message };
@@ -4178,6 +4194,13 @@ class ChatView extends BaseComponent {
 
       // Reset status — SDK will continue processing
       setStatus('thinking', t('chat.thinking'));
+
+      if (settled) {
+        let input = {};
+        try { input = JSON.parse(card.dataset.toolInput || '{}'); } catch (_) { /* drawn from our own JSON */ }
+        settleActionCard(card, { ...actionFromInput(input), ...settled }, renderMarkdown);
+        return;
+      }
 
       // Collapse card after resolution
       setTimeout(() => {
@@ -4206,7 +4229,7 @@ class ChatView extends BaseComponent {
       const feedbackRow = card.querySelector('.chat-plan-feedback');
       if (feedbackRow && feedbackRow.style.display === 'none') {
         btn.classList.add('chosen');
-        card.querySelectorAll('.chat-plan-btn:not(.reject)').forEach(b => {
+        card.querySelectorAll('.chat-plan-btn:not(.reject):not(.deny-send)').forEach(b => {
           b.disabled = true;
           b.classList.add('disabled');
         });
@@ -6757,13 +6780,26 @@ class ChatView extends BaseComponent {
 
   // ── User action card ──
   // Something only the user can do (shared/user-action.js). A permission card
-  // underneath, so it waits, reminds and settles like one: "Done" allows the
-  // call with the user's note, "I can't" refuses it with their reason.
+  // underneath, so it waits and reminds like one: "Done" allows the call with
+  // the user's note, "I can't" refuses it with their reason. Unlike one, it
+  // stays once answered, folded onto the answer (chat/actionCard.js), and it
+  // has no tool card: it is the call's only trace in the conversation.
+  //
+  // Calls by tool_use id: the input the stream gave (for a card to draw from a
+  // result nothing prompted), and whether this view drew a card for it.
+  const userActionToolIndices = new Map(); // stream block index -> tool_use id
+  const userActionInputs = new Map();      // tool_use id -> input
+  const userActionCardsDrawn = new Set();  // tool_use ids
+
   function appendUserActionCard(data) {
-    const { requestId, toolName, input } = data;
+    const { requestId, toolName, input, toolUseID } = data;
     const el = document.createElement('div');
     el.className = 'chat-perm-card chat-action-card';
     el.dataset.requestId = requestId;
+    if (toolUseID) {
+      el.dataset.toolUseId = toolUseID;
+      userActionCardsDrawn.add(toolUseID);
+    }
     el.dataset.toolName = toolName;
     el.dataset.toolInput = JSON.stringify(input || {});
     el.dataset.suggestions = '[]';
@@ -7952,6 +7988,9 @@ class ChatView extends BaseComponent {
           } else if (block.name === 'mcp__claude-terminal__parallel_start_run') {
             parallelToolIndices.set(blockIdx, { toolUseId: block.id });
             setStatus('working', t('parallel.chatWidget.starting') || 'Starting parallel run...');
+          } else if (isUserActionTool(block.name)) {
+            // Its card comes with the prompt, and stays as the call's record
+            userActionToolIndices.set(blockIdx, block.id);
           } else if (block.name !== 'AskUserQuestion') {
             const card = appendToolCard(block.name, '');
             card.dataset.toolUseId = block.id || `fallback-${blockIdx}`;
@@ -8018,6 +8057,13 @@ class ChatView extends BaseComponent {
                 applyTaskUpdate(toolInput);
               }
               // TaskList / TaskGet are read-only — no widget change here
+              break;
+            }
+
+            const actionUseId = userActionToolIndices.get(stopIdx);
+            if (actionUseId) {
+              userActionToolIndices.delete(stopIdx);
+              userActionInputs.set(actionUseId, toolInput);
               break;
             }
 
@@ -8195,9 +8241,47 @@ class ChatView extends BaseComponent {
     }
   }
 
+  /**
+   * How a request_user_action call ended, from its result. A card answered
+   * here already shows it, from the click. One answered from another surface
+   * (Control Tower, the remote app, an MCP client) or cut short was only marked
+   * stale: the result is the first word on how it ended. A call that never
+   * prompted here gets its card now, so it is not missing from the conversation.
+   */
+  function settleUserActionFromResult(block) {
+    const toolUseId = block.tool_use_id;
+    const input = userActionInputs.get(toolUseId);
+    userActionInputs.delete(toolUseId);
+    let card = null;
+    try {
+      card = messagesEl.querySelector(`.chat-action-card[data-tool-use-id="${CSS.escape(toolUseId)}"]`);
+    } catch (_) { /* no CSS.escape: treated as not on screen */ }
+    if (card?.classList.contains('settled')) return;
+    const output = extractResultText(block);
+    if (card) {
+      let cardInput = input;
+      if (!cardInput) {
+        try { cardInput = JSON.parse(card.dataset.toolInput || '{}'); } catch (_) { cardInput = {}; }
+      }
+      _clearPermTimers(card.dataset.requestId);
+      settleActionCard(card, { ...actionFromInput(cardInput), ...readUserActionResult(output) }, renderMarkdown);
+      return;
+    }
+    // Drawn here, then pruned out of the mounted transcript: it comes back as
+    // it was left rather than twice.
+    if (userActionCardsDrawn.has(toolUseId) || !input) return;
+    messagesEl.appendChild(buildSettledActionCard(input, output, renderMarkdown));
+    scrollToBottom();
+  }
+
   function processToolResultBlock(block) {
     // Any tool may have committed, pushed or edited: the Git tab re-reads soon.
     gitTab.markStale();
+
+    if (block.tool_use_id && (userActionInputs.has(block.tool_use_id) || userActionCardsDrawn.has(block.tool_use_id))) {
+      settleUserActionFromResult(block);
+      return;
+    }
     // Artifact publish — the result is where the claude.ai URL comes from.
     // Runs before the early returns below so it is never skipped.
     if (block.tool_use_id && pendingPublishes.has(block.tool_use_id)) {
@@ -8461,6 +8545,9 @@ class ChatView extends BaseComponent {
         }
         if (block.name === 'TaskList' || block.name === 'TaskGet') {
           continue;
+        }
+        if (isUserActionTool(block.name) && block.id && block.input) {
+          userActionInputs.set(block.id, block.input);
         }
         // Task (subagent) — update subagent card from assistant message
         if ((block.name === 'Task' || block.name === 'Agent') && block.input) {
@@ -9945,6 +10032,15 @@ class ChatView extends BaseComponent {
 
         } else if (msg.role === 'assistant' && msg.type === 'tool_use') {
           if (msg.toolName === 'TodoWrite' || msg.toolName === 'TaskCreate' || msg.toolName === 'TaskUpdate' || msg.toolName === 'TaskList' || msg.toolName === 'TaskGet') continue;
+
+          // Same for an action the user was asked to take: it comes back as
+          // the answered card, read from its result (chat/actionCard.js).
+          if (isUserActionTool(msg.toolName)) {
+            const el = buildSettledActionCard(msg.toolInput || {}, toolResults.get(msg.toolUseId), renderMarkdown);
+            el.classList.add('history');
+            fragment.appendChild(el);
+            continue;
+          }
 
           // A question was a card, never a tool card — and once answered it
           // collapsed into its summary, which is what the transcript holds.
