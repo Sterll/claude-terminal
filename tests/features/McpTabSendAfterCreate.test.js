@@ -102,7 +102,8 @@ function startApp() {
       },
       sendToTab(tabId, content, opts) {
         sent.push({ tabId, content, opts });
-        return { ok: true, tabId, mode: 'chat' };
+        // TerminalManager answers `held` once a chat tab took the hold.
+        return { ok: true, tabId, mode: 'chat', ...(opts?.hold ? { held: true } : {}) };
       },
     },
     // What the caller is about to learn, and whether tabs.json already says it.
@@ -173,6 +174,55 @@ describe('tab_send right after terminal_create', () => {
 
     expect(listedWhenAnswered).toEqual([true]);
     expect(readTabs().map((t) => t.tabId)).toEqual(['tab-own', tabId]);
+  });
+});
+
+describe('tab_send that puts a session on hold (terminal/sessionHold.js)', () => {
+  test('the hold reaches the tab with the tab that sent it, and the tool says so', async () => {
+    startApp();
+    const created = await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat' });
+    const { tabId } = JSON.parse(created.content[0].text);
+
+    // callerTabId is what the sender's hook stamps (main/services/SessionCallerStamp.js).
+    const res = await tabs.handle('tab_send', { tabId, content: 'Hold: change nothing until I write again.', hold: ' A review reads its worktree ', callerTabId: 'tab-own' });
+
+    expect(res.isError).toBeUndefined();
+    expect(res.content[0].text).toContain('on hold until your next message');
+    expect(sent).toEqual([{
+      tabId,
+      content: 'Hold: change nothing until I write again.',
+      opts: { background: true, hold: { reason: 'A review reads its worktree', by: 'tab-own' } },
+    }]);
+  }, 15000);
+
+  test('a plain send carries no hold, nor the caller a model might pass along', async () => {
+    startApp();
+    const { tabId } = JSON.parse((await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat' })).content[0].text);
+
+    const res = await tabs.handle('tab_send', { tabId, content: 'Go on.', hold: '   ', callerTabId: 'tab-own' });
+
+    expect(sent.map((s) => s.opts)).toEqual([{ background: true }]);
+    expect(res.content[0].text).toBe(`Sent to tab ${tabId} (chat).`);
+  }, 15000);
+
+  test('tab_list tells the sender which sessions it holds', async () => {
+    writeSnapshot([OWN_TAB, {
+      tabId: 'tab-9', projectId: 'p1', projectName: 'demo', mode: 'chat', status: 'idle', title: 'Address form',
+      details: { held: { reason: 'A review reads its worktree', byTabId: 'tab-own', since: 1 } },
+    }]);
+    const res = await tabs.handle('tab_list', {});
+    expect(res.content[0].text).toContain('on hold: A review reads its worktree');
+  });
+
+  test("the snapshot tab_list reads carries the hold of a chat tab, and nothing for one not held", () => {
+    startApp();
+    terminals.set(2, { tabId: 'tab-2', project: { id: 'p1', name: 'demo' }, mode: 'chat', name: 'Address form', status: 'ready',
+      onHold: { reason: 'A review reads its worktree', by: 'tab-own', bySession: null, byName: 'demo', at: 7 } });
+    const build = new Function('terminalsState', 'deriveTabStatus', 'getClosedTabs', `${extractFunction('_buildTabsSnapshot')}\nreturn _buildTabsSnapshot;`)(
+      { get: () => ({ terminals, activeTerminal: 1 }) }, deriveTabStatus, () => []);
+    const { rich } = build();
+    expect(rich.find((t) => t.tabId === 'tab-2').details.held).toEqual({ reason: 'A review reads its worktree', byTabId: 'tab-own', since: 7 });
+    expect(rich.find((t) => t.tabId === 'tab-own').details.held).toBeNull();
   });
 });
 

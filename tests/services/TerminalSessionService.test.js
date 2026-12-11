@@ -165,6 +165,35 @@ describe('saving a split layout', () => {
   });
 });
 
+describe('saving a session put on hold', () => {
+  const service = require('../../src/renderer/services/TerminalSessionService');
+  const { terminalsState } = require('../../src/renderer/state/terminals.state');
+  const writeFile = window.electron_nodeModules.fs.promises.writeFile;
+
+  const project = { id: 'p1', name: 'P', path: '/repo' };
+  const savedFile = () => JSON.parse(writeFile.mock.calls[writeFile.mock.calls.length - 1][1]);
+
+  beforeEach(() => {
+    writeFile.mockReset();
+    readFile.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+  });
+
+  test('is saved with its hold, so it still says so after a restart; one not held without the key', async () => {
+    const onHold = { reason: 'A review reads its worktree', by: 't-review', bySession: null, byName: 'Export review', at: 1234 };
+    terminalsState.set({
+      terminals: new Map([
+        ['chat-a', { project, mode: 'chat', onHold }],
+        ['chat-b', { project, mode: 'chat', onHold: null }],
+      ]),
+      activeTerminal: 'chat-a',
+    });
+    await service.saveTerminalSessionsImmediate();
+    const [held, free] = savedFile().projects.p1.tabs;
+    expect(held.onHold).toEqual(onHold);
+    expect(free).not.toHaveProperty('onHold');
+  });
+});
+
 // renderer.js cannot be loaded in jsdom (it boots the whole app), so the two
 // pieces of it below are cut out of the shipped source and run against fakes,
 // as tests/features/McpTabNavigate.test.js does.

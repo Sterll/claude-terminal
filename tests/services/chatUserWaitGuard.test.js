@@ -67,9 +67,14 @@ describe('a tab session waits on the user through a tool (UserWaitGuard)', () =>
     await service.startSession({ cwd: dir, prompt: 'hi', sessionId: 's1', tabId: 't-12' });
     const { hooks, systemPrompt } = query.mock.calls[0][0].options;
     // This guard's hooks, then the dated wait's (SessionWaitGuard), which
-    // has a Stop check too.
-    expect(hooks.PreToolUse.map((m) => m.matcher)).toEqual(['mcp__.*', 'mcp__.*']);
+    // has a Stop check too, then the caller stamp on calls to other tabs
+    // (SessionCallerStamp), which names this tab.
+    expect(hooks.PreToolUse.map((m) => m.matcher)).toEqual(['mcp__.*', 'mcp__.*', '^mcp__.+__(tab_send|terminal_create)$']);
     expect(hooks.Stop).toHaveLength(2);
+    const stamped = await Promise.all(hooks.PreToolUse.flatMap((m) => m.hooks).map((h) => h({
+      tool_name: 'mcp__claude-terminal__tab_send', tool_input: { tabId: 'tab-9', content: 'Go on.' },
+    })));
+    expect(stamped.map((r) => r?.hookSpecificOutput?.updatedInput?.callerTabId).filter(Boolean)).toEqual(['t-12']);
     expect(systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' });
     expect(systemPrompt.append).toMatch(/request_user_action/);
     expect(systemPrompt.append).toMatch(/session_wait_until/);

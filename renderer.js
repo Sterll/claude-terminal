@@ -645,6 +645,8 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
           if (tab.pinned && restoredId != null) {
             try { TerminalManager.setTabPinned(restoredId, true); } catch (e) { /* ignore */ }
           }
+          // Put on hold by another session: still so until a message reaches it.
+          if (tab.onHold && restoredId != null) TerminalManager.restoreHold(restoredId, tab.onHold);
         }
 
         // The saved index names the tab. The cwd cannot once several tabs share
@@ -1793,7 +1795,11 @@ if (api.mcpTab) {
   api.mcpTab.onSend((data) => {
     const requestId = data.requestId;
     try {
-      const result = TerminalManager.sendToTab(data.tabId, data.content, { background: true });
+      // A send can put a chat session on hold until the next message reaches
+      // it (`hold`: why, in a line), named after the tab that sent it
+      // (`callerTabId`, stamped by that session's hook, main/services/SessionCallerStamp.js).
+      const hold = typeof data.hold === 'string' && data.hold.trim() ? { reason: data.hold, by: data.callerTabId || null } : null;
+      const result = TerminalManager.sendToTab(data.tabId, data.content, { background: true, ...(hold ? { hold } : {}) });
       _writeTabResponse(requestId, result);
     } catch (e) {
       console.error('[MCP Tab] send error:', e);
@@ -1991,6 +1997,11 @@ function _buildTabsSnapshot() {
           contextWindow: typeof td.contextWindow === 'number' ? td.contextWindow : null,
           pendingPermission: td.pendingPermission
             ? { requestId: td.pendingPermission.requestId || null, tool: td.pendingPermission.tool || null, summary: td.pendingPermission.summary || null }
+            : null,
+          // Put on hold by another session (tab_send `hold`) until a message
+          // reaches it (terminal/sessionHold.js).
+          held: td.onHold
+            ? { reason: td.onHold.reason || '', byTabId: td.onHold.by || null, since: td.onHold.at || null }
             : null,
         }
       : {

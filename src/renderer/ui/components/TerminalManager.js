@@ -60,6 +60,7 @@ const projectFs = require('../../utils/projectFs');
 const { showContextMenu } = require('./ContextMenu');
 const { showConfirm } = require('./Modal');
 const sessionWait = require('./terminal/sessionWait');
+const sessionHold = require('./terminal/sessionHold');
 const { isDue: isWaitDue } = require('../../../shared/session-wait');
 const { waitTitle } = sessionWait;
 const ContextPromptService = require('../../services/ContextPromptService');
@@ -1562,21 +1563,26 @@ class TerminalManager extends BaseComponent {
   /**
    * A conversation on hold until a date (services/SessionWaits.js): a clock
    * instead of the dot while it waits, the "waits on you" ring once the date
-   * has come, and the date and reason on the dot's tooltip.
+   * has come, and the date and reason on the dot's tooltip. One put on hold by
+   * another session (terminal/sessionHold.js): a pause mark, and who it waits
+   * on and why.
    */
   _markWait(tab, td) {
     const wait = td?.wait || null;
     const due = !!wait && isWaitDue(wait);
     const waiting = !!wait && !due;
+    // A date says when it comes back, so a dated wait wins over a hold.
+    const held = !wait && td?.onHold ? td.onHold : null;
     if (tab.classList.contains('waits-until') !== waiting) tab.classList.toggle('waits-until', waiting);
     if (tab.classList.contains('wait-due') !== due) tab.classList.toggle('wait-due', due);
+    if (tab.classList.contains('on-hold') !== !!held) tab.classList.toggle('on-hold', !!held);
     const dot = tab.querySelector('.status-dot');
     if (!dot) return;
     // A question or an error says more than the date: its tooltip stays
     // (setTerminalAttention), and only a tooltip of ours is ever removed.
     const blocked = tab.classList.contains('attention-input') || tab.classList.contains('attention-error');
-    if (wait && !blocked) {
-      const title = waitTitle(wait, due);
+    if ((wait || held) && !blocked) {
+      const title = wait ? waitTitle(wait, due) : sessionHold.holdTitle(held, sessionHold.holderName(held, terminalsState.get().terminals));
       if (dot.title !== title) dot.title = title;
       dot.dataset.waitTitle = '1';
     } else if (dot.dataset.waitTitle) {
@@ -3688,9 +3694,20 @@ class TerminalManager extends BaseComponent {
       if (tab.pinned) {
         try { this.setTabPinned(id, true); } catch (e) { /* ignore */ }
       }
+      if (tab.onHold) this.restoreHold(id, tab.onHold);
     }
     this.restoreSplitLayout(project.id, saved.split, restoredIds);
     return restored;
+  }
+
+  /**
+   * A saved hold back on its restored tab (terminal/sessionHold.js): a
+   * session put on hold is still waiting after a restart, until a message
+   * reaches it.
+   */
+  restoreHold(id, saved) {
+    const onHold = sessionHold.makeHold(saved);
+    if (onHold && getTerminal(id)) updateTerminal(id, { onHold });
   }
 
   // ── Resume session ──
@@ -5124,7 +5141,14 @@ class TerminalManager extends BaseComponent {
     return getTerminalByTabId(tabId);
   }
 
-  sendToTab(tabId, content, { background = false } = {}) {
+  /**
+   * @param {{ background?: boolean, hold?: { reason: string, by?: string|null }|null }} [opts]
+   *   `hold`: the message puts the chat session on hold until the next one
+   *   reaches it (terminal/sessionHold.js), `by` the tab that sent it. A
+   *   terminal tab is never held: it cannot tell the user's typing apart, so
+   *   nothing would ever lift it.
+   */
+  sendToTab(tabId, content, { background = false, hold = null } = {}) {
     const { markTabSend } = require('../../state/terminals.state');
     const found = getTerminalByTabId(tabId);
     if (!found) return { ok: false, error: `Tab not found: ${tabId}` };
@@ -5133,9 +5157,12 @@ class TerminalManager extends BaseComponent {
 
     if (data.mode === 'chat') {
       if (!data.chatView) return { ok: false, error: 'Chat view not ready yet' };
+      let held = false;
       try {
         if (typeof data.chatView.sendMessage === 'function') {
-          data.chatView.sendMessage(text, [], [], { background });
+          const onHold = hold ? sessionHold.holdFrom(hold, terminalsState.get().terminals) : null;
+          data.chatView.sendMessage(text, [], [], { background, ...(onHold ? { hold: onHold } : {}) });
+          held = !!onHold;
         } else if (typeof data.chatView.submit === 'function') {
           data.chatView.submit(text);
         } else if (typeof data.chatView.send === 'function') {
@@ -5152,7 +5179,7 @@ class TerminalManager extends BaseComponent {
       data.lastActivityAt = new Date().toISOString();
       // The turn starts asynchronously — see markTabSend / tabWaitMatches.
       markTabSend(data);
-      return { ok: true, tabId, mode: 'chat' };
+      return { ok: true, tabId, mode: 'chat', ...(held ? { held: true } : {}) };
     }
 
     if (data.isBasic || data.mode === 'terminal') {
@@ -5446,6 +5473,7 @@ module.exports = {
   // MCP orchestration
   getTabByTabId: (tabId) => _getInstance().getTabByTabId(tabId),
   sendToTab: (tabId, content, opts) => _getInstance().sendToTab(tabId, content, opts),
+  restoreHold: (id, saved) => _getInstance().restoreHold(id, saved),
   refusesAgentInput,
   getStatusForTab: (tabId) => _getInstance().getStatusForTab(tabId),
   closeTabByTabId: (tabId, opts) => _getInstance().closeTabByTabId(tabId, opts),
