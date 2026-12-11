@@ -2493,6 +2493,113 @@ body.compact-projects .project-item:not(.active):hover {
   line-height: 1.4;
 }
 
+/* A row of colours to pick from (the tab group menu's) */
+.context-menu-swatches {
+  display: flex;
+  gap: 6px;
+  padding: 6px 10px 4px;
+}
+
+.context-menu-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--topic-color);
+  background-clip: content-box;
+  cursor: pointer;
+}
+
+.context-menu-swatch:hover {
+  border-color: var(--border-color);
+}
+
+.context-menu-swatch.selected {
+  border-color: var(--topic-color);
+  padding: 2px;
+}
+
+.context-menu-swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* A submenu: beside its row, scrolling past the window's height. */
+.context-menu.context-submenu {
+  max-height: min(420px, calc(100vh - 16px));
+  overflow-y: auto;
+}
+
+.context-menu-item.open {
+  background: var(--bg-hover);
+}
+
+.context-menu-chevron {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.context-menu-count {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A section's title inside a menu. */
+.context-menu-header {
+  padding: 6px 12px 3px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.context-menu-header[hidden],
+.context-menu-item[hidden],
+.context-menu-separator[hidden] {
+  display: none;
+}
+
+/* Filters a long submenu as one types. */
+.context-menu-filter {
+  width: calc(100% - 4px);
+  margin: 2px 2px 4px;
+  padding: 6px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.context-menu-filter:focus {
+  border-color: var(--accent);
+}
+
+.context-menu-empty {
+  padding: 7px 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* A topic's colour before its name, in the tab menu's topic list. */
+.context-menu-topic-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--topic-color, var(--accent));
+}
+
 /* Separator */
 .context-menu-separator,
 .context-menu-divider {
