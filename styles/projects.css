@@ -3094,6 +3094,210 @@ body.compact-projects .project-item:not(.active):hover {
   margin-bottom: 16px;
 }
 
+/* ── Resume dialog: "On this computer" / "claude.ai" ──
+   Two sources kept apart on purpose: a local session resumes as it is, a
+   claude.ai one is first brought over by `claude --teleport`, which checks
+   out its branch. The cloud side wears the info hue everywhere (tab, icon,
+   arrow) so the user knows which of the two a click starts. */
+.sessions-source-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 3px;
+  background: var(--bg-tertiary);
+  border-radius: var(--radius);
+  flex-shrink: 0;
+}
+
+.sessions-source-tab {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 10px;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.sessions-source-tab svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.sessions-source-tab:hover {
+  color: var(--text-primary);
+}
+
+.sessions-source-tab.active {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.sessions-source-tab--cloud.active svg,
+.sessions-source-tab--cloud:hover svg {
+  color: var(--info);
+}
+
+.sessions-source-tab:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.sessions-source-count {
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+}
+
+.sessions-source-count:empty {
+  display: none;
+}
+
+.sessions-modal-modern .sessions-list[hidden] {
+  display: none;
+}
+
+/* Both lists get the same floor, so switching tabs does not resize the
+   dialog and re-centre it under the pointer. */
+.sessions-source-tabs ~ .sessions-list {
+  min-height: 300px;
+}
+
+/* ── claude.ai session cards ── */
+.session-card-icon--cloud {
+  background: color-mix(in srgb, var(--info) 12%, transparent);
+}
+
+.session-card-icon--cloud svg,
+.session-card--cloud:hover .session-card-icon--cloud svg {
+  color: var(--info);
+}
+
+.session-card--cloud:hover .session-card-icon--cloud {
+  background: color-mix(in srgb, var(--info) 20%, transparent);
+}
+
+.session-card--cloud:focus-visible {
+  outline: 1px solid var(--info);
+  outline-offset: -1px;
+}
+
+/* Nowhere to continue it yet: only the claude.ai link is live. */
+.session-card--inert {
+  cursor: default;
+}
+
+.session-card--inert:hover,
+.session-card--inert:active {
+  background: none;
+}
+
+.session-card-open-web {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text-secondary);
+  opacity: 0;
+  transition: background-color 0.15s, color 0.15s, opacity 0.15s;
+}
+
+.session-card-open-web svg {
+  width: 13px;
+  height: 13px;
+}
+
+.session-card--cloud:hover .session-card-open-web,
+.session-card--inert .session-card-open-web,
+.session-card-open-web:focus-visible {
+  opacity: 1;
+}
+
+.session-card-open-web:hover {
+  color: var(--info);
+  background: color-mix(in srgb, var(--info) 14%, transparent);
+}
+
+.session-card-arrow--cloud svg {
+  color: var(--info);
+}
+
+.session-cloud-activity {
+  font-size: var(--font-2xs);
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.session-cloud-activity--running {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+
+.session-cloud-activity--waiting {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+}
+
+.cloud-sessions-intro {
+  margin: 0 0 10px;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.cloud-sessions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cloud-sessions-state {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.cloud-sessions-state p {
+  margin: 0 0 10px;
+}
+
+.cloud-sessions-hint {
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.cloud-sessions-more {
+  align-self: center;
+  margin-top: 10px;
+  background: none;
+  border: none;
+  color: var(--info);
+  font-family: inherit;
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+
+.cloud-sessions-more:hover {
+  text-decoration: underline;
+}
+
 /* ========== CUSTOMIZE PICKER (Color & Icon Selection) ========== */
 
 .customize-picker-backdrop {

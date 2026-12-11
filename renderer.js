@@ -63,6 +63,7 @@ const {
   renameProject,
   setSelectedProjectFilter,
   setOpenedProjectId,
+  getProjectAccount,
   openProjectTab,
   closeProjectTab,
   getOpenProjects,
@@ -2253,6 +2254,40 @@ function createTerminalForProject(project) {
 }
 
 /**
+ * A claude.ai/code session continued in a local project: the project shown as
+ * if picked in the sidebar, and a terminal tab running `claude --teleport`,
+ * which checks out the session's branch and brings its conversation over.
+ */
+function teleportCloudSession(project, session) {
+  if (!project || !session?.id) return null;
+  const projectIndex = projectsState.get().projects.findIndex((p) => p.id === project.id);
+  document.querySelector('[data-tab="claude"]')?.click();
+  if (projectIndex !== -1) {
+    setSelectedProjectFilter(projectIndex);
+    ProjectList.render();
+    TerminalManager.filterByProject(projectIndex);
+  }
+  return TerminalManager.createTerminal(project, {
+    teleportSessionId: session.id,
+    skipPermissions: settingsState.get().skipPermissions,
+    name: _truncateModalText(session.title || '', 40) || null,
+  });
+}
+
+/**
+ * Clone the repository of a claude.ai session that has no checkout here yet,
+ * then continue the session in the new project (or just open it, from the
+ * group's own "Clone" button).
+ */
+function cloneForCloudSession(group, session) {
+  if (!group?.repoUrl) return;
+  openNewProject({
+    presetRepoUrl: group.repoUrl,
+    onCreated: session ? (project) => teleportCloudSession(project, session) : null,
+  });
+}
+
+/**
  * A chat started from the Tickets screen: on the chosen project, shown as if
  * picked in the sidebar, with the ticket linked and its content in the
  * composer, unsent. With `worktree`, in its own git worktree, its brief in
@@ -2473,6 +2508,8 @@ const MODAL_SVG_DEFS = `<svg style="display:none" xmlns="http://www.w3.org/2000/
   <symbol id="sm-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
   <symbol id="sm-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 11V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v7"/><path d="M5 17h14"/><path d="M7 11l-2 6h14l-2-6"/></symbol>
   <symbol id="sm-move" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h5a2 2 0 0 0 2-2V6a2 2 0 0 1 2-2h7"/><polyline points="17 1 21 5 17 9"/></symbol>
+  <symbol id="sm-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></symbol>
+  <symbol id="sm-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></symbol>
 </svg>`;
 
 // The sessions modal shows the same records as the Sessions panel, so it
@@ -2484,6 +2521,10 @@ const {
   truncateText: _truncateModalText,
   groupSessionsByTime: _groupModalSessions,
 } = require('./src/renderer/ui/components/terminal/sessionCards');
+const {
+  loadCloudSessions,
+  mountProjectCloudSessions,
+} = require('./src/renderer/ui/components/terminal/cloudSessions');
 
 async function _preprocessModalSessions(sessions) {
   const now = Date.now();
@@ -2668,10 +2709,21 @@ async function showSessionsModal(project) {
     }
   }
 
+  // Sessions on claude.ai/code get a tab of their own. Local projects only:
+  // the teleport writes into a checkout on this computer. Started before the
+  // local read so the two overlap, and read with the project's account, which
+  // is the one the teleport will run under.
+  const withCloud = !isRemoteProject(project);
+  const cloudListing = withCloud
+    ? loadCloudSessions(api, { accountId: getProjectAccount(project.id) || null, projectPaths: [project.path] })
+    : null;
+
   try {
     const sessions = remoteListing ? (remoteListing.sessions || []) : await api.claude.sessions(project.path);
 
-    if (!sessions || sessions.length === 0) {
+    // With a claude.ai tab the dialog stays up even with no local session: a
+    // user whose work so far happened on claude.ai is exactly who opens it.
+    if ((!sessions || sessions.length === 0) && !withCloud) {
       showModal(t('terminals.resumeConversation') || 'Resume a conversation', `
         <div class="sessions-modal-empty">
           <p>${t('terminals.noTerminals') || 'No conversations yet'}</p>
@@ -2687,7 +2739,7 @@ async function showSessionsModal(project) {
     const modalEl = document.getElementById('modal');
     modalEl?.classList.add('modal--sessions');
 
-    const processed = await _preprocessModalSessions(sessions);
+    const processed = await _preprocessModalSessions(sessions || []);
     const groups = _groupModalSessions(processed);
     const flatSessions = [];
     groups.forEach(g => g.sessions.forEach(s => flatSessions.push(s)));
@@ -2710,27 +2762,50 @@ async function showSessionsModal(project) {
       </div>`;
     }).join('');
 
+    const localCount = (sessions || []).length;
+    // Open on claude.ai when there is nothing here to resume.
+    let activeSource = withCloud && localCount === 0 ? 'cloud' : 'local';
+    const sourceTabsHtml = withCloud ? `
+        <div class="sessions-source-tabs" role="tablist">
+          <button class="sessions-source-tab${activeSource === 'local' ? ' active' : ''}" role="tab" data-source="local" aria-selected="${activeSource === 'local'}">
+            <svg width="13" height="13"><use href="#sm-monitor"/></svg>
+            <span>${escapeHtml(t('cloudSessions.localTab'))}</span>
+            <span class="sessions-source-count">${localCount}</span>
+          </button>
+          <button class="sessions-source-tab sessions-source-tab--cloud${activeSource === 'cloud' ? ' active' : ''}" role="tab" data-source="cloud" aria-selected="${activeSource === 'cloud'}">
+            <svg width="13" height="13"><use href="#sm-cloud"/></svg>
+            <span>${escapeHtml(t('connectivity.claudeTab'))}</span>
+            <span class="sessions-source-count" data-cloud-count></span>
+          </button>
+        </div>` : '';
+    const localPaneHtml = localCount
+      ? groupsHtml
+      : `<div class="sessions-modal-empty"><p>${escapeHtml(t('terminals.noTerminals') || 'No conversations yet')}</p></div>`;
+
     showModal(t('terminals.resumeConversation') || 'Resume a conversation', `
       ${MODAL_SVG_DEFS}
       <div class="sessions-modal-modern">
+        ${sourceTabsHtml}
         <div class="sessions-modal-toolbar">
           <div class="sessions-search-wrapper">
             <svg class="sessions-search-icon" width="13" height="13"><use href="#sm-search"/></svg>
             <input type="text" class="sessions-search" placeholder="${t('common.search') || 'Search'}..." />
           </div>
-          <span class="sessions-count">${sessions.length}</span>
+          ${withCloud ? '' : `<span class="sessions-count">${localCount}</span>`}
           <button class="sessions-new-btn">
             <svg width="14" height="14"><use href="#sm-plus"/></svg>
             ${t('common.new') || 'New'}
           </button>
         </div>
-        <div class="sessions-list">
-          ${groupsHtml}
+        <div class="sessions-list" data-source-pane="local"${activeSource === 'local' ? '' : ' hidden'}>
+          ${localPaneHtml}
         </div>
+        ${withCloud ? `<div class="sessions-list sessions-list--cloud" data-source-pane="cloud"${activeSource === 'cloud' ? '' : ' hidden'}></div>` : ''}
       </div>
     `);
 
-    const listEl = document.querySelector('.sessions-modal-modern .sessions-list');
+    const listEl = document.querySelector('.sessions-modal-modern [data-source-pane="local"]');
+    const cloudEl = document.querySelector('.sessions-modal-modern [data-source-pane="cloud"]');
 
     // Event delegation for clicks
     listEl?.addEventListener('click', async (e) => {
@@ -2780,11 +2855,21 @@ async function showSessionsModal(project) {
 
     // Search
     const searchInput = document.querySelector('.sessions-modal-modern .sessions-search');
+    // A cloud card is a title, a repository and a branch, all of it on screen,
+    // so its text is what a search matches.
+    const filterCloud = () => {
+      if (!cloudEl || !searchInput) return;
+      const query = searchInput.value.toLowerCase().trim();
+      cloudEl.querySelectorAll('.session-card--cloud').forEach(card => {
+        card.style.display = !query || card.textContent.toLowerCase().includes(query) ? '' : 'none';
+      });
+    };
     if (searchInput) {
       let searchTimer = null;
       searchInput.addEventListener('input', () => {
         clearTimeout(searchTimer);
         searchTimer = setTimeout(() => {
+          filterCloud();
           const query = searchInput.value.toLowerCase().trim();
           const cards = listEl.querySelectorAll('.session-card');
           const groupEls = listEl.querySelectorAll('.session-group');
@@ -2803,6 +2888,41 @@ async function showSessionsModal(project) {
       });
       // Auto-focus search
       requestAnimationFrame(() => searchInput.focus());
+    }
+
+    if (withCloud && cloudEl) {
+      const tabs = document.querySelectorAll('.sessions-modal-modern .sessions-source-tab');
+      const showSource = (source) => {
+        activeSource = source;
+        tabs.forEach(tab => {
+          const on = tab.dataset.source === source;
+          tab.classList.toggle('active', on);
+          tab.setAttribute('aria-selected', String(on));
+        });
+        listEl.hidden = source !== 'local';
+        cloudEl.hidden = source !== 'cloud';
+      };
+      tabs.forEach(tab => tab.addEventListener('click', () => showSource(tab.dataset.source)));
+
+      const countEl = document.querySelector('.sessions-modal-modern [data-cloud-count]');
+      mountProjectCloudSessions(cloudEl, {
+        api,
+        project,
+        listing: cloudListing,
+        reload: () => loadCloudSessions(api, { accountId: getProjectAccount(project.id) || null, projectPaths: [project.path], force: true }),
+        onTeleport: (session) => {
+          closeModal();
+          teleportCloudSession(project, session);
+        },
+        onShowAll: () => {
+          closeModal();
+          ConnectivityPanel.openClaudeSessions();
+        },
+        onDrawn: (res, mine) => {
+          if (countEl) countEl.textContent = res.ok ? String(mine.length) : '';
+          filterCloud();
+        },
+      });
     }
 
   } catch (error) {
@@ -4553,6 +4673,8 @@ const _TAB_LIFECYCLE = {
           settingsState,
           projectsState,
           saveSettings,
+          openCloudSession: teleportCloudSession,
+          cloneForCloudSession,
         });
         container.dataset.initialized = 'true';
       }
@@ -5597,7 +5719,7 @@ function openNewProject(opts = {}) {
       }
       if (startSession) createTerminalForProject(project);
     },
-  });
+  }, opts);
 }
 
 document.getElementById('btn-new-project').onclick = () => openNewProject();

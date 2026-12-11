@@ -72,7 +72,11 @@ async function readSmall(fsp, file, max = 64 * 1024) {
 
 /**
  * @param {object} deps  everything the dialog needs from renderer.js
- * @param {{ folderId?: string|null, presetPath?: string|null }} [opts]
+ * @param {{ folderId?: string|null, presetPath?: string|null, presetRepoUrl?: string|null, onCreated?: Function|null }} [opts]
+ *   `presetRepoUrl` opens on "Clone" with that repository filled in;
+ *   `onCreated(project)` runs once the project is registered and shown, in
+ *   place of the "open a conversation" box (a claude.ai session continued in
+ *   the new clone is the conversation).
  */
 async function openNewProjectModal(deps, opts = {}) {
   const {
@@ -88,7 +92,7 @@ async function openNewProjectModal(deps, opts = {}) {
   const folders = projectsState.get().folders || [];
 
   const state = {
-    source: opts.presetPath ? 'folder' : (settings.newProjectLastSource || 'folder'),
+    source: opts.presetRepoUrl ? 'clone' : opts.presetPath ? 'folder' : (settings.newProjectLastSource || 'folder'),
     type: 'standalone',
     typeTouched: false,
     nameTouched: false,
@@ -557,7 +561,10 @@ async function openNewProjectModal(deps, opts = {}) {
       const openAfter = $('#np-open-after').checked;
       closeModal();
       checkProjectGitStatus(project);
-      openProject(project, { startSession: openAfter });
+      openProject(project, { startSession: openAfter && typeof opts.onCreated !== 'function' });
+      if (typeof opts.onCreated === 'function') {
+        try { opts.onCreated(project); } catch (err) { console.error('[NewProject] onCreated failed:', err); }
+      }
     } catch (err) {
       console.error('[NewProject] Failed to register project:', err);
       showToast({ type: 'error', message: t('newProject.registrationError', { error: err.message }) });
@@ -571,6 +578,11 @@ async function openNewProjectModal(deps, opts = {}) {
     nameInput.value = path.basename(opts.presetPath);
   }
   applySource(state.source);
+  if (opts.presetRepoUrl) {
+    repoInput.value = opts.presetRepoUrl;
+    // The input handler derives the project name from the URL.
+    repoInput.dispatchEvent(new Event('input'));
+  }
   selectType('standalone', { auto: true });
   // A dropped folder is only a path: the renderer may not read it until the
   // user picks it in the folder dialog, which is what grants it. Open that

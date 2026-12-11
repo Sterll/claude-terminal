@@ -2121,11 +2121,13 @@ class TerminalManager extends BaseComponent {
   }
 
   async createTerminal(project, options = {}) {
-    const { skipPermissions = false, runClaude = true, name: customName = null, nameCustom = false, mode: explicitMode = null, cwd: overrideCwd = null, initialPrompt = null, initialImages = null, initialModel = null, initialEffort = null, onSessionStart = null, resumeSessionId = null, systemPrompt = null, tabTag = null, claudeCommand = null, accountId: accountOverride, draftPrompt = null, initialTickets = null, background = false } = options;
+    const { skipPermissions = false, runClaude = true, name: customName = null, nameCustom = false, mode: explicitMode = null, cwd: overrideCwd = null, initialPrompt = null, initialImages = null, initialModel = null, initialEffort = null, onSessionStart = null, resumeSessionId = null, systemPrompt = null, tabTag = null, claudeCommand = null, accountId: accountOverride, draftPrompt = null, initialTickets = null, background = false, teleportSessionId = null } = options;
 
     // A command handed over from the chat needs the CLI's own terminal UI,
-    // which is the whole reason it could not run in the chat.
-    const mode = claudeCommand ? 'terminal' : (explicitMode || (runClaude ? (getSetting('defaultTerminalMode') || 'terminal') : 'terminal'));
+    // which is the whole reason it could not run in the chat. So does a
+    // claude.ai session coming over: `--teleport` is an interactive CLI flag
+    // the Agent SDK behind the chat view has no equivalent of.
+    const mode = (claudeCommand || teleportSessionId) ? 'terminal' : (explicitMode || (runClaude ? (getSetting('defaultTerminalMode') || 'terminal') : 'terminal'));
 
     // A remote (SSH) project's terminals and chats both run on its host:
     // main resolves the project URI, so nothing here is refused.
@@ -2156,7 +2158,8 @@ class TerminalManager extends BaseComponent {
       projectPath: project.path,
       ...(resumeSessionId ? { resumeSessionId } : {}),
       ...(remoteSessionKey ? { sessionKey: remoteSessionKey } : {}),
-      ...(claudeCommand ? { claudeCommand } : {})
+      ...(claudeCommand ? { claudeCommand } : {}),
+      ...(teleportSessionId ? { teleportSessionId } : {})
     });
 
     let id;
@@ -2247,7 +2250,11 @@ class TerminalManager extends BaseComponent {
     wrapper.dataset.id = id;
     container.appendChild(wrapper);
 
-    if (!isBasicTerminal) {
+    // Not over a teleport: before Claude's prompt is up, `--teleport` prints
+    // its own progress, and its refusal of a dirty working tree or of a
+    // checkout of another repository, which the overlay would hide for up to
+    // its 30 s.
+    if (!isBasicTerminal && !teleportSessionId) {
       const overlay = document.createElement('div');
       overlay.className = 'terminal-loading-overlay';
       overlay.innerHTML = `

@@ -2298,6 +2298,25 @@ function registerClaudeHandlers() {
       return { success: false, error: err.message };
     }
   });
+
+  // The account's sessions on claude.ai/code, and which repository each local
+  // project is a checkout of, so the renderer can offer each session where it
+  // can be continued. Failures come back as a `reason`, never as a throw: see
+  // ClaudeCloudSessionsService.
+  ipcMain.handle('claude-cloud-sessions', async (event, { accountId = null, force = false, projectPaths = [] } = {}) => {
+    try {
+      const cloud = require('../services/ClaudeCloudSessionsService');
+      const localPaths = (Array.isArray(projectPaths) ? projectPaths : []).filter(p => typeof p === 'string' && !isRemotePath(p));
+      const [listing, repos] = await Promise.all([
+        cloud.listSessions({ accountId: typeof accountId === 'string' && accountId ? accountId : null, force: !!force }),
+        cloud.repoSlugsByPath(localPaths),
+      ]);
+      return { ...listing, repos };
+    } catch (err) {
+      console.error('[claude-cloud-sessions] Error:', err.message);
+      return { ok: false, reason: 'unavailable', repos: {} };
+    }
+  });
 }
 
 module.exports = {

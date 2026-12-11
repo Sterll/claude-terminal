@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 383 test files)
+npm test                 # Run Jest tests (jsdom, 385 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -86,8 +86,8 @@ Electron Main Process (Node.js)
 ├── main.js                          # Bootstrap, lifecycle, single-instance lock, global shortcuts
 ├── src/main/preload.js              # IPC bridge (window.electron_api)
 ├── src/main/preload-quickpicker.js  # Preload for Quick Picker window
-├── src/main/ipc/                    # 41 IPC files, 402 handlers total
-├── src/main/services/               # 50 services
+├── src/main/ipc/                    # 41 IPC files, 403 handlers total
+├── src/main/services/               # 51 services
 ├── src/main/windows/                # 5 window managers
 ├── src/main/utils/                  # 36 utilities
 ├── src/main/issue-trackers/         # Ticket provider adapters (*.tracker.js) + contract
@@ -108,7 +108,7 @@ Electron Renderer Process (Browser)
 ├── src/renderer/workflow-fields/    # 14 custom UI fields for workflow nodes
 ├── src/renderer/workflow-triggers/  # 12 trigger types (definition + configurator)
 ├── src/renderer/viewers/            # PDF viewer + 3D (three.js) viewer
-├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5084 keys each)
+├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5111 keys each)
 └── src/renderer/utils/              # DOM, color, format, paths, icons, syntax highlighting, editor launch, projectFs (local/remote fs facade), nestedRepos (sub-folder repositories of a folder project and the one picked), focusGuard (keeps the user's focus and caret across a tab update an agent made)
 
 Project Types (Plugin System)
@@ -154,7 +154,7 @@ Remote UI (PWA for mobile)
 | `artifacts.ipc.js` | 8 | Artifact library: list, get, versions, search, stats, delete |
 | `workspace.ipc.js` | 7 | Workspace list/overview/search/read/write docs/concept links |
 | `marketplace.ipc.js` | 7 | Skills search/featured/readme/install/uninstall from `skills.sh` |
-| `claude.ipc.js` | 11 | Session listing, conversation history (tail-first read), full tool output, move session, session brief (the cached one read for free, a new one written by Haiku only on request), Control Tower agent supervision. A remote (SSH) project's history is read on its host over the channel and fed to the same parsers: the listing is one request cached by (profile, project path, directory mtime), history stays tail-first (`readRange` on the end only), delete is a remote `rm`, move is refused, and a host that is not connected answers `{ disconnected: true }` when asked `withStatus` instead of an empty list. `claude-discover-projects` lists the folders Claude Code was already used in on this machine, for the first-launch import (`claudeProjectDiscovery.js`) |
+| `claude.ipc.js` | 12 | Session listing, conversation history (tail-first read), full tool output, move session, session brief (the cached one read for free, a new one written by Haiku only on request), Control Tower agent supervision. A remote (SSH) project's history is read on its host over the channel and fed to the same parsers: the listing is one request cached by (profile, project path, directory mtime), history stays tail-first (`readRange` on the end only), delete is a remote `rm`, move is refused, and a host that is not connected answers `{ disconnected: true }` when asked `withStatus` instead of an empty list. `claude-discover-projects` lists the folders Claude Code was already used in on this machine, for the first-launch import (`claudeProjectDiscovery.js`). `claude-cloud-sessions` lists the account's sessions on claude.ai/code and which repository each local project is a checkout of (`ClaudeCloudSessionsService`) |
 | `voice.ipc.js` | 6 | Groq transcription, API key in the OS credential store, model selection |
 | `remote-control.ipc.js` | 6 | Claude Remote Control (claude.ai bridge): status, enable/disable per session |
 | `errorLog.ipc.js` | 6 | Error log entries, stats, patterns, export, clear |
@@ -179,7 +179,7 @@ Remote UI (PWA for mobile)
 | `cloud-shared.js` | - | Helpers shared by the three cloud IPC files |
 | `index.js` | - | Orchestrator - registers all handlers |
 
-**Total: 402 IPC handlers across 41 files.**
+**Total: 403 IPC handlers across 41 files.**
 
 ### Services (`src/main/services/`)
 
@@ -201,6 +201,7 @@ Remote UI (PWA for mobile)
 | `SessionWaitGuard.js` | How a tab's chat session puts itself on hold until a date. A `PreToolUse` hook records a `session_wait_until` call for the calling conversation in `SessionWaitService` and lets it through marked `recorded` (refused, with what to send instead, for a date that is not one, already past or a year away). A `Stop` hook sends a turn whose last two paragraphs put the next step on a date still ahead (`futureDatesIn`: ISO days, dd/mm, written-out months in English and French; a date written without its year and recently past is a fact, not a plan) back once to set the wait, unless the conversation already waits or `UserWaitGuard` sends the turn back anyway. The instruction itself is a line of `UserWaitGuard`'s system-prompt paragraph |
 | `SessionWaitService.js` | Conversations on hold until a date, in `session-waits.json` keyed by CLI session id, so a wait survives its tab and a restart (a tab's id does not). The only writer. A check every 30 s marks each wait whose time has come `dueAt` (on disk first, then `session-wait-due`), which is how a wait that came due while the app was closed is picked up at the next launch; the renderer settles it. A session moving its own date keeps the user's choice to resume on its own. An unreadable file blocks every write instead of starting from empty |
 | `GitHubAuthService.js` | GitHub OAuth Device Flow + API, keytar storage, GitHub Enterprise support (Client ID: `Ov23liYfl42qwDVVk99l`, which GitHub answered 404 to on 2026-11-11, so the sign-in falls back to a personal access token). A 401 on any request made with the stored token drops that token (only if it is still the stored one) and is remembered in memory, and every exported read or write is wrapped (`withAuthState`) so it says so the same way: a read becomes `{ authenticated: false, expired: true }` instead of an `API error: 401` on an empty list, a write carries `code: GITHUB_TOKEN_EXPIRED` or `GITHUB_NOT_CONNECTED`. `getAuthStatus` only drops the token on a 401: a rate limit or an outage used to sign the user out. Starting a Device Flow supersedes the previous one, and `cancelDeviceFlow` wakes its poll |
+| `ClaudeCloudSessionsService.js` | The account's Claude Code sessions on claude.ai/code, read from `GET /v1/code/sessions` (the endpoint the CLI's `--teleport` picker reads; undocumented, so every failure comes back as a `reason`, never a throw) with the OAuth token, filtered like the CLI (no archived sessions, no `bridge` Remote Control mirrors), cached a minute per account. `repoSlugsByPath()` matches each to the local projects that are checkouts of its repository. The move itself is `claude --teleport <id>` in a terminal tab (`TerminalService` `teleportSessionId`), shown in the resume dialog's claude.ai tab and in Connectivity → claude.ai |
 | `UsageService.js` | Claude usage via OAuth API (`api.anthropic.com/api/oauth/usage`) with PTY fallback, 5 min staleness. A credential store that gives back no usable token parks the account on an **escalating, bounded** backoff (5 min doubling to 1 h), not on `Infinity`: that never recovered, so one unreadable store or one token caught between two CLI rotations froze the chip for the life of the process. `getUsageData().retryAt` carries the next attempt so the tooltip can say "waiting" rather than leaving the user with a chip that stopped |
 | `SessionGitService.js` | Everything the chat's **Git tab** shows, read-only. `summary(cwd)`: branch, upstream and drift, uncommitted counts, the branch's own commits against its base, and its pull request with checks and reviews. The base comes from the remote the branch *tracks* first (a branch pushed to a fork is measured against the fork's main), and the PR is looked up on that repository under the fork's owner, then on origin; a 403 from an organization's SAML SSO (its `X-GitHub-SSO` page) or a repository GitHub hides is said as such, not read as "no pull request". `overview({ projectPath, sessionId })`: the worktrees one session worked in, from `SessionActivityService`, each with its summary, plus the pull requests it opened that no worktree carries. Only git calls that fail as control flow, so a tab polled every 30 s never fills the error log. A running GitHub Actions check carries the step its job is on (one `actions/jobs/:id` read each, four per read across all its pull requests, since a matrix can run dozens) and a failed one its job id, which the tab's Fix it uses to put the job's log in the session's composer |
 | `SessionActivityService.js` | Where one Claude session actually worked, read back from its transcript for the Git tab: every entry's `cwd`, the worktree `EnterWorktree` entered and the branch it reported, the files `Edit`/`Write` touched, and the pull request URL `gh pr create` printed on a line of its own. Only fields the transcript structures: a URL that merely appears in some output is not the session's. Read incrementally, one read of a session at a time (two at once advanced the shared offset twice), and found again when Claude Code moves the file with the session's cwd. The overview keeps the worktrees of the project's own repository, the project folder only if the session changed a file git tracks there (every session starts in it, and the notes it writes there are untracked), and a removed worktree by the branch it was on |
@@ -429,7 +430,7 @@ The tests are the point, not the line count. Everything listed above was unreach
 | `DatabasePanel` | Multi-driver data browser, SQL editor, Redis tree-view |
 | `KanbanPanel` | Kanban board (tasks by column) |
 | `CloudPanel` | Cloud sync with per-entity toggles, project upload/download, diff modal |
-| `ConnectivityPanel` | Unified local remote + cloud connectivity status (Local / Cloud / claude.ai sub-tabs) |
+| `ConnectivityPanel` | Unified local remote + cloud connectivity status (Local / Relay / claude.ai sub-tabs). The relay sub-tab used to read "Cloud", which users took for Claude's own cloud; claude.ai/code sessions are listed under claude.ai |
 | `ClaudeRemotePanel` | Connectivity → claude.ai: the conversations currently shared, with a way back to each tab. Its settings live in Settings → Claude → Remote Control |
 | `FilesPanel` | The file explorer as a screen of its own: project tree on the left, selected file on the right, per-session diffs rendered like GitHub via `DiffRenderer`. Reuses `FileExplorer` rather than rewriting its 60 KB of behaviour, so it binds to the same fixed ids. The right pane is `FileViewer`, which reads a file up to three ways: rendered, source (markdown only, since every other text file is already its own source) and the session's diff. Its markdown borrows the chat's typography by carrying `chat-msg-content`, because that is the only class the app's markdown rules are scoped to. Nothing is cached, so its reload button is a repaint |
 | `ArtifactsPanel` | Gallery of **published** artifacts for the current project - the local equivalent of Claude Desktop's artifact list. These come from the SDK's `Artifact` tool, so each has a real title, subtitle, emoji and shareable URL. Deliberately not the extracts the store also holds |
@@ -476,7 +477,7 @@ The dashboard has three sub-views, switched by `_dashViews` and rendered from `D
 ### Internationalization (`src/renderer/i18n/locales/`)
 
 - **Languages:** French (default), English (fallback), Spanish, Indonesian, Simplified Chinese, Brazilian Portuguese (`fr.json`, `en.json`, `es.json`, `id.json`, `zh-CN.json`, `pt-BR.json`)
-- **Keys:** 5084 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
+- **Keys:** 5111 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
 - **Loading:** only `en.json` is bundled eagerly, as the guaranteed-loaded fallback for `t()`; the others are fetched by `initI18n()`
 - **Detection:** auto-detect from `navigator.language`, `DEFAULT_LANGUAGE` is `fr`
 - **Usage:** `t('projects.openFolder')`, `t('key', { count: 5 })`, `data-i18n="..."` for static HTML
@@ -842,7 +843,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 383 unit test files (jsdom environment)
+npm test                    # Run all 385 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -851,7 +852,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 383 test files
+- **Framework:** Jest with jsdom, 385 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**

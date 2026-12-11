@@ -506,7 +506,10 @@ contextBridge.exposeInMainWorld('electron_api', {
     sessionBrief: (params) => ipcRenderer.invoke('claude-session-brief', params),
     generateSessionBrief: (params) => ipcRenderer.invoke('claude-session-brief-generate', params),
     // Folders Claude Code was already used in here: { success, folders: [{ path, name, lastActivity, sessionCount }] }
-    discoverProjects: (exclude) => ipcRenderer.invoke('claude-discover-projects', { exclude })
+    discoverProjects: (exclude) => ipcRenderer.invoke('claude-discover-projects', { exclude }),
+    // Sessions on claude.ai/code: { ok, sessions, truncated, repos } or { ok: false, reason, repos }.
+    // `repos` maps each given local project path to the GitHub repositories it is a checkout of.
+    cloudSessions: (params) => ipcRenderer.invoke('claude-cloud-sessions', params)
   },
 
   // ==================== ACCOUNTS (multi Claude OAuth) ====================
