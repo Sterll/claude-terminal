@@ -204,7 +204,7 @@ npm install
 - Interrupt streaming mid-turn, auto-generated tab names via haiku model
 - Compacting indicator shown during conversation compaction so you know when context is being compressed
 - **Git tab**: each session lists the pull requests it worked on, grouped by what needs you, with their CI status as a dot on the tab and Fix it / Resolve / Update / Address review buttons that draft the prompt
-- **Tickets**: connect Linear with a personal API key (Settings > Tickets), browse the workspace as a list or a board, start a session from a ticket, link tickets to a session and mention one with **@tickets**; the app only suggests links, you confirm
+- **Tickets**: connect Linear with a personal API key (Settings > Tickets), browse the workspace as a list or a board, start a session from a ticket, link tickets to a session and mention one with **@tickets**; a ticket Claude creates is linked to its session, the others it touches are only suggested, you confirm
 
 ### Terminals
 - Multiple Claude Code terminals per project with tabbed interface

@@ -2200,6 +2200,124 @@ mark.chat-search-hit.current {
   border-color: var(--accent);
 }
 
+/* Answered, it stays where it was asked: one line saying how it ended, the
+   user's words under it, the steps a click away (chat/actionCard.js). Fully
+   readable, unlike the dimmed permission card it was. */
+.chat-action-card.settled {
+  opacity: 1;
+  pointer-events: auto;
+  border-color: var(--border-primary);
+}
+
+.chat-action-card.settled.outcome-done {
+  border-color: color-mix(in srgb, var(--success) 30%, transparent);
+}
+
+.chat-action-card.settled.outcome-cannot {
+  border-color: rgba(var(--danger-rgb), 0.3);
+}
+
+.chat-action-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 14px;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-action-summary:disabled {
+  cursor: default;
+}
+
+.chat-action-summary:not(:disabled):hover {
+  background: var(--bg-hover);
+}
+
+.chat-action-summary:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.chat-action-outcome-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.chat-action-outcome-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.chat-action-card.outcome-done .chat-action-outcome-icon { color: var(--success); }
+.chat-action-card.outcome-cannot .chat-action-outcome-icon { color: var(--danger); }
+.chat-action-card.outcome-interrupted .chat-action-outcome-icon { color: var(--warning); }
+
+.chat-action-outcome {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.chat-action-summary-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-action-chevron {
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 0.15s;
+}
+
+.chat-action-card.expanded .chat-action-chevron {
+  transform: rotate(90deg);
+}
+
+/* Lined up under the outcome: 14px padding + 14px icon + 8px gap */
+.chat-action-reply {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 14px 10px 36px;
+  font-size: var(--font-sm);
+}
+
+.chat-action-reply-label {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.chat-action-reply-text {
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-action-card.settled > .chat-action-steps {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--border-primary);
+}
+
+.chat-action-steps[hidden] {
+  display: none;
+}
+
 .chat-perm-actions {
   display: flex;
   gap: 8px;

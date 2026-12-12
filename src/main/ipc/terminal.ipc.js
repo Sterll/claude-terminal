@@ -71,11 +71,13 @@ function endRemoteTmuxSession(remote) {
  */
 function registerTerminalHandlers() {
   // Create terminal
-  ipcMain.handle('terminal-create', async (event, { cwd, runClaude, skipPermissions, resumeSessionId, projectId, projectPath, accountId, sessionKey, claudeCommand }) => {
+  ipcMain.handle('terminal-create', async (event, { cwd, runClaude, skipPermissions, resumeSessionId, projectId, projectPath, accountId, sessionKey, claudeCommand, teleportSessionId }) => {
     try {
       // A remote (ssh-remote://) project runs over ssh. Decided on the paths
       // alone, so a local terminal never reads projects.json or the host store.
       if (isRemotePath(cwd) || isRemotePath(projectPath)) {
+        // The teleport writes the session into a checkout on this computer.
+        if (teleportSessionId) return { success: false, error: 'A claude.ai session can only be continued on this computer.' };
         sendFeaturePing('terminal:create');
         const remote = await resolveRemoteTerminal({ cwd, projectPath, sessionKey });
         // No account overlay: the remote host has its own `claude /login`,
@@ -90,7 +92,7 @@ function registerTerminalHandlers() {
       // the default: on POSIX they type the claude command line into it. Only
       // passed when one is picked, so the default call is the one it always was.
       const shell = runClaude ? null : terminalShells.resolveShell(readTerminalSettings());
-      return terminalService.create({ cwd, runClaude, skipPermissions, resumeSessionId, projectId, projectPath, accountEnv, claudeCommand, ...(shell ? { shell } : {}) });
+      return terminalService.create({ cwd, runClaude, skipPermissions, resumeSessionId, projectId, projectPath, accountEnv, claudeCommand, ...(teleportSessionId ? { teleportSessionId } : {}), ...(shell ? { shell } : {}) });
     } catch (error) {
       console.error('[Terminal IPC] Create error:', error);
       return { success: false, error: error.message };

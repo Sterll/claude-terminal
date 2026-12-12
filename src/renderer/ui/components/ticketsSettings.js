@@ -11,6 +11,7 @@
 
 const { t } = require('../../i18n');
 const { escapeHtml } = require('../../utils');
+const { NO_CONNECTION } = require('../../../shared/issue-trackers');
 
 function initials(name) {
   const letters = String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase());
@@ -23,7 +24,8 @@ function errorMessage(res, providerName) {
     case 'AUTH': return t('tickets.settings.errorAuth');
     case 'RATE_LIMITED': return t('tickets.settings.errorRateLimited');
     case 'NETWORK': return t('tickets.settings.errorNetwork', { provider: providerName });
-    case 'NOT_FOUND': return t('tickets.settings.errorNotFound');
+    case 'NOT_FOUND':
+    case NO_CONNECTION: return t('tickets.settings.errorNotFound');
     default: return t('tickets.settings.errorProvider', { provider: providerName, message: res?.error || '' });
   }
 }
