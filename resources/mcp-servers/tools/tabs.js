@@ -404,6 +404,10 @@ ${JSON.stringify(status, null, 2)}`);
       // The calling tab, stamped on a chat session's call by the app's hook
       // (main/services/SessionCallerStamp.js), since this server cannot tell
       // its callers apart: the message can then say who it is from.
+      // Only a chat session's stamp is trustworthy. A session in a terminal
+      // tab has no stamp hook, so it can pass any callerTabId and its message
+      // will read as coming from that tab. That impersonates another session,
+      // never the user: the text still arrives framed as a session's message.
       const requestId = writeTrigger('send', {
         tabId: args.tabId,
         content: args.content,

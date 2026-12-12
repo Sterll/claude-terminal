@@ -33,8 +33,30 @@
 
 const TAG = 'session-message';
 
-/** An attribute value: one line, no double quote to close it early. */
-const attr = (v) => String(v || '').replace(/"/g, '\'').replace(/\s+/g, ' ').trim();
+/*
+ * The frame's own tag, wherever it appears in what a session wrote: a `<`
+ * or an escaped `&lt;` (any depth of `&amp;`) right before `session-message`
+ * or `/session-message`, in any case, with spaces in between. Left as it is,
+ * a body holding `</session-message>` would close the frame early and what
+ * follows would read as the user's own words, to the session reading it and
+ * in the chat; a body holding a whole frame would arrive from whoever it
+ * names.
+ */
+const TAG_START = new RegExp(`(<|&(?:amp;)*lt;)(?=\\s*\\/?\\s*${TAG})`, 'gi');
+const ESCAPED_TAG_START = new RegExp(`&((?:amp;)*)lt;(?=\\s*\\/?\\s*${TAG})`, 'gi');
+
+/**
+ * What a session wrote, with every `<session-message` and
+ * `</session-message` in it turned into `&lt;session-message`, so no tag of
+ * its own can open or close a frame. An escape already there gets one more
+ * `amp;`, which keeps it apart from the ones added here: `unneutralise` gives
+ * back exactly what was written.
+ */
+const neutralise = (s) => String(s).replace(TAG_START, (m) => (m === '<' ? '&lt;' : `&amp;${m.slice(1)}`));
+const unneutralise = (s) => String(s).replace(ESCAPED_TAG_START, (_, amps) => (amps ? `&${amps.slice(4)}lt;` : '<'));
+
+/** An attribute value: one line, no double quote to close it early, no tag of its own. */
+const attr = (v) => neutralise(String(v || '').replace(/"/g, '\'').replace(/\s+/g, ' ').trim());
 
 /**
  * A session's text, as the receiving session reads it.
@@ -45,7 +67,7 @@ function formatMessage({ text, from = '', tab = '' }) {
   const attrs = [];
   if (from) attrs.push(`from="${attr(from)}"`);
   if (tab) attrs.push(`tab="${attr(tab)}"`);
-  return [`<${TAG}${attrs.length ? ` ${attrs.join(' ')}` : ''}>`, String(text ?? '').trim(), `</${TAG}>`].join('\n');
+  return [`<${TAG}${attrs.length ? ` ${attrs.join(' ')}` : ''}>`, neutralise(String(text ?? '').trim()), `</${TAG}>`].join('\n');
 }
 
 // Attributes are read quote by quote: a tab may be called "Export -> CSV".
@@ -53,7 +75,7 @@ const BLOCK = new RegExp(`<${TAG}((?: (?:[^>"\\n]|"[^"\\n]*")*)?)>\\n([\\s\\S]*?
 
 function attrsOf(s) {
   const out = {};
-  for (const m of s.matchAll(/(\w+)="([^"]*)"/g)) out[m[1]] = m[2];
+  for (const m of s.matchAll(/(\w+)="([^"]*)"/g)) out[m[1]] = unneutralise(m[2]);
   return out;
 }
 
@@ -68,22 +90,32 @@ function parseMessages(text) {
   const messages = [];
   const rest = text.replace(BLOCK, (_, attrs, body) => {
     const at = attrsOf(attrs);
-    messages.push({ from: at.from || '', tab: at.tab || '', body: body.trim() });
+    messages.push({ from: at.from || '', tab: at.tab || '', body: unneutralise(body.trim()) });
     return '';
   });
   return messages.length && !rest.trim() ? messages : null;
 }
 
+/*
+ * A slash command: a slash, a name (`compact`, `plugin:install`) and nothing
+ * else in that first word. A message opening on a path ("/tmp/x.log shows
+ * the failure") is a message, and goes framed like any other.
+ */
+const SLASH_COMMAND = /^\/[a-z][\w:-]*(?:\s|$)/i;
+
 /**
  * A session's text for a chat tab, framed with who sent it. A command stays
- * a command, and a message already framed is not framed twice.
+ * a command. Anything else is framed from the sender the app stamped, even
+ * text that is already a frame: a session could otherwise write a frame
+ * naming anyone, the user included, and it would arrive from them. Inside
+ * the new frame, the old one is only text (see `neutralise`).
  * @param {string} text
  * @param {{ from?: string, tab?: string }} [who]
  * @returns {string}
  */
 function framed(text, who = {}) {
   const s = String(text ?? '');
-  if (!s.trim() || s.trimStart().startsWith('/') || parseMessages(s)) return s;
+  if (!s.trim() || SLASH_COMMAND.test(s.trimStart())) return s;
   return formatMessage({ text: s, ...who });
 }
 
