@@ -2369,10 +2369,10 @@ mark.qp-hl {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 8px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   background: var(--bg-tertiary);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   cursor: pointer;
   text-align: left;
   font: inherit;
@@ -2398,9 +2398,8 @@ mark.qp-hl {
    which limit is full and when it resets. */
 .account-switch-list .account-row.unavailable {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: 0.5;
   background: transparent;
-  border-style: dashed;
 }
 
 .account-switch-list .account-row.unavailable .account-row-dot {
@@ -2408,7 +2407,8 @@ mark.qp-hl {
 }
 
 .account-switch-list .account-row.unavailable .account-row-status {
-  color: var(--text-muted);
+  color: var(--text-secondary);
+  background: var(--bg-hover);
 }
 
 .account-switch-list .account-row-main {
@@ -2432,31 +2432,38 @@ mark.qp-hl {
 .account-switch-list .account-row-meta {
   font-size: var(--font-xs);
   color: var(--text-muted);
-  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* A pill rather than shouted capitals: it is a state, not a heading. */
 .account-switch-list .account-row-status {
   grid-column: 3;
   grid-row: 1;
+  align-self: start;
   margin-left: 4px;
-  font-size: var(--font-xs);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--font-2xs);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
   color: var(--accent);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  background: var(--accent-dim);
 }
 
-/* The bars Settings draws under each account (settings.css). Sized to their
-   content and wrapped rather than shared out evenly: an even share left each
-   one narrower than its label, percentage and countdown, and they ran into
-   each other. */
+/* The bars Settings draws under each account (settings.css), laid on a grid
+   here. Wrapped flex items left a third bar alone on its own line with the
+   titlebar's separator hanging in front of it; a grid keeps every bar the
+   same width and lined up from one account to the next. */
 .account-switch-usage {
   grid-column: 2 / 4;
   grid-row: 2;
-  margin-top: 6px;
+  margin-top: 10px;
 }
 
 .account-switch-usage:empty {
@@ -2464,59 +2471,134 @@ mark.qp-hl {
 }
 
 .account-switch-usage .account-usage-bars {
-  flex-wrap: wrap;
-  row-gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px 18px;
 }
 
 .account-switch-usage .account-usage-bars .usage-item {
-  flex: 0 1 auto;
+  padding: 0;
+  min-width: 0;
   max-width: none;
 }
 
+.account-switch-usage .account-usage-bars .usage-item::before {
+  display: none;
+}
+
+/* Each reading kept together: spread across its column, the label and its
+   percentage ended up at opposite ends. */
+.account-switch-usage .account-usage-bars .usage-header {
+  justify-content: flex-start;
+}
+
 /* What a conversation takes along to the new account: its full history, which
-   that account re-reads uncached, or a summary (accountSwitchCarry.js). */
+   that account re-reads uncached, or a summary (accountSwitchCarry.js).
+   A fieldset of radios drawn as two cards: without its border the fieldset's
+   legend is an ordinary heading, and the native radio (a white disc on this
+   background) is replaced by one drawn in the theme's colours. */
 .account-carry {
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  padding: 8px 10px 10px;
-  margin: 0 0 12px;
+  border: 0;
+  padding: 0;
+  margin: 4px 0 12px;
+  min-inline-size: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
 .account-carry-title {
-  font-size: var(--font-xs);
-  color: var(--text-secondary);
-  padding: 0 4px;
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: var(--font-2xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
 }
 
 .account-carry-option {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--bg-tertiary);
   cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.account-carry-option:hover {
+  border-color: var(--text-muted);
+  background: var(--bg-hover);
+}
+
+.account-carry-option:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.account-carry-option:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .account-carry-option input {
-  margin-top: 3px;
-  accent-color: var(--accent);
+  appearance: none;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  border: 1.5px solid var(--text-muted);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.account-carry-option input:checked {
+  border-color: var(--accent);
+  background: radial-gradient(circle, var(--accent) 0 3.5px, transparent 4px);
+}
+
+.account-carry-option input:focus-visible {
+  outline: none;
 }
 
 .account-carry-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.account-carry-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .account-carry-label {
   font-size: var(--font-sm);
+  font-weight: 600;
   color: var(--text-primary);
+}
+
+/* What the full history costs, the one number the choice turns on. */
+.account-carry-cost {
+  font-size: var(--font-2xs);
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  white-space: nowrap;
 }
 
 .account-carry-hint {
   font-size: var(--font-xs);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   line-height: 1.5;
 }
 
@@ -2544,10 +2626,37 @@ mark.qp-hl {
   line-height: 1.5;
 }
 
+/* Ways to add an account, not answers to the dialog: quiet text buttons, so
+   the footer's Cancel stays the only real button and nothing overflows. */
 .account-switch-actions {
   display: flex;
-  gap: 8px;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: -4px 0 0 -8px;
+}
+
+.account-switch-extra {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+
+.account-switch-extra:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.account-switch-extra:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* ===== Account login modal ===== */

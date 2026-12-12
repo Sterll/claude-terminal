@@ -1,8 +1,9 @@
 /**
  * Automatic ticket detection, against the real link store and tracker service,
- * over the fake test adapter (GitHub Issues-like: `#12` keys, `mcp__fake__*` tools). It must suggest, never link; suggest only
- * tickets that exist; never come back on a dismissal; and pair a tool call
- * with its result, since a creation's key is only in the result.
+ * over the fake test adapter (GitHub Issues-like: `#12` keys, `mcp__fake__*` tools). It must suggest, and link
+ * only a ticket the session created; suggest only tickets that exist; never
+ * come back on a dismissal; and pair a tool call with its result, since a
+ * creation's key is only in the result.
  */
 
 'use strict';
@@ -60,9 +61,16 @@ describe('tool calls', () => {
     expect(link).toMatchObject({ ref: 'fake:#1', status: 'suggested', source: 'tool', evidence: 'update_issue (write)', title: 'Crash when the tab closes', connectionId: conn.id });
   });
 
-  test('a creation is keyed from the result', async () => {
-    await detection.observeToolCall('s1', { name: 'mcp__fake__create_issue', input: { title: 'New' }, result: { number: 2 } });
-    expect(await statuses('s1')).toEqual({ 'fake:#2': 'suggested' });
+  test('a ticket the session created is linked at once, keyed from the result', async () => {
+    const refs = await detection.observeToolCall('s1', { name: 'mcp__fake__create_issue', input: { title: 'New' }, result: { number: 2 } });
+    expect(refs).toEqual(['fake:#2']);
+    const [link] = await links.get('s1');
+    expect(link).toMatchObject({ ref: 'fake:#2', status: 'linked', source: 'tool', evidence: 'create_issue (create)', connectionId: conn.id });
+  });
+
+  test('a creation the tracker cannot confirm is not linked', async () => {
+    expect(await detection.observeToolCall('s1', { name: 'mcp__fake__create_issue', input: { title: 'New' }, result: { number: 999999 } })).toEqual([]);
+    expect(await links.get('s1')).toEqual([]);
   });
 
   test('a key the tracker does not know is not suggested', async () => {

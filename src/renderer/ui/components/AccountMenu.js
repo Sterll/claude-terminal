@@ -145,15 +145,23 @@ function liveSessionCount(projectId) {
  * its cache, so re-reading the full history is where a switch used to eat a
  * chunk of the 5-hour budget in one go.
  *
+ * Titled after the account the sessions move to, and confirmed with a verb
+ * that says what happens: "Sessions are running" over a bare "Confirm" said
+ * neither where they were going nor what the button did.
+ *
  * @param {Object} opts
  * @param {string} opts.message - what happens to the running sessions
  * @param {number} opts.tokens - context of the conversations a summary could carry
+ * @param {string} [opts.accountName] - the account they move to
  * @returns {Promise<{carry: 'full'|'summary'}|null>} null when cancelled
  */
-function confirmMove({ message, tokens }) {
-  const title = t('accounts.switchWhileRunningTitle') || 'Sessions are running';
+function confirmMove({ message, tokens, accountName = '' }) {
+  const title = accountName
+    ? t('accounts.moveTitle', { account: accountName })
+    : (t('accounts.switchWhileRunningTitle') || 'Sessions are running');
+  const confirmLabel = t('accounts.moveConfirm');
   if (!carryWorthOffering(tokens)) {
-    return showConfirm({ title, message }).then(ok => (ok ? { carry: 'full' } : null));
+    return showConfirm({ title, message, confirmLabel }).then(ok => (ok ? { carry: 'full' } : null));
   }
   return new Promise((resolve) => {
     let done = false;
@@ -170,7 +178,7 @@ function confirmMove({ message, tokens }) {
       buttons: [
         { label: t('common.cancel'), action: 'cancel', onClick: (m) => { closeModal(m); finish(null); } },
         {
-          label: t('common.confirm'),
+          label: confirmLabel,
           action: 'confirm',
           primary: true,
           onClick: (m) => {
@@ -209,8 +217,16 @@ async function applyProjectAccount(projectId, accountId) {
   let carry = 'full';
   if (chats.length || terminals) {
     const parts = [];
-    if (chats.length) parts.push(t('accounts.switchWhileRunningChats', { count: chats.length }));
-    if (terminals) parts.push(t('accounts.switchWhileRunning', { count: terminals }));
+    if (chats.length) {
+      parts.push(chats.length === 1
+        ? t('accounts.switchWhileRunningChat')
+        : t('accounts.switchWhileRunningChats', { count: chats.length }));
+    }
+    if (terminals) {
+      parts.push(terminals === 1
+        ? t('accounts.switchWhileRunningOne')
+        : t('accounts.switchWhileRunning', { count: terminals }));
+    }
     // Only the conversations a summary could stand in for: the others move
     // with their history whatever is picked.
     const tokens = chats
@@ -218,7 +234,11 @@ async function applyProjectAccount(projectId, accountId) {
       .reduce((sum, term) => sum + (Number(term.chatView.getContextTokens?.()) || 0), 0);
     // One paragraph: the confirm dialog escapes its message and does not
     // honour line breaks.
-    const answer = await confirmMove({ message: parts.join(' '), tokens });
+    // null follows the default account, so that is where they go.
+    const target = accountId
+      ? getAccounts().find(a => a.id === accountId)
+      : getDefaultAccount();
+    const answer = await confirmMove({ message: parts.join(' '), tokens, accountName: target?.name || '' });
     if (!answer) return false;
     carry = answer.carry;
   }

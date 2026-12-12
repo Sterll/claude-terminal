@@ -45,6 +45,14 @@
     "name": "Português (Brasil)",
     "code": "pt-BR"
   },
+  "sessionHold": {
+    "hold": "Colocada em espera por {name}",
+    "holdNoName": "Colocada em espera por outra sessão",
+    "resumes": "Ela retoma na próxima mensagem que receber, dessa sessão ou sua.",
+    "since": "desde {time}",
+    "open": "Ver",
+    "openTitle": "Ir para {name}"
+  },
   "sessionWait": {
     "until": "Em espera até {date}",
     "due": "A data chegou ({date})",
@@ -78,6 +86,16 @@
     "notifResumedTitle": "{name} retomou sozinha",
     "notifNoProject": "O projeto dela não está mais no Claude Terminal: reabra-a pela lista de sessões.",
     "late": "chegou enquanto o app estava fechado"
+  },
+  "sessionCron": {
+    "next": "Próximo envio {date}",
+    "due": "Pendente: enviado quando a conversa estiver livre",
+    "repeats": "Repete",
+    "once": "Uma vez",
+    "delete": "Excluir",
+    "tabTitleMany": "{count} envios agendados · {next}",
+    "notifTitle": "Envio agendado: {name}",
+    "notifNoProject": "O projeto não está mais no Claude Terminal: o envio agendado foi excluído."
   },
   "common": {
     "close": "Fechar",
@@ -1043,6 +1061,7 @@
       "rateLimited": "Requisições demais para o {provider}. Uma nova tentativa será feita em breve.",
       "network": "Não foi possível acessar o {provider}.",
       "notFound": "Não encontrado no {provider}.",
+      "noConnection": "{provider} não está mais conectado. Conecte de novo nas configurações.",
       "provider": "O {provider} retornou um erro: {message}",
       "openSettings": "Abrir as configurações",
       "updateFailed": "Não foi possível alterar {key}"
@@ -2233,6 +2252,13 @@
     "userActionCannotSend": "Avisar o Claude",
     "waitingForAction": "Aguardando uma ação sua...",
     "userActionNotification": "O Claude aguarda uma ação sua: {title}",
+    "userActionOutcomeDone": "Feito",
+    "userActionOutcomeCannot": "Não foi possível",
+    "userActionOutcomeNone": "Sem resposta",
+    "userActionReplyNote": "Sua nota",
+    "userActionReplyReason": "O que impediu",
+    "userActionShowSteps": "Mostrar as etapas",
+    "userActionHideSteps": "Ocultar as etapas",
     "statusError": "Erro",
     "toolRunning": "Executando ferramentas...",
     "welcomeMessage": "Como posso ajudar?",
@@ -2614,6 +2640,7 @@
       "empty": "Nenhum ticket está vinculado a esta sessão. Vincule um, ou mencione-o com @tickets em uma mensagem.",
       "unlink": "Desvincular",
       "loadFailed": "Falha ao carregar",
+      "notConnected": "Não conectado",
       "sourceManual": "vinculado manualmente",
       "sourceMention": "mencionado em uma mensagem",
       "sourceStart": "sessão iniciada a partir deste ticket",
@@ -2650,7 +2677,8 @@
       "filterClear": "Limpar o filtro"
     },
     "tabTickets": "Tickets",
-    "mentionTickets": "Tickets"
+    "mentionTickets": "Tickets",
+    "mentionTicketsNoTracker": "Nenhum gerenciador de tickets conectado. Conecte um em Configurações, Tickets."
   },
   "hooks": {
     "consent": {
@@ -2972,8 +3000,41 @@
   "connectivity": {
     "tabTitle": "Conectividade",
     "localTab": "Local",
-    "cloudTab": "Cloud",
+    "cloudTab": "Relay",
     "claudeTab": "claude.ai"
+  },
+  "cloudSessions": {
+    "localTab": "Neste computador",
+    "sectionTitle": "Sessões no claude.ai/code",
+    "sectionSubtitle": "Conversas iniciadas na web ou no app Claude. Retome uma aqui para continuá-la em um projeto local.",
+    "intro": "Retomar uma sessão executa claude --teleport em uma aba de terminal: a branch da sessão é trazida para o projeto junto com a conversa. A partir daí ela é uma sessão local. O projeto não pode ter alterações não commitadas.",
+    "running": "Trabalhando",
+    "waiting": "Aguardando você",
+    "openOnWeb": "Abrir no claude.ai",
+    "continueHere": "Continuar neste computador",
+    "signedOut": "Nenhum login do Claude encontrado para esta conta. Entre com claude /login para ver suas sessões do claude.ai.",
+    "unauthorized": "O claude.ai recusou o login desta conta. Entre novamente com claude /login.",
+    "network": "Não foi possível acessar o claude.ai.",
+    "unavailable": "Não foi possível ler a lista de sessões do claude.ai.",
+    "terminalFallback": "Digitar /teleport em uma aba de terminal do Claude mostra a mesma lista.",
+    "retry": "Tentar novamente",
+    "refresh": "Atualizar",
+    "loading": "Carregando sessões do claude.ai...",
+    "noRepo": "Este projeto não é uma cópia de um repositório GitHub, então nenhuma sessão do claude.ai pode ser continuada nele.",
+    "emptyForRepo": "Nenhuma sessão do claude.ai para {repo}.",
+    "otherRepos": "Sessões em outros repositórios: {count}",
+    "noRepoGroup": "Sem repositório",
+    "noRepoGroupHint": "Abra estas no claude.ai",
+    "continuesIn": "Continua em {project}",
+    "continueInLabel": "Continuar em",
+    "cloneRepo": "Clonar o repositório",
+    "cloneFirst": "Clone o repositório para continuá-la aqui",
+    "emptyAll": "Nenhuma sessão no claude.ai/code para esta conta.",
+    "truncated": "Apenas as sessões mais recentes são exibidas.",
+    "onThisComputer": "Neste computador",
+    "resumeLocal": "Retomar a cópia neste computador",
+    "toggleWaiting": "A visualização de chat fica disponível quando a sessão for salva neste computador, o que acontece com a primeira mensagem enviada aqui.",
+    "unboundHeader": "Sem repositório: podem ser continuadas em qualquer projeto"
   },
   "claudeRemote": {
     "enable": "Remote Control (claude.ai)",
@@ -4723,9 +4784,10 @@
     "switchedQueuedResent": "Conta trocada. Sua última mensagem nunca chegou à conta anterior, então está sendo enviada novamente.",
     "carryTitle": "O que a conversa leva junto",
     "carrySummary": "Um resumo",
-    "carrySummaryHint": "Um breve relato do que foi feito, com todos os detalhes das ações interrompidas, e a conversa continua a partir dele. O histórico completo fica no disco.",
+    "carrySummaryHint": "Um breve resumo do que foi feito, com o detalhe das ações interrompidas. O histórico completo fica no disco.",
     "carryFull": "Todo o histórico",
-    "carryFullHint": "A nova conta não tem nada desta conversa em cache: o primeiro turno relê os {tokens} de contexto sem cache, o mesmo uso que dezenas de turnos comuns.",
+    "carryFullHint": "A nova conta não tem nada disso em cache: o primeiro turno relê tudo, o mesmo uso que dezenas de turnos comuns.",
+    "carryFullCost": "{tokens} sem cache",
     "switchSummaryWriting": "Mudando para outra conta: escrevendo um resumo da conversa ({tokens} de contexto), com os detalhes das ações interrompidas...",
     "switchedOnSummary": "Conta trocada. A conversa continua a partir do resumo na sua próxima mensagem.",
     "switchedOnSummaryResumed": "Conta trocada. A conversa continua a partir do resumo, começando pelas ações interrompidas.",
@@ -4751,8 +4813,12 @@
     "usageBoundTitle": "Uso de {name}, a conta deste projeto. Clique para alterar.",
     "usageDefaultTitle": "Uso de {name}, a conta padrão. Clique para fixar este projeto em uma conta.",
     "switchWhileRunningTitle": "Há sessões em execução",
-    "switchWhileRunning": "{count} sessão(ões) de terminal mantêm a conta com que foram iniciadas. A alteração vale para as iniciadas daqui em diante.",
-    "switchWhileRunningChats": "{count} conversa(s) em execução serão reiniciadas na nova conta e continuarão de onde pararam.",
+    "switchWhileRunningOne": "Uma sessão de terminal mantém a conta com que foi iniciada. A alteração vale para as iniciadas daqui em diante.",
+    "switchWhileRunning": "{count} sessões de terminal mantêm a conta com que foram iniciadas. A alteração vale para as iniciadas daqui em diante.",
+    "switchWhileRunningChat": "A conversa em execução será reiniciada na nova conta e continuará de onde parou.",
+    "switchWhileRunningChats": "{count} conversas em execução serão reiniciadas na nova conta e continuarão de onde pararam.",
+    "moveTitle": "Mudar para {account}",
+    "moveConfirm": "Trocar de conta",
     "colorNone": "Sem cor",
     "chooseForProjectTitle": "Conta do Claude",
     "chooseForProject": "Com qual conta {project} deve ser executado? Você pode alterar isso depois pela aba dele.",

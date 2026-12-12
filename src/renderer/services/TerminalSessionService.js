@@ -176,6 +176,9 @@ function _snapshotSessions() {
       name: td.name || null,
       nameCustom: td.nameCustom || false,
       pinned: td.pinned || false,
+      // Put on hold by another session: still so after a restart, until a
+      // message reaches it (terminal/sessionHold.js).
+      ...(td.onHold ? { onHold: td.onHold } : {}),
       // A remote tab's ssh session key: its tmux session reattaches under it.
       ...(td.remoteSessionKey ? { remoteSessionKey: td.remoteSessionKey } : {}),
     };

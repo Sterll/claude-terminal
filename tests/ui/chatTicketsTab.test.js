@@ -43,6 +43,8 @@ async function waitFor(check) {
 let dir;
 let api;
 let changedListeners;
+let connectionListeners;
+let trackers;
 let conn;
 
 function wrap(fn, key) {
@@ -60,11 +62,14 @@ beforeEach(async () => {
   issueSource._reset();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-chat-tickets-'));
   const secrets = new Map();
-  const trackers = createIssueTrackerService({
+  connectionListeners = new Set();
+  trackers = createIssueTrackerService({
     storePath: path.join(dir, 'issue-trackers.json'),
     secrets: { get: async (a) => secrets.get(a) ?? null, set: async (a, v) => { secrets.set(a, v); }, delete: async (a) => secrets.delete(a) },
     registry: { get: (id) => (id === 'fake' ? fake : null), describe: () => describeTrackers([fake]) },
     fetch: fixture.fetch,
+    // What main broadcasts to every window, as the preload hands it on.
+    onConnectionsChanged: () => connectionListeners.forEach((fn) => fn()),
   });
   changedListeners = [];
   const links = createIssueLinkService({
@@ -82,6 +87,10 @@ beforeEach(async () => {
       getIssue: wrap((id, key) => trackers.getIssue(id, key), 'issue'),
       updateIssue: wrap((id, key, patch) => trackers.updateIssue(id, key, patch), 'issue'),
       addComment: wrap((id, key, body) => trackers.addComment(id, key, body), 'comment'),
+      onConnectionsChanged: (fn) => {
+        connectionListeners.add(fn);
+        return () => connectionListeners.delete(fn);
+      },
     },
     issueLinks: {
       get: wrap((k) => links.get(k), 'links'),
@@ -313,6 +322,76 @@ test('a change broadcast for this session refreshes the tab', async () => {
   expect(rows()).toEqual(['fake:#2']); // destroyed: no longer listening
 });
 
+describe('a tracker connected or disconnected while the tab is open', () => {
+  test('a tab opened with no tracker appears once one is connected, without being recreated', async () => {
+    await trackers.disconnect(conn.id);
+    const onAvailable = jest.fn(() => { document.querySelector('.tab').hidden = false; });
+    const tab = makeTab({ onAvailable });
+    await tab.probe();
+    expect(document.querySelector('.tab').hidden).toBe(true);
+    expect(tab.isAvailable()).toBe(false);
+
+    conn = await trackers.connect('fake', fixture.secret);
+    await waitFor(() => onAvailable.mock.calls.length === 1);
+    expect(document.querySelector('.tab').hidden).toBe(false);
+    expect(tab.isAvailable()).toBe(true);
+    tab.destroy();
+  });
+
+  test('disconnecting the last tracker hides it again, told once', async () => {
+    const onUnavailable = jest.fn(() => { document.querySelector('.tab').hidden = true; });
+    const tab = makeTab({ onUnavailable });
+    await tab.probe();
+    expect(document.querySelector('.tab').hidden).toBe(false);
+
+    await trackers.disconnect(conn.id);
+    await waitFor(() => onUnavailable.mock.calls.length === 1);
+    expect(tab.isAvailable()).toBe(false);
+    expect(document.querySelector('.tab').hidden).toBe(true);
+    // A second change with still nothing connected says nothing more.
+    await trackers.disconnect(conn.id);
+    connectionListeners.forEach((fn) => fn());
+    await flush();
+    expect(onUnavailable).toHaveBeenCalledTimes(1);
+    tab.destroy();
+  });
+
+  test('a store that cannot be read on a later probe keeps the tab as it is', async () => {
+    const onUnavailable = jest.fn();
+    const tab = makeTab({ onUnavailable });
+    await tab.probe();
+    api.issueTrackers.connections.mockResolvedValueOnce({ ok: false, code: 'PROVIDER', error: 'Refusing to modify issue-trackers.json' });
+    await tab.probe();
+    expect(onUnavailable).not.toHaveBeenCalled();
+    expect(tab.isAvailable()).toBe(true);
+    tab.destroy();
+  });
+
+  test('a ticket whose connection is gone says so, not that the ticket was not found', async () => {
+    const tab = makeTab();
+    await tab.probe();
+    // Linked through a connection removed since: the tracker is not asked at all.
+    await tab.linkTicket({ ref: 'fake:#1', connectionId: 'fake-gone', title: 'Crash when the tab closes' }, 'manual');
+    api.issueTrackers.getIssue.mockClear();
+    tab.show();
+    await waitFor(() => panel().querySelector('[data-action="retry"]'));
+    const failed = panel().querySelector('[data-action="retry"]');
+    expect(failed.textContent).toBe(t('chat.tickets.notConnected'));
+    expect(failed.title).toBe(t('chat.tickets.retryHint', { reason: t('tickets.errors.noConnection', { provider: 'Fake Tracker' }) }));
+    expect(api.issueTrackers.getIssue).not.toHaveBeenCalled();
+    expect(tab.getIssue('fake:#1').error.code).toBe('NO_CONNECTION');
+    tab.destroy();
+  });
+
+  test('destroy stops listening', async () => {
+    const tab = makeTab();
+    await tab.probe();
+    expect(connectionListeners.size).toBe(1);
+    tab.destroy();
+    expect(connectionListeners.size).toBe(0);
+  });
+});
+
 describe('refresh and filter bar', () => {
   async function withThree() {
     const tab = makeTab();
@@ -521,6 +600,17 @@ describe('recap comment', () => {
 });
 
 describe('@tickets mention source', () => {
+  test('a tracker connected or disconnected empties the cache', async () => {
+    await issueSource.getData();
+    await issueSource.getData();
+    expect(api.issueTrackers.listIssues).toHaveBeenCalledTimes(1);
+    await trackers.disconnect(conn.id);
+    expect(await issueSource.getData()).toEqual([]);
+    conn = await trackers.connect('fake', fixture.secret);
+    expect((await issueSource.getData()).length).toBeGreaterThan(0);
+    expect(api.issueTrackers.listIssues).toHaveBeenCalledTimes(2);
+  });
+
   test('lists open tickets, cached, labelled by key', async () => {
     const items = await issueSource.getData();
     expect(items.map((i) => i.issue.key).sort()).toEqual(['#1', '#2', '#4']);
