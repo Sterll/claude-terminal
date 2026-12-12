@@ -15,10 +15,15 @@
  * Sibling of RemotePanel, which serves this app's own PWA over the local
  * network. Both live under Connectivity; they are different products that
  * unfortunately share a name, so the copy here always says "claude.ai".
+ *
+ * Below the shared conversations sits the other direction: sessions that
+ * started on claude.ai/code and can be continued here (terminal/cloudSessions).
  */
 
 const { t } = require('../../i18n');
 const { escapeHtml } = require('../../utils/dom');
+const { isRemoteProject } = require('../../../shared/remote-capabilities');
+const { mountAllCloudSessions } = require('../components/terminal/cloudSessions');
 
 const CLAUDE_CODE_URL = 'https://claude.ai/code';
 
@@ -26,6 +31,7 @@ let _sessions = [];
 let _status = null;
 let _unsubStatus = null;
 let _ctx = null;
+let _cloud = null;
 
 /** Human-readable "for 12 min", from the moment the mirror went live. */
 function since(startedAt) {
@@ -97,6 +103,16 @@ function buildHtml() {
         </a>
       </div>
       <div class="crp-list" id="crp-list"></div>
+      <div class="crp-section" id="crp-cloud-section">
+        <div class="crp-head">
+          <div class="crp-head-text">
+            <div class="crp-title">${escapeHtml(t('cloudSessions.sectionTitle'))}</div>
+            <div class="crp-subtitle">${escapeHtml(t('cloudSessions.sectionSubtitle'))}</div>
+          </div>
+          <button class="crp-row-btn" id="crp-cloud-refresh">${escapeHtml(t('cloudSessions.refresh'))}</button>
+        </div>
+        <div class="crp-cloud-sessions" id="crp-cloud-sessions"></div>
+      </div>
     </div>
   `;
 }
@@ -259,6 +275,19 @@ function setupHandlers(context) {
     });
   }
 
+  const cloudEl = document.getElementById('crp-cloud-sessions');
+  if (cloudEl) {
+    _cloud = mountAllCloudSessions(cloudEl, {
+      api,
+      // A remote project's checkout is on another machine, and the teleport
+      // only writes here.
+      getProjects: () => (context?.projectsState?.get?.().projects || []).filter(p => p && !isRemoteProject(p)),
+      onTeleport: (project, session) => context?.openCloudSession?.(project, session),
+      onClone: (group, session) => context?.cloneForCloudSession?.(group, session),
+    });
+    document.getElementById('crp-cloud-refresh')?.addEventListener('click', () => _cloud?.refresh(true));
+  }
+
   // A mirror can start or end from anywhere — a chat tab's button, a dead
   // transport, an account switch — so the list follows the service.
   if (_unsubStatus) _unsubStatus();
@@ -272,4 +301,9 @@ function cleanup() {
   _unsubStatus = null;
 }
 
-module.exports = { buildHtml, setupHandlers, refresh, cleanup };
+/** Read the claude.ai/code list again (the main process reuses a minute-old one). */
+function refreshCloudSessions(force = false) {
+  return _cloud ? _cloud.refresh(force) : Promise.resolve();
+}
+
+module.exports = { buildHtml, setupHandlers, refresh, refreshCloudSessions, cleanup };

@@ -150,6 +150,7 @@ const defaultSettings = {
   maxTurns: null, // null = no limit (SDK/CLI default), or a cap on API round-trips for the whole tab
   contextHandoffEnabled: false, // Past the threshold below, a chat writes a handoff summary and continues in a new session
   contextHandoffThreshold: 500000, // Context window occupancy (tokens) that triggers the handoff
+  idleCompactEnabled: true, // An idle chat past 100k tokens is compacted before its prompt cache expires, or resumed on a summary after (chat/idleCompact.js)
   accountSwitchCarry: 'summary', // What a chat moved to another account takes along: 'summary' (a handoff summary) or 'full' (the whole history, re-read uncached). The last choice made in the switch dialogs
   chatHibernateMinutes: 15, // A chat tab idle this long (and not the open tab) closes its CLI process; the next message resumes it. 0 = never
   chatSubagentEffort: '', // Effort subagents run at when nothing else names one ('' = the conversation's), also the default of workflow Claude steps; read by ChatService at session start

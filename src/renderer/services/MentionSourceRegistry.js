@@ -25,6 +25,8 @@
  *     icon?: string, emoji?: string, color?: string,
  *     label: string, sublabel?: string, badge?: string
  *   }
+ *   emptyText?(): string|null       why the @-mention list is empty, read after
+ *                                   getData; null keeps the generic "No results"
  *
  *   // Actions
  *   onSelect(item, consumer, api): void | Promise<void>
