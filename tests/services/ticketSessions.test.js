@@ -89,6 +89,13 @@ describe('launching a ticket\'s session', () => {
     expect(opts.draftPrompt).toContain(`\`${dir}\`, on the branch \`demo-101-fix-the-login-form\``);
     expect(opts.draftPrompt).toContain('open a pull request');
     expect(opts.draftPrompt).toContain('DEMO-101: Fix the lógin: form!');
+    expect(opts).not.toHaveProperty('topic');
+  });
+
+  test('in the topic it is given', async () => {
+    const topic = { id: 'ticket:c1:DEMO-101', name: 'DEMO-101 Fix the lógin: form!' };
+    await TicketSessions.launch({ project, topic, connectionId: 'c1', ref: 'fake:DEMO-101', issue: issue() });
+    expect(TM.createTerminal.mock.calls[0][1].topic).toEqual(topic);
   });
 
   test('no worktree, no session', async () => {

@@ -80,6 +80,7 @@
     "late": "在应用关闭期间到期"
   },
   "common": {
+    "nothingMatches": "没有匹配项",
     "close": "关闭",
     "cancel": "取消",
     "confirm": "确认",
@@ -197,6 +198,10 @@
     "openExternalTerminal": "在外部终端中打开"
   },
   "terminals": {
+    "newSessionInTopic": "在“{name}”中新建 Claude 会话",
+    "newSessionOutsideTopics": "在主题之外新建 Claude 会话",
+    "newTerminalInTopic": "在“{name}”中新建终端",
+    "newTerminalOutsideTopics": "在主题之外新建终端",
     "noTerminals": "该项目没有终端",
     "createHint": "点击“Claude”创建终端",
     "selectProject": "选择项目，然后点击“Claude Code”",
@@ -777,7 +782,8 @@
     "terminalRightClickPaste": "右键粘贴",
     "terminalRightClickCopyPaste": "右键单击复制/粘贴（Windows 终端样式）",
     "splitRight": "向右拆分",
-    "splitDown": "向下拆分"
+    "splitDown": "向下拆分",
+    "nextWaiting": "下一个等待你的会话"
   },
   "contextMenu": {
     "newSubfolder": "新子文件夹",
@@ -1070,6 +1076,8 @@
       "errorProvider": "{provider} 返回错误：{message}"
     },
     "start": {
+      "topic": "主题",
+      "ownTopic": "自己的：{name}",
       "project": "项目",
       "createBranch": "切换到分支",
       "moveTo": "移至“{state}”",
@@ -2663,6 +2671,7 @@
     "saveErrorDetail": "无法保存项目：{message}"
   },
   "controlTower": {
+    "newTopic": "新建主题",
     "acceptPlan": "接受计划",
     "activeAgents": "个活跃会话",
     "activityDone": "已完成本轮",
@@ -3343,7 +3352,40 @@
     "faces": "面孔",
     "loading": "正在加载模型..."
   },
+  "topics": {
+    "noTopic": "无主题",
+    "noTopicTooltip": "不属于任何主题的会话：单击显示，把会话拖到这里即可移出其主题",
+    "newTitle": "新建主题",
+    "newMessage": "主题将处理同一件事的会话归为一组。最后一个会话关闭时，主题随之结束。",
+    "namePlaceholder": "例如：结账页改版",
+    "nameLabel": "名称",
+    "renameTitle": "重命名主题",
+    "closeTitle": "关闭主题",
+    "closeMessage": "关闭“{name}”中的全部会话（{count} 个）？主题将随之结束。",
+    "closeWorking": "仍在工作：{count} 个。",
+    "closeConfirm": "全部关闭"
+  },
   "tabs": {
+    "topicMoveTo": "移到主题“{name}”",
+    "topicAddTo": "加入主题“{name}”",
+    "topicsHere": "本项目",
+    "topicsElsewhere": "其他项目",
+    "topicMoveToMenu": "移动到主题",
+    "topicAddToMenu": "添加到主题",
+    "topicFilter": "查找主题…",
+    "topicNew": "用此标签页新建主题…",
+    "topicRemove": "移出主题“{name}”",
+    "topicGroupSessions": "会话：{count}",
+    "topicGroupWaiting": "等待你的回复：{count}",
+    "topicGroupWorking": "工作中：{count}",
+    "topicGroupUnread": "待读结果：{count}",
+    "topicGroupTooltip": "{name}：单击显示其会话，右键查看更多",
+    "topicGroupColor": "颜色",
+    "topicGroupNewSession": "在主题中新建会话",
+    "topicGroupRename": "重命名主题…",
+    "topicGroupUngroup": "取消分组",
+    "topicGroupClose": "关闭主题",
+    "topicTooltip": "主题：{name}",
     "rename": "重命名",
     "pin": "固定标签页",
     "unpin": "取消固定标签页",
@@ -3358,7 +3400,26 @@
     "openRight": "在右侧打开",
     "openBelow": "在下方打开",
     "removeFromSplit": "从拆分视图中移除",
-    "exitSplit": "退出拆分视图"
+    "exitSplit": "退出拆分视图",
+    "yourTurn": {
+      "label": "轮到你",
+      "next": "打开 {name} · {reason}",
+      "back": "返回 {name}（你的出发点）",
+      "backTo": "返回 {name}",
+      "list": "等待你的会话",
+      "menuTitle": "等待你：{count}",
+      "unnamed": "未命名会话",
+      "reason": {
+        "error": "错误",
+        "plan": "待批准的计划",
+        "question": "给你的问题",
+        "action": "需要你操作",
+        "permission": "权限：{tool}",
+        "input": "等待你的回复",
+        "due": "日期已到",
+        "dueTitled": "日期已到：{title}"
+      }
+    }
   },
   "telemetry": {
     "noticeTitle": "匿名遥测已启用",

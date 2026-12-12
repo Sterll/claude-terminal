@@ -501,6 +501,10 @@
                  The project name and the resume-session button live inside it,
                  at the head, as they did before the project tab bar. -->
             <div class="terminals-header" id="terminals-header"></div>
+            <!-- The topics, on a bar of their own above the sessions: a chip per
+                 topic and one for the sessions outside any; hidden when there
+                 is no topic (TerminalManager._renderTopicBar). -->
+            <div class="topic-bar" id="topic-bar" role="tablist" aria-label="Topics" hidden></div>
             <!-- Session tabs row: session actions sit to the left of the tabs -->
             <div class="terminals-tabs-row">
               <div class="session-actions">
@@ -516,9 +520,19 @@
                   </svg>
                 </button>
                 <div class="session-add-menu" id="session-add-menu" role="menu" style="display:none">
+                  <!-- Shown while a topic is open: its new session joins it. -->
+                  <button class="session-add-item" data-session-action="claude-topic" role="menuitem" hidden>
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10z"/></svg>
+                    <span class="session-add-topic-label"></span>
+                  </button>
                   <button class="session-add-item" data-session-action="claude" role="menuitem">
                     <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10z"/></svg>
                     <span data-i18n="terminals.newClaudeSession">New Claude session</span>
+                  </button>
+                  <!-- Shown while a topic is open: the terminal joins it. -->
+                  <button class="session-add-item" data-session-action="terminal-topic" role="menuitem" hidden>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                    <span class="session-add-topic-label"></span>
                   </button>
                   <button class="session-add-item" data-session-action="terminal" role="menuitem">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
@@ -532,6 +546,10 @@
                 </div>
               </div>
               <div class="terminals-tabs" id="terminals-tabs" role="tablist" aria-label="Terminal tabs"></div>
+              <!-- "Your turn": every session waiting on the user, from any topic
+                   or project, and back (terminal/yourTurn.js). The focus layout
+                   moves it into its header. -->
+              <div class="your-turn" id="your-turn" hidden></div>
             </div>
             <div class="terminals-container" id="terminals-container" role="region" aria-label="Terminals">
               <div class="empty-state" id="empty-terminals">

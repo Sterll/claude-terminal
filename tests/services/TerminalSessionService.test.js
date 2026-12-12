@@ -337,3 +337,33 @@ describe('restoring the active tab', () => {
     expect(setActiveTerminal).toHaveBeenCalledWith(restoredIds[2]);
   });
 });
+
+describe('saving a tab topic', () => {
+  // A topic lives on its tabs and nowhere else, so this file is what carries it
+  // across a restart: a tab restored without it would end the topic.
+  const service = require('../../src/renderer/services/TerminalSessionService');
+  const { terminalsState } = require('../../src/renderer/state/terminals.state');
+  const writeFile = window.electron_nodeModules.fs.promises.writeFile;
+
+  const project = { id: 'p1', name: 'P', path: '/repo' };
+  const savedFile = () => JSON.parse(writeFile.mock.calls[writeFile.mock.calls.length - 1][1]);
+
+  beforeEach(() => {
+    writeFile.mockReset();
+    readFile.mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }));
+  });
+
+  test('a tab in a topic is saved with it, a tab outside one without the key', async () => {
+    terminalsState.set({
+      terminals: new Map([
+        ['chat-a', { project, mode: 'chat', topic: { id: 'topic-1', name: 'Export', color: 'green' } }],
+        [2, { project, mode: 'terminal' }],
+      ]),
+      activeTerminal: 2,
+    });
+    await service.saveTerminalSessionsImmediate();
+    const [inTopic, outside] = savedFile().projects.p1.tabs;
+    expect(inTopic.topic).toEqual({ id: 'topic-1', name: 'Export', color: 'green' });
+    expect(outside).not.toHaveProperty('topic');
+  });
+});

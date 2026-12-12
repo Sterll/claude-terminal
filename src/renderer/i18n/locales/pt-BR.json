@@ -80,6 +80,7 @@
     "late": "chegou enquanto o app estava fechado"
   },
   "common": {
+    "nothingMatches": "Nenhum resultado",
     "close": "Fechar",
     "cancel": "Cancelar",
     "confirm": "Confirmar",
@@ -197,6 +198,10 @@
     "openExternalTerminal": "Abrir em um terminal externo"
   },
   "terminals": {
+    "newSessionInTopic": "Nova sessão do Claude em “{name}”",
+    "newSessionOutsideTopics": "Nova sessão do Claude fora dos tópicos",
+    "newTerminalInTopic": "Terminal em “{name}”",
+    "newTerminalOutsideTopics": "Terminal fora dos tópicos",
     "noTerminals": "Nenhum terminal para este projeto",
     "createHint": "Clique em \"Claude\" para criar um",
     "selectProject": "Selecione um projeto e clique em \"Claude Code\"",
@@ -777,7 +782,8 @@
     "terminalRightClickPaste": "Colar com clique direito",
     "terminalRightClickCopyPaste": "Copiar/colar com clique direito (estilo Windows Terminal)",
     "splitRight": "Dividir à direita",
-    "splitDown": "Dividir para baixo"
+    "splitDown": "Dividir para baixo",
+    "nextWaiting": "Próxima sessão esperando por você"
   },
   "contextMenu": {
     "newSubfolder": "Nova subpasta",
@@ -1070,6 +1076,8 @@
       "errorProvider": "O {provider} retornou um erro: {message}"
     },
     "start": {
+      "topic": "Tópico",
+      "ownTopic": "O próprio: {name}",
       "project": "Projeto",
       "createBranch": "Fazer checkout da branch",
       "moveTo": "Mover para “{state}”",
@@ -2663,6 +2671,7 @@
     "saveErrorDetail": "Não foi possível salvar os projetos: {message}"
   },
   "controlTower": {
+    "newTopic": "Novo tópico",
     "acceptPlan": "Aceitar plano",
     "activeAgents": "sessões ativas",
     "activityDone": "Concluiu o turno",
@@ -3343,7 +3352,40 @@
     "faces": "Faces",
     "loading": "Carregando modelo..."
   },
+  "topics": {
+    "noTopic": "Sem tópico",
+    "noTopicTooltip": "Sessões fora de qualquer tópico: clique para mostrá-las, solte uma sessão aqui para tirá-la do tópico",
+    "newTitle": "Novo tópico",
+    "newMessage": "Um tópico agrupa as sessões que trabalham na mesma coisa. Ele termina quando a última sessão é fechada.",
+    "namePlaceholder": "ex.: Redesenho do checkout",
+    "nameLabel": "Nome",
+    "renameTitle": "Renomear tópico",
+    "closeTitle": "Fechar tópico",
+    "closeMessage": "Fechar todas as sessões de “{name}” ({count})? O tópico termina com elas.",
+    "closeWorking": "Ainda trabalhando: {count}.",
+    "closeConfirm": "Fechar tudo"
+  },
   "tabs": {
+    "topicMoveTo": "Mover para o tópico “{name}”",
+    "topicAddTo": "Adicionar ao tópico “{name}”",
+    "topicsHere": "Este projeto",
+    "topicsElsewhere": "Outros projetos",
+    "topicMoveToMenu": "Mover para o tópico",
+    "topicAddToMenu": "Adicionar ao tópico",
+    "topicFilter": "Buscar um tópico…",
+    "topicNew": "Novo tópico a partir desta aba…",
+    "topicRemove": "Remover do tópico “{name}”",
+    "topicGroupSessions": "Sessões: {count}",
+    "topicGroupWaiting": "Aguardando sua resposta: {count}",
+    "topicGroupWorking": "Trabalhando: {count}",
+    "topicGroupUnread": "Resultados para ler: {count}",
+    "topicGroupTooltip": "{name}: clique para mostrar as sessões, botão direito para mais",
+    "topicGroupColor": "Cor",
+    "topicGroupNewSession": "Nova sessão no tópico",
+    "topicGroupRename": "Renomear tópico…",
+    "topicGroupUngroup": "Desagrupar",
+    "topicGroupClose": "Fechar tópico",
+    "topicTooltip": "Tópico: {name}",
     "rename": "Renomear",
     "pin": "Fixar aba",
     "unpin": "Desafixar aba",
@@ -3358,7 +3400,26 @@
     "openRight": "Abrir à direita",
     "openBelow": "Abrir abaixo",
     "removeFromSplit": "Remover da visão dividida",
-    "exitSplit": "Sair da visão dividida"
+    "exitSplit": "Sair da visão dividida",
+    "yourTurn": {
+      "label": "Sua vez",
+      "next": "Abrir {name} · {reason}",
+      "back": "Voltar para {name}, onde você começou",
+      "backTo": "Voltar para {name}",
+      "list": "Sessões esperando por você",
+      "menuTitle": "Esperando por você: {count}",
+      "unnamed": "Sessão sem nome",
+      "reason": {
+        "error": "Erro",
+        "plan": "Plano para aprovar",
+        "question": "Pergunta para você",
+        "action": "Ação para você",
+        "permission": "Permissão: {tool}",
+        "input": "Esperando sua resposta",
+        "due": "A data chegou",
+        "dueTitled": "A data chegou: {title}"
+      }
+    }
   },
   "telemetry": {
     "noticeTitle": "A telemetria anônima está ativada",

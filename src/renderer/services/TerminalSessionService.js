@@ -176,6 +176,8 @@ function _snapshotSessions() {
       name: td.name || null,
       nameCustom: td.nameCustom || false,
       pinned: td.pinned || false,
+      // The topic lives on its tabs and nowhere else (terminal/topics.js).
+      ...(td.topic ? { topic: td.topic } : {}),
       // A remote tab's ssh session key: its tmux session reattaches under it.
       ...(td.remoteSessionKey ? { remoteSessionKey: td.remoteSessionKey } : {}),
     };

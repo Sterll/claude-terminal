@@ -80,6 +80,7 @@
     "late": "came due while the app was closed"
   },
   "common": {
+    "nothingMatches": "Nothing matches",
     "close": "Close",
     "cancel": "Cancel",
     "confirm": "Confirm",
@@ -197,6 +198,10 @@
     "openExternalTerminal": "Open in external terminal"
   },
   "terminals": {
+    "newSessionInTopic": "New Claude session in “{name}”",
+    "newSessionOutsideTopics": "New Claude session outside topics",
+    "newTerminalInTopic": "Basic terminal in “{name}”",
+    "newTerminalOutsideTopics": "Basic terminal outside topics",
     "noTerminals": "No terminal for this project",
     "createHint": "Click \"Claude\" to create one",
     "selectProject": "Select a project and click \"Claude Code\"",
@@ -777,7 +782,8 @@
     "terminalRightClickPaste": "Right-click paste",
     "terminalRightClickCopyPaste": "Right-click copy/paste (Windows Terminal style)",
     "splitRight": "Split right",
-    "splitDown": "Split down"
+    "splitDown": "Split down",
+    "nextWaiting": "Next session waiting on you"
   },
   "contextMenu": {
     "newSubfolder": "New subfolder",
@@ -1070,6 +1076,8 @@
       "errorProvider": "{provider} returned an error: {message}"
     },
     "start": {
+      "topic": "Topic",
+      "ownTopic": "Its own: {name}",
       "project": "Project",
       "createBranch": "Check out the branch",
       "moveTo": "Move to “{state}”",
@@ -2663,6 +2671,7 @@
     "saveErrorDetail": "Could not save projects: {message}"
   },
   "controlTower": {
+    "newTopic": "New topic",
     "acceptPlan": "Accept plan",
     "activeAgents": "active sessions",
     "activityDone": "Finished its turn",
@@ -3343,7 +3352,40 @@
     "faces": "Faces",
     "loading": "Loading model..."
   },
+  "topics": {
+    "noTopic": "No topic",
+    "noTopicTooltip": "Sessions outside any topic: click to show them, drop a session here to take it out of its topic",
+    "newTitle": "New topic",
+    "newMessage": "A topic groups the sessions working on one thing. It ends when its last session closes.",
+    "namePlaceholder": "e.g. Checkout redesign",
+    "nameLabel": "Name",
+    "renameTitle": "Rename topic",
+    "closeTitle": "Close topic",
+    "closeMessage": "Close every session in “{name}” ({count})? The topic ends with them.",
+    "closeWorking": "Still working: {count}.",
+    "closeConfirm": "Close all"
+  },
   "tabs": {
+    "topicMoveTo": "Move to topic “{name}”",
+    "topicAddTo": "Add to topic “{name}”",
+    "topicsHere": "This project",
+    "topicsElsewhere": "Other projects",
+    "topicMoveToMenu": "Move to topic",
+    "topicAddToMenu": "Add to topic",
+    "topicFilter": "Find a topic…",
+    "topicNew": "New topic from this tab…",
+    "topicRemove": "Remove from topic “{name}”",
+    "topicGroupSessions": "Sessions: {count}",
+    "topicGroupWaiting": "Waiting on you: {count}",
+    "topicGroupWorking": "Working: {count}",
+    "topicGroupUnread": "Results to read: {count}",
+    "topicGroupTooltip": "{name}: click to show its sessions, right-click for more",
+    "topicGroupColor": "Colour",
+    "topicGroupNewSession": "New session in topic",
+    "topicGroupRename": "Rename topic…",
+    "topicGroupUngroup": "Ungroup",
+    "topicGroupClose": "Close topic",
+    "topicTooltip": "Topic: {name}",
     "rename": "Rename",
     "pin": "Pin Tab",
     "unpin": "Unpin Tab",
@@ -3358,7 +3400,26 @@
     "openRight": "Open to the right",
     "openBelow": "Open below",
     "removeFromSplit": "Remove from split view",
-    "exitSplit": "Exit split view"
+    "exitSplit": "Exit split view",
+    "yourTurn": {
+      "label": "Your turn",
+      "next": "Open {name} · {reason}",
+      "back": "Back to {name}, where you started",
+      "backTo": "Back to {name}",
+      "list": "Sessions waiting on you",
+      "menuTitle": "Waiting on you: {count}",
+      "unnamed": "Untitled session",
+      "reason": {
+        "error": "Error",
+        "plan": "Plan to approve",
+        "question": "Question for you",
+        "action": "Action for you",
+        "permission": "Permission: {tool}",
+        "input": "Waiting for your answer",
+        "due": "Its date has come",
+        "dueTitled": "Its date has come: {title}"
+      }
+    }
   },
   "telemetry": {
     "noticeTitle": "Anonymous telemetry is on",

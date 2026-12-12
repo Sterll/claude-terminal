@@ -80,6 +80,7 @@ function createFocusLayout(deps) {
         <span class="focus-divider" aria-hidden="true"></span>
         <button type="button" class="focus-icon-btn" id="focus-new-session" title="${escapeHtml(t('terminals.newClaudeSession'))}" aria-label="${escapeHtml(t('terminals.newClaudeSession'))}">${ICONS.plus}<span class="focus-label">${escapeHtml(t('focus.newShort'))}</span></button>
       </div>
+      <span class="focus-your-turn-slot" id="focus-your-turn-slot"></span>
     </div>
     <div class="focus-tools focus-group" id="focus-tools-slot"></div>
     <div class="focus-right">
@@ -431,6 +432,9 @@ function createFocusLayout(deps) {
       if (ambienceBtn) ambienceBtn.dataset.focusLabel = t('ambience.buttonLabel');
       borrow(ambienceBtn, $('focus-ambience-slot'));
       borrow(time, store);
+      // The tab row is hidden here, and with it the "your turn" button at
+      // its end: it moves beside the session chip (terminal/yourTurn.js).
+      borrow(document.getElementById('your-turn'), $('focus-your-turn-slot'));
       const tools = document.getElementById('project-bar-tools');
       if (tools) {
         $('focus-tools-slot').appendChild(tools);

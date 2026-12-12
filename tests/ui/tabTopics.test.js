@@ -1,0 +1,1115 @@
+/**
+ * Tab topics: a topic lives on its tabs and nowhere else.
+ *
+ * The rule under test is the user's: a topic can be made by hand, and it goes
+ * away when all of its sessions are closed. Because the list of topics is read
+ * off the open tabs, that second half is not code to call but a property to
+ * keep, and the tests below are what keep it: close the last tab and the topic
+ * is gone, with nothing left to clean up.
+ */
+
+const confirmAnswers = [];
+jest.mock('../../src/renderer/ui/components/Modal', () => ({
+  showConfirm: () => Promise.resolve(confirmAnswers.length ? confirmAnswers.shift() : false),
+  showPrompt: () => Promise.resolve(null),
+  showModal: () => {},
+  closeModal: () => {},
+}));
+
+// The new topic dialog (its own suite: topicDialog.test.js): what it was
+// offered, and what the user answers, `{ name, color }` or null.
+const topicAnswers = [];
+jest.mock('../../src/renderer/ui/components/terminal/topicDialog', () => ({
+  showNewTopicDialog: (opts) => {
+    topicAnswers.lastOpts = opts;
+    return Promise.resolve(topicAnswers.length ? topicAnswers.shift() : null);
+  },
+}));
+
+const toasts = [];
+jest.mock('../../src/renderer/ui/components/Toast', () => ({
+  showToast: (opts) => { toasts.push(opts); },
+  showError: (message) => { toasts.push({ type: 'error', message }); },
+}));
+
+jest.mock('../../src/renderer/services/TerminalSessionService', () => ({
+  saveTerminalSessions: jest.fn(),
+  loadTerminalSessions: jest.fn(),
+  isChatServiceHandle: (id) => typeof id === 'string' && id.startsWith('chat-'),
+}));
+
+const topics = require('../../src/renderer/ui/components/terminal/topics');
+
+describe('topics (pure)', () => {
+  test('a topic needs an id and a name, trimmed and capped', () => {
+    expect(topics.normalizeTopic({ id: ' a ', name: '  Checkout   redesign ' })).toEqual({ id: 'a', name: 'Checkout redesign' });
+    expect(topics.normalizeTopic({ id: 'a', name: '   ' })).toBeNull();
+    expect(topics.normalizeTopic({ id: '', name: 'x' })).toBeNull();
+    expect(topics.normalizeTopic('a')).toBeNull();
+    expect(topics.normalizeTopic(null)).toBeNull();
+    expect(topics.normalizeTopic({ id: 'a', name: 'x'.repeat(500) }).name).toHaveLength(topics.NAME_MAX);
+  });
+
+  test('a new topic gets a fresh id, and a blank name gives none', () => {
+    const a = topics.newTopic('Billing');
+    const b = topics.newTopic('Billing');
+    expect(a.name).toBe('Billing');
+    expect(a.id).not.toBe(b.id);
+    expect(topics.newTopic('  ')).toBeNull();
+  });
+
+  test('a ticket topic is keyed on the ticket, so two sessions from it share one', () => {
+    const issue = { key: 'ENG-12', title: 'Fix the export' };
+    expect(topics.ticketTopic('conn-1', issue)).toEqual({ id: 'ticket:conn-1:ENG-12', name: 'ENG-12 Fix the export' });
+    expect(topics.ticketTopic('conn-1', issue).id).toBe(topics.ticketTopic('conn-1', { ...issue, title: 'Renamed' }).id);
+    expect(topics.ticketTopic('conn-1', { key: 'ENG-12' }).name).toBe('ENG-12');
+    expect(topics.ticketTopic('conn-1', {})).toBeNull();
+  });
+
+  test('a Claude session or a plain terminal can be in a topic; only a Claude session is one', () => {
+    expect(topics.canHoldTopic({ mode: 'chat' })).toBe(true);
+    expect(topics.canHoldTopic({ mode: 'terminal' })).toBe(true);
+    expect(topics.canHoldTopic({ mode: 'terminal', type: 'terminal' })).toBe(true);
+    expect(topics.canHoldTopic({ mode: 'terminal', isBasic: true })).toBe(true); // a dev server, a watcher
+    expect(topics.canHoldTopic({ type: 'fivem' })).toBe(false); // not restored at startup
+    expect(topics.canHoldTopic({ type: 'file' })).toBe(false);
+    expect(topics.canHoldTopic(null)).toBe(false);
+    // What a chip's state reads.
+    expect(topics.isClaudeSession({ mode: 'chat' })).toBe(true);
+    expect(topics.isClaudeSession({ mode: 'terminal' })).toBe(true);
+    expect(topics.isClaudeSession({ mode: 'terminal', isBasic: true })).toBe(false);
+    expect(topics.isClaudeSession({ type: 'file' })).toBe(false);
+  });
+
+  test('the topics are whatever the tabs carry, in the order they first appear', () => {
+    const terminals = new Map([
+      [1, { topic: { id: 'b', name: 'Billing' } }],
+      [2, { topic: null }],
+      ['chat-x', { topic: { id: 'a', name: 'Auth' } }],
+      [4, { topic: { id: 'b', name: 'Billing (stale)' } }],
+      [5, { topic: { id: '', name: 'broken' } }],
+    ]);
+    expect(topics.listTopics(terminals)).toEqual([
+      { id: 'b', name: 'Billing', tabIds: [1, 4] },
+      { id: 'a', name: 'Auth', tabIds: ['chat-x'] },
+    ]);
+    expect(topics.listTopics(new Map())).toEqual([]);
+  });
+
+  test('a colour outside the palette is dropped, one inside is kept', () => {
+    expect(topics.normalizeTopic({ id: 'a', name: 'A', color: 'pink' })).toEqual({ id: 'a', name: 'A', color: 'pink' });
+    expect(topics.normalizeTopic({ id: 'a', name: 'A', color: '#ff0000' })).toEqual({ id: 'a', name: 'A' });
+  });
+
+  test('a new topic takes the first colour no open topic uses, like Chrome', () => {
+    expect(topics.pickColor([])).toBe('blue');
+    expect(topics.pickColor([{ color: 'blue' }, { color: 'yellow' }])).toBe('red');
+    const all = topics.COLORS.map(color => ({ color }));
+    expect(topics.COLORS).toContain(topics.pickColor(all));
+  });
+
+  describe('the tab shown when the one on screen closes', () => {
+    const next = topics.successorInGroup;
+
+    test('the group\'s tab last used comes first, before the ones beside it', () => {
+      expect(next({ candidates: ['t1', 't2', 't3'], history: ['t2', 't9', 't3', 't8'], after: 't2' })).toBe('t3');
+    });
+
+    test('without one used, the tab after it, then the one before, then the first', () => {
+      expect(next({ candidates: ['t1', 't2', 't3'], history: ['t9'], after: 't3', before: 't2' })).toBe('t3');
+      expect(next({ candidates: ['t2'], after: null, before: 't2' })).toBe('t2');
+      expect(next({ candidates: ['t4', 't5'] })).toBe('t4');
+    });
+
+    test('ids compare as text, as the bar stores them', () => {
+      expect(next({ candidates: [2, 3], history: ['3'] })).toBe(3);
+    });
+
+    test('nothing left of the group: null, for the project\'s last tab to take over', () => {
+      expect(next({ candidates: [], history: ['t1'] })).toBeNull();
+    });
+  });
+
+  describe('tab menu entries', () => {
+    const t = (key, params) => (params ? `${key}(${params.name})` : key);
+    const open = [{ id: 'a', name: 'Auth' }, { id: 'b', name: 'Billing' }];
+    const deps = (calls) => ({
+      t,
+      onMove: (tp) => calls.push(['move', tp]),
+      onNew: () => calls.push(['new']),
+      onRemove: () => calls.push(['remove']),
+    });
+
+    test('a tab outside any topic can join one, from a submenu, or start one', () => {
+      const calls = [];
+      const items = topics.topicMenuItems({ mode: 'chat' }, open, deps(calls));
+      expect(items.map(i => i.label)).toEqual(['tabs.topicAddToMenu', 'tabs.topicNew']);
+      expect(items[0].submenu.map(i => [i.label, i.paletteLabel])).toEqual([['Auth', 'tabs.topicAddTo(Auth)'], ['Billing', 'tabs.topicAddTo(Billing)']]);
+      items[0].submenu[1].onClick();
+      expect(calls).toEqual([['move', { id: 'b', name: 'Billing' }]]);
+    });
+
+    test('a tab in a topic can move, start another, or leave', () => {
+      const calls = [];
+      const items = topics.topicMenuItems({ mode: 'chat', topic: { id: 'a', name: 'Auth' } }, open, deps(calls));
+      expect(items.map(i => i.label)).toEqual(['tabs.topicMoveToMenu', 'tabs.topicNew', 'tabs.topicRemove(Auth)']);
+      expect(items[0].submenu.map(i => i.label)).toEqual(['Billing']);
+      items[2].onClick();
+      expect(calls).toEqual([['remove']]);
+    });
+
+    test('every topic is listed, however many, with its colour and its session count', () => {
+      const many = Array.from({ length: 20 }, (_, i) => ({ id: `t${i}`, name: `T${i}`, color: 'green', tabIds: [1, 2, 3].slice(0, (i % 3) + 1) }));
+      const [move] = topics.topicMenuItems({ mode: 'chat' }, many, deps([]));
+      expect(move.submenu).toHaveLength(20);
+      expect(move.submenu[2]).toMatchObject({ label: 'T2', count: 3 });
+      expect(move.submenu[2].icon).toContain('data-topic-color="green"');
+      expect(move.filterPlaceholder).toBe('tabs.topicFilter');
+    });
+
+    test("the topics of the tab's project come first, under their own heading", () => {
+      const list = [{ id: 'x', name: 'Elsewhere', tabIds: [9] }, { id: 'h', name: 'Here', tabIds: [1] }];
+      const [move] = topics.topicMenuItems({ mode: 'chat' }, list, { ...deps([]), inProject: (tp) => tp.id === 'h' });
+      expect(move.submenu.map(i => i.header || i.label)).toEqual(['tabs.topicsHere', 'Here', 'tabs.topicsElsewhere', 'Elsewhere']);
+      // All in this project, or none: no headings.
+      const [flat] = topics.topicMenuItems({ mode: 'chat' }, list, deps([]));
+      expect(flat.submenu.map(i => i.header || i.label)).toEqual(['Elsewhere', 'Here']);
+    });
+
+    test('a colour outside the palette never reaches the markup', () => {
+      const [move] = topics.topicMenuItems({ mode: 'chat' }, [{ id: 'z', name: 'Z', color: '"><img src=x onerror=alert(1)>' }], deps([]));
+      expect(move.submenu[0].icon).toBe('<span class="context-menu-topic-dot" data-topic-color=""></span>');
+    });
+
+    test('a tab that cannot hold a topic gets no entries; a plain terminal can join one', () => {
+      expect(topics.topicMenuItems({ type: 'file' }, open, deps([]))).toEqual([]);
+      const shell = topics.topicMenuItems({ mode: 'terminal', isBasic: true, topic: { ...open[0] } }, open, deps([]));
+      expect(shell.map((i) => i.label)).toEqual(['tabs.topicMoveToMenu', 'tabs.topicNew', 'tabs.topicRemove(Auth)']);
+    });
+  });
+
+  describe('what a session asks of the user, as its chip and its row read it', () => {
+    const ask = { mode: 'chat', pendingPermission: { tool: 'AskUserQuestion' } };
+
+    test('one state per session: failed, waiting, working, a result to read, else resting', () => {
+      expect(topics.sessionState({ mode: 'chat', attention: 'error' })).toBe('error');
+      expect(topics.sessionState({ mode: 'chat', status: 'error' })).toBe('error');
+      expect(topics.sessionState(ask)).toBe('waiting');
+      // A CLI tab says it waits without saying on what.
+      expect(topics.sessionState({ mode: 'terminal', attention: 'input' })).toBe('waiting');
+      expect(topics.sessionState({ mode: 'chat', status: 'working' })).toBe('working');
+      // Its turn is over, but work it wakes for still runs.
+      expect(topics.sessionState({ mode: 'chat', backgroundTasks: 2 })).toBe('working');
+      expect(topics.sessionState({ mode: 'chat', attention: 'result' })).toBe('unread');
+      expect(topics.sessionState({ mode: 'chat', status: 'ready' })).toBe('resting');
+      // A plain terminal asks nothing of the user.
+      expect(topics.sessionState({ isBasic: true, attention: 'input' })).toBeNull();
+    });
+
+    test('a dated wait rests until its date, then waits on the user', () => {
+      const ahead = new Date(Date.now() + 86400e3).toISOString();
+      const past = new Date(Date.now() - 60e3).toISOString();
+      expect(topics.sessionState({ mode: 'chat', wait: { at: ahead }, attention: 'result' })).toBe('resting');
+      expect(topics.sessionState({ mode: 'chat', wait: { at: past } })).toBe('waiting');
+    });
+
+    test('the row rank: waiting or failed first, then a result to read, then the rest', () => {
+      expect(topics.topicRowRank(ask)).toBe(0);
+      expect(topics.topicRowRank({ mode: 'chat', attention: 'error' })).toBe(0);
+      expect(topics.topicRowRank({ mode: 'chat', attention: 'result' })).toBe(1);
+      expect(topics.topicRowRank({ mode: 'chat', status: 'working' })).toBe(2);
+      expect(topics.topicRowRank({ isBasic: true, attention: 'input' })).toBe(2);
+      expect(topics.topicRowRank(undefined)).toBe(2);
+    });
+
+    test("a topic's activity counts each state once, and says when one failed", () => {
+      const tabs = new Map([
+        [1, ask],
+        [2, { mode: 'chat', attention: 'error' }],
+        [3, { mode: 'chat', status: 'working' }],
+        [4, { mode: 'chat', attention: 'result' }],
+        [5, { mode: 'chat' }],
+        [6, { isBasic: true, status: 'working' }],
+      ]);
+      expect(topics.topicActivity(tabs, [1, 2, 3, 4, 5, 6, 99])).toEqual({ sessions: 5, waiting: 2, error: true, working: 1, unread: 1 });
+      expect(topics.topicActivity(tabs, [3, 5])).toEqual({ sessions: 2, waiting: 0, error: false, working: 1, unread: 0 });
+    });
+  });
+});
+
+/** api mock: `on*` captures its callback, everything else records and succeeds. */
+function makeApiMock() {
+  const ns = () => new Proxy({}, {
+    get: (_t, method) => (...args) => {
+      if (typeof method === 'string' && method.startsWith('on')) return () => {};
+      return Promise.resolve({ success: true, messages: [] });
+    }
+  });
+  return new Proxy({}, { get: () => ns() });
+}
+
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = function () {};
+
+describe('TerminalManager tab topics', () => {
+  let manager, state, sessions;
+
+  const seedTab = (id, data = {}) => {
+    state.addTerminal(id, {
+      name: data.name || 'Tab',
+      project: { id: 'p1', name: 'Test', path: '/tmp/test' },
+      projectIndex: 0,
+      // A chat unless said otherwise.
+      mode: data.isBasic ? 'terminal' : 'chat',
+      status: 'ready',
+      ...data,
+    }, { activate: false });
+    const tab = document.createElement('div');
+    tab.className = 'terminal-tab';
+    tab.dataset.id = id;
+    tab.innerHTML = '<span class="tab-name"></span><span class="tab-close"></span>';
+    tab.querySelector('.tab-name').textContent = data.name || 'Tab';
+    document.getElementById('terminals-tabs').appendChild(tab);
+    const wrapper = document.createElement('div');
+    wrapper.className = 'terminal-wrapper';
+    wrapper.dataset.id = id;
+    document.getElementById('terminals-container').appendChild(wrapper);
+    return tab;
+  };
+  const tabEl = (id) => document.querySelector(`.terminal-tab[data-id="${id}"]`);
+  /**
+   * The order of the tabs and their groups: `[Name]` where a topic's run of
+   * tabs starts, then the tab ids. The topics bar shows one group at a time,
+   * but the tabs keep this order in the DOM, which is the topics' order.
+   */
+  const bar = () => {
+    const out = [];
+    let run = null;
+    for (const el of document.getElementById('terminals-tabs').children) {
+      const topic = state.getTerminal(el.dataset.id)?.topic;
+      if (topic && topic.id !== run) out.push(`[${topic.name}]`);
+      run = topic?.id || null;
+      out.push(el.dataset.id);
+    }
+    return out;
+  };
+  /** The topics bar as the user reads it: each chip's name, `*` on the open one. */
+  const chips = () => Array.from(document.querySelectorAll('#topic-bar .tab-group-label'))
+    .map(el => el.querySelector('.topic-chip-name').textContent + (el.classList.contains('open') ? '*' : ''));
+  /** The sessions bar as the user reads it: the tabs it shows. */
+  const shownIds = () => Array.from(document.querySelectorAll('#terminals-tabs .terminal-tab'))
+    .filter(el => !el.classList.contains('out-of-group') && el.style.display !== 'none').map(el => el.dataset.id);
+  const A = { id: 'a', name: 'Auth' };
+  const B = { id: 'b', name: 'Billing' };
+
+  beforeEach(() => {
+    jest.resetModules();
+    confirmAnswers.length = 0;
+    topicAnswers.length = 0;
+    toasts.length = 0;
+    window.electron_api = makeApiMock();
+    document.body.innerHTML = `
+      <div id="topic-bar" hidden></div>
+      <div class="terminals-tabs-row"><div id="terminals-tabs"></div></div>
+      <div id="terminals-container"></div>
+      <div id="empty-terminals"></div>
+      <div id="terminals-filter"><span id="filter-project-name"></span></div>
+    `;
+    state = require('../../src/renderer/state/terminals.state');
+    sessions = require('../../src/renderer/services/TerminalSessionService');
+    sessions.saveTerminalSessions.mockClear();
+    const { TerminalManager } = require('../../src/renderer/ui/components/TerminalManager');
+    manager = new TerminalManager();
+  });
+
+  afterEach(() => {
+    try { state.clearAllTerminals(() => {}); } catch (_) { /* best effort */ }
+  });
+
+  describe('the group in the tab bar', () => {
+    test('putting a tab in a topic creates it, labels it and saves it', () => {
+      seedTab('t1');
+      expect(manager.setTabTopic('t1', A)).toBe(true);
+      expect(state.getTerminal('t1').topic).toEqual({ ...A, color: 'blue' });
+      expect(bar()).toEqual(['[Auth]', 't1']);
+      const label = document.querySelector('.tab-group-label');
+      expect(label.dataset.topicColor).toBe('blue');
+      expect(label.title).toContain('Auth');
+      expect(tabEl('t1').classList.contains('in-topic')).toBe(true);
+      expect(manager.listTopics()).toEqual([{ ...A, color: 'blue', tabIds: ['t1'] }]);
+      expect(sessions.saveTerminalSessions).toHaveBeenCalled();
+    });
+
+    test("a topic's tabs are pulled together behind its first one, under one label", () => {
+      seedTab('t1'); seedTab('t2'); seedTab('t3');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t3', A);
+      expect(bar()).toEqual(['[Auth]', 't1', 't3', 't2']);
+    });
+
+    test('two topics get two colours, and a tab joining an open topic takes its colour', () => {
+      seedTab('t1'); seedTab('t2'); seedTab('t3');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', B);
+      manager.setTabTopic('t3', { id: 'a', name: 'Auth' });
+      expect(state.getTerminal('t2').topic.color).toBe('red');
+      expect(state.getTerminal('t3').topic.color).toBe('blue');
+      expect(bar()).toEqual(['[Auth]', 't1', 't3', '[Billing]', 't2']);
+    });
+
+    test('a colour stays when another topic ends, and when the topic is set again', () => {
+      seedTab('t1'); seedTab('t2');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', B);
+      manager.setTabTopic('t1', null);
+      expect(state.getTerminal('t2').topic.color).toBe('red');
+      sessions.saveTerminalSessions.mockClear();
+      expect(manager.setTabTopic('t2', { id: 'b', name: 'Billing' })).toBe(false);
+      expect(sessions.saveTerminalSessions).not.toHaveBeenCalled();
+    });
+
+    test('taking the last tab out removes the label, and the topic with it', () => {
+      seedTab('t1');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t1', null);
+      expect(bar()).toEqual(['t1']);
+      expect(tabEl('t1').classList.contains('in-topic')).toBe(false);
+      expect(manager.listTopics()).toEqual([]);
+    });
+
+    test('a pinned tab outside any topic sits at the start of the bar, as in a browser', () => {
+      seedTab('t1'); seedTab('t2'); seedTab('t3');
+      manager.setTabTopic('t1', A);
+      manager.setTabPinned('t3', true);
+      expect(bar()).toEqual(['t3', '[Auth]', 't1', 't2']);
+      manager.setTabPinned('t3', false);
+      expect(bar()).toEqual(['t3', '[Auth]', 't1', 't2']);
+    });
+
+    test('a tab hidden by the project filter is left out, and its topic keeps one chip', () => {
+      seedTab('t1'); seedTab('t2'); seedTab('t3');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', A);
+      manager.setTabTopic('t3', A);
+      tabEl('t2').style.display = 'none';
+      state.setActiveTerminal('t1');
+      manager._refreshTopicGroups();
+      expect(chips()).toEqual(['Auth*']);
+      expect(shownIds()).toEqual(['t1', 't3']);
+    });
+
+    test("a tab's slot is the tab before it, never the label", () => {
+      seedTab('t1'); seedTab('t2');
+      manager.setTabTopic('t2', A);
+      expect(bar()).toEqual(['t1', '[Auth]', 't2']);
+      expect(manager.captureTabSlot('t2')).toEqual({ afterId: 't1', pinned: false });
+    });
+
+    test('a plain terminal can be put in a topic; a file viewer cannot', () => {
+      seedTab('t1', { isBasic: true });
+      seedTab('t2', { type: 'file' });
+      expect(manager.setTabTopic('t1', A)).toBe(true);
+      expect(bar()).toEqual(['[Auth]', 't1', 't2']);
+      expect(manager.setTabTopic('t2', A)).toBe(false);
+      expect(state.getTerminal('t2').topic).toBeUndefined();
+    });
+  });
+
+  describe('the topics bar', () => {
+    const label = (id) => document.querySelector(`#topic-bar .tab-group-label[data-topic-id="${id}"]`);
+    const noTopic = () => document.querySelector('#topic-bar .tab-group-label.no-topic');
+    const activate = (id) => manager.setActiveTerminal(id);
+
+    test("a chip per topic then No topic; the sessions bar shows the active tab's group", () => {
+      seedTab('t0'); seedTab('t1'); seedTab('t2'); seedTab('t3');
+      for (const id of ['t1', 't2', 't3']) manager.setTabTopic(id, A);
+      activate('t3');
+      expect(document.getElementById('topic-bar').hidden).toBe(false);
+      expect(chips()).toEqual(['Auth*', 'No topic']);
+      expect(shownIds()).toEqual(['t1', 't2', 't3']);
+      expect(tabEl('t0').classList.contains('out-of-group')).toBe(true);
+      expect(label('a').getAttribute('aria-selected')).toBe('true');
+      // The open topic's colour is the sessions bar's.
+      const row = document.querySelector('.terminals-tabs-row');
+      expect(row.classList.contains('topic-open')).toBe(true);
+      expect(row.dataset.topicColor).toBe('blue');
+    });
+
+    test('a session outside any topic opens No topic, on a neutral bar', () => {
+      seedTab('t0'); seedTab('t1');
+      manager.setTabTopic('t1', A);
+      activate('t1');
+      activate('t0');
+      expect(chips()).toEqual(['Auth', 'No topic*']);
+      expect(shownIds()).toEqual(['t0']);
+      expect(document.querySelector('.terminals-tabs-row').classList.contains('no-topic-open')).toBe(true);
+    });
+
+    test('with no topic at all there is no topics bar, and every session shows', () => {
+      seedTab('t0'); seedTab('t1');
+      activate('t1');
+      manager._refreshTopicGroups();
+      expect(document.getElementById('topic-bar').hidden).toBe(true);
+      expect(document.body.classList.contains('has-topic-bar')).toBe(false);
+      expect(shownIds()).toEqual(['t0', 't1']);
+    });
+
+    test('a pinned tab shows whatever group is open', () => {
+      seedTab('t0', { pinned: true }); seedTab('t1'); seedTab('t2');
+      tabEl('t0').classList.add('pinned-tab');
+      manager.setTabTopic('t1', A);
+      activate('t1');
+      expect(shownIds()).toEqual(['t0', 't1']);
+      activate('t2');
+      expect(shownIds()).toEqual(['t0', 't2']);
+      // Picking the pinned tab keeps the group that was open.
+      activate('t0');
+      expect(chips()).toEqual(['Auth', 'No topic*']);
+    });
+
+    test('a chip opens its topic on the session last used in it, its first one the first time', () => {
+      seedTab('t0'); seedTab('t1'); seedTab('t2'); seedTab('t3'); seedTab('t4');
+      manager.setTabTopic('t1', A); manager.setTabTopic('t2', A);
+      manager.setTabTopic('t3', B); manager.setTabTopic('t4', B);
+      activate('t0');
+      label('b').click();
+      expect(state.getActiveTerminal()).toBe('t3');
+      activate('t4');
+      label('a').click();
+      expect(state.getActiveTerminal()).toBe('t1');
+      label('b').click();
+      expect(state.getActiveTerminal()).toBe('t4'); // where the user left it
+      // The open topic's chip changes nothing.
+      label('b').click();
+      expect(state.getActiveTerminal()).toBe('t4');
+      // No topic too: the last one used outside any topic.
+      noTopic().click();
+      expect(state.getActiveTerminal()).toBe('t0');
+    });
+
+    test('a tab dropped on a chip joins its topic; dropped on No topic, it leaves it', () => {
+      seedTab('t0'); seedTab('t1'); seedTab('t2');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', A);
+      const ev = (type) => Object.assign(new Event(type, { cancelable: true }), { dataTransfer: { dropEffect: 'none' } });
+      manager._draggedTab = tabEl('t0');
+      label('a').ondragover(ev('dragover'));
+      expect(label('a').classList.contains('drop-into')).toBe(true);
+      label('a').ondrop(ev('drop'));
+      expect(state.getTerminal('t0').topic).toEqual({ ...A, color: 'blue' });
+      manager._draggedTab = tabEl('t2');
+      activate('t2');
+      manager.setTabTopic('t0', null);
+      noTopic().ondragover(ev('dragover'));
+      noTopic().ondrop(ev('drop'));
+      expect(state.getTerminal('t2').topic).toBeNull();
+      manager._draggedTab = null;
+    });
+
+    test("the + menu knows the open topic, not No topic's", () => {
+      seedTab('t0'); seedTab('t1');
+      manager.setTabTopic('t1', A);
+      activate('t1');
+      expect(manager.openTopicInfo()).toEqual({ ...A, color: 'blue' });
+      activate('t0');
+      expect(manager.openTopicInfo()).toBeNull();
+    });
+
+    test('Close Others, to the left, to the right and Close All stay in the open group', () => {
+      const { hideContextMenu } = require('../../src/renderer/ui/components/ContextMenu');
+      seedTab('t0'); seedTab('t1'); seedTab('t2'); seedTab('t3');
+      manager.setTabTopic('t1', A); manager.setTabTopic('t2', A); manager.setTabTopic('t3', A);
+      activate('t2');
+      const close = jest.spyOn(manager, 'closeTerminal').mockImplementation(() => {});
+      const pick = (label) => {
+        manager._showTabContextMenu({ preventDefault() {}, stopPropagation() {}, clientX: 0, clientY: 0 }, 't2');
+        Array.from(document.querySelectorAll('.context-menu .context-menu-item')).find((el) => el.textContent.trim() === label).click();
+        hideContextMenu();
+        const ids = close.mock.calls.map(([id]) => id);
+        close.mockClear();
+        return ids;
+      };
+      expect(pick('Close Others')).toEqual(['t1', 't3']);
+      expect(pick('Close All')).toEqual(['t1', 't2', 't3']); // t0, outside the topic, stays
+      expect(pick('Close Tabs to Left')).toEqual(['t1']);
+      expect(pick('Close Tabs to Right')).toEqual(['t3']);
+    });
+
+    test('a topic put back at startup keeps its colour and is not saved again', () => {
+      seedTab('t0'); seedTab('t1');
+      sessions.saveTerminalSessions.mockClear();
+      manager.setTabTopic('t1', { ...A, color: 'green' }, { restore: true });
+      expect(state.getTerminal('t1').topic).toEqual({ ...A, color: 'green' });
+      expect(sessions.saveTerminalSessions).not.toHaveBeenCalled();
+      activate('t1');
+      expect(shownIds()).toEqual(['t1']);
+    });
+
+    test('renaming a session happens in its tab', () => {
+      seedTab('t1');
+      manager.setTabTopic('t1', A);
+      activate('t1');
+      manager._startRenameTab('t1');
+      expect(tabEl('t1').querySelector('.tab-name-input')).not.toBeNull();
+    });
+
+  });
+
+  describe('a conversation keeps its topic when its tab closes', () => {
+    test('closing it notes its topic; leaving the topic forgets it', async () => {
+      const fsAsync = require('../../src/renderer/utils/fs-async');
+      const write = jest.spyOn(fsAsync, 'atomicWrite').mockResolvedValue();
+      manager._topicsCache = {};
+      seedTab('t1', { mode: 'chat', claudeSessionId: 'sess-1' });
+      manager.setTabTopic('t1', A);
+      manager.closeTerminal('t1');
+      await new Promise((r) => setTimeout(r, 0));
+      expect(manager._topicsCache['sess-1']).toMatchObject({ topic: { ...A, color: 'blue' } });
+      expect(JSON.parse(write.mock.calls.at(-1)[1])['sess-1'].topic.id).toBe('a');
+      seedTab('t2', { mode: 'chat', claudeSessionId: 'sess-1' });
+      manager.setTabTopic('t2', A);
+      manager.setTabTopic('t2', null);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(manager._topicsCache['sess-1']).toBeUndefined();
+    });
+
+    test('resuming puts it back: in the topic as it stands now, else as it was', async () => {
+      manager._topicsCache = {
+        'sess-1': { topic: { ...A, color: 'green' }, at: 1 },
+        'sess-2': { topic: { ...B, color: 'red' }, at: 2 },
+      };
+      seedTab('t0', { mode: 'chat' });
+      manager.setTabTopic('t0', { id: 'a', name: 'Auth renamed', color: 'yellow' });
+      seedTab('t1', { mode: 'chat' });
+      seedTab('t2', { mode: 'chat' });
+      expect(await manager._restoreSessionTopic('t1', 'sess-1')).toBe(true);
+      expect(state.getTerminal('t1').topic).toEqual({ id: 'a', name: 'Auth renamed', color: 'yellow' });
+      expect(await manager._restoreSessionTopic('t2', 'sess-2')).toBe(true);
+      expect(state.getTerminal('t2').topic).toEqual({ ...B, color: 'red' });
+      expect(await manager._restoreSessionTopic('t2', 'unknown')).toBe(false);
+    });
+
+    test('resumeSession puts the resumed tab back in its topic', async () => {
+      manager._topicsCache = { 'sess-9': { topic: { ...B, color: 'red' }, at: 1 } };
+      jest.spyOn(manager, '_resumeSessionTab').mockImplementation(() => {
+        seedTab('r1', { mode: 'chat', claudeSessionId: 'sess-9' });
+        return Promise.resolve('r1');
+      });
+      expect(await manager.resumeSession({ id: 'p1', path: '/tmp/test' }, 'sess-9')).toBe('r1');
+      expect(state.getTerminal('r1').topic).toEqual({ ...B, color: 'red' });
+    });
+
+    test('the first close creates the store, though the bridge drops the error code', async () => {
+      const fsAsync = require('../../src/renderer/utils/fs-async');
+      const write = jest.spyOn(fsAsync, 'atomicWrite').mockResolvedValue();
+      manager._topicsCache = null;
+      manager._topicsUnreadable = false;
+      // What the preload hands the renderer for an absent file: the code is in
+      // the message only, never on the error.
+      const absent = new Error("ENOENT: no such file or directory, open 'session-topics.json'");
+      manager._fsp = { readFile: jest.fn().mockRejectedValue(absent) };
+      seedTab('t1', { mode: 'chat', claudeSessionId: 'sess-1', topic: { ...A, color: 'blue' } });
+      await manager._rememberSessionTopic(state.getTerminal('t1'));
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(write.mock.calls[0][1])['sess-1'].topic.id).toBe('a');
+      seedTab('t2', { mode: 'chat' });
+      expect(await manager._restoreSessionTopic('t2', 'sess-1')).toBe(true);
+      expect(state.getTerminal('t2').topic.id).toBe('a');
+    });
+
+    test('an unreadable store is never written over', async () => {
+      const fsAsync = require('../../src/renderer/utils/fs-async');
+      const write = jest.spyOn(fsAsync, 'atomicWrite').mockResolvedValue();
+      manager._topicsCache = null;
+      manager._fsp = { readFile: jest.fn().mockResolvedValue('{ not json') };
+      seedTab('t1', { mode: 'chat', claudeSessionId: 'sess-1', topic: { ...A, color: 'blue' } });
+      await manager._rememberSessionTopic(state.getTerminal('t1'));
+      expect(write).not.toHaveBeenCalled();
+      expect(await manager._restoreSessionTopic('t1', 'sess-1')).toBe(false);
+    });
+  });
+
+  describe("the group's chip", () => {
+    const label = () => document.querySelector('.tab-group-label');
+    const states = () => Array.from(label().querySelectorAll('.topic-chip-state > span')).map(el => el.className + (el.textContent ? `:${el.textContent}` : ''));
+    const frame = () => new Promise(r => setTimeout(r, 0));
+
+    test('it counts the sessions, open or not', () => {
+      seedTab('t0'); seedTab('t1'); seedTab('t2');
+      state.setActiveTerminal('t0');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', A);
+      expect(label().querySelector('.topic-chip-count').textContent).toBe('2');
+      manager.openTopic('a');
+      expect(label().querySelector('.topic-chip-count').textContent).toBe('2');
+      expect(label().querySelector('.topic-chip-state').hidden).toBe(true); // nothing going on
+    });
+
+    test('one mark, what matters most: waiting on the user, else a result to read, else at work', () => {
+      seedTab('t1', { mode: 'chat', status: 'working' });
+      seedTab('t2', { mode: 'chat', attention: 'result' });
+      seedTab('t3', { mode: 'chat', pendingPermission: { tool: 'AskUserQuestion' } });
+      seedTab('t4', { mode: 'chat', pendingPermission: { tool: 'ExitPlanMode' } });
+      for (const id of ['t1', 't2', 't3', 't4']) manager.setTabTopic(id, A);
+      // A tab waiting on a question's own mark, no number: the tooltip has the counts.
+      expect(states()).toEqual(['topic-state-waiting']);
+      expect(label().title).toContain('Sessions: 4 · Waiting on you: 2 · Working: 1 · Results to read: 1');
+      expect(label().getAttribute('aria-label')).toBe('Auth, Sessions: 4 · Waiting on you: 2 · Working: 1 · Results to read: 1');
+      manager.setTabTopic('t3', null); manager.setTabTopic('t4', null);
+      expect(states()).toEqual(['topic-state-unread']);
+      manager.setTabTopic('t2', null);
+      expect(states()).toEqual(['topic-state-working']);
+    });
+
+    test('a plain terminal counts in its chip, and asks nothing of the user', () => {
+      seedTab('t1', { mode: 'chat' });
+      seedTab('t2', { isBasic: true, status: 'working' });
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', A);
+      expect(label().querySelector('.topic-chip-count').textContent).toBe('2');
+      expect(states()).toEqual([]);
+    });
+
+    test('a session that failed turns the badge red', () => {
+      seedTab('t1', { mode: 'chat', attention: 'error' });
+      manager.setTabTopic('t1', A);
+      expect(states()).toEqual(['topic-state-waiting error']);
+    });
+
+    test('it follows the sessions as they change, without redrawing the bar', async () => {
+      seedTab('t0'); seedTab('t1', { mode: 'chat' });
+      state.setActiveTerminal('t0');
+      manager.setTabTopic('t1', A);
+      const before = label();
+      state.updateTerminal('t1', { pendingPermission: { tool: 'AskUserQuestion' } });
+      await frame();
+      expect(label()).toBe(before);
+      expect(states()).toEqual(['topic-state-waiting']);
+      state.updateTerminal('t1', { pendingPermission: null, status: 'working' });
+      await frame();
+      expect(states()).toEqual(['topic-state-working']);
+    });
+  });
+
+  describe('dragging a tab', () => {
+    test('a drop in the sessions bar reorders its group, never changes its topic', () => {
+      seedTab('t1'); seedTab('t2'); seedTab('t3');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', A);
+      document.getElementById('terminals-tabs').appendChild(tabEl('t1'));
+      manager._refreshTopicGroups();
+      expect(state.getTerminal('t1').topic.id).toBe('a');
+      // Still pulled together behind the topic's first tab.
+      expect(bar()).toEqual(['[Auth]', 't2', 't1', 't3']);
+    });
+  });
+
+  describe('the topic as a whole', () => {
+    test('closing the last session of a topic ends it, closing one of two does not', () => {
+      seedTab('t1'); seedTab('t2');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', A);
+      manager.closeTerminal('t1');
+      expect(manager.listTopics().map(tp => tp.tabIds)).toEqual([['t2']]);
+      expect(bar()).toEqual(['[Auth]', 't2']);
+      manager.closeTerminal('t2');
+      expect(manager.listTopics()).toEqual([]);
+      expect(bar()).toEqual([]);
+    });
+
+    test('closing a topic asks once, then closes every tab in it and leaves the others', async () => {
+      seedTab('t1'); seedTab('t2'); seedTab('t3');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t3', A);
+
+      confirmAnswers.push(false);
+      expect(await manager.confirmCloseTopic('a')).toBe(0);
+      expect(state.getTerminal('t1')).toBeDefined();
+
+      confirmAnswers.push(true);
+      const close = jest.spyOn(manager, 'closeTerminal');
+      expect(await manager.confirmCloseTopic('a')).toBe(2);
+      // The user's own gesture, so each tab's trace says so (tab_status, tab_wait).
+      expect(close.mock.calls.map(([, opts]) => opts.closedBy)).toEqual(['user', 'user']);
+      expect(state.getTerminal('t1')).toBeUndefined();
+      expect(state.getTerminal('t3')).toBeUndefined();
+      expect(state.getTerminal('t2')).toBeDefined();
+      expect(manager.listTopics()).toEqual([]);
+    });
+
+    test('closing a topic closes its tabs in the background and the active one last', () => {
+      seedTab('t1'); seedTab('t2'); seedTab('t3');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', A);
+      manager.setTabTopic('t3', A);
+      state.setActiveTerminal('t2');
+      const close = jest.spyOn(manager, 'closeTerminal');
+      manager.closeTopic('a');
+      // In the background, a topic's tab in another project cannot pull the view there.
+      expect(close.mock.calls).toEqual([['t1', { background: true, closedBy: 'unknown' }], ['t3', { background: true, closedBy: 'unknown' }], ['t2', { closedBy: 'unknown' }]]);
+    });
+
+    test('ungrouping ends the topic and keeps every session open', () => {
+      seedTab('t1'); seedTab('t2');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', A);
+      expect(manager.ungroupTopic('a')).toBe(2);
+      expect(manager.listTopics()).toEqual([]);
+      expect(bar()).toEqual(['t1', 't2']);
+    });
+
+    test('renaming a topic renames its label and keeps its colour', () => {
+      seedTab('t1'); seedTab('t2');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', A);
+      expect(manager.renameTopic('a', '  Login flow ')).toBe(true);
+      expect(bar()).toEqual(['[Login flow]', 't1', 't2']);
+      expect(chips()[0]).toMatch(/^Login flow/);
+      expect(state.getTerminal('t2').topic).toEqual({ id: 'a', name: 'Login flow', color: 'blue' });
+      expect(manager.renameTopic('a', '   ')).toBe(false);
+      expect(manager.renameTopic('missing', 'x')).toBe(false);
+    });
+
+    test('a new topic from a tab is named and coloured by the user, the tab name as default', async () => {
+      seedTab('t1', { name: 'Refactor export' });
+      topicAnswers.push({ name: 'Export', color: 'purple' });
+      await manager._newTopicFromTab('t1');
+      expect(topicAnswers.lastOpts.name).toBe('Refactor export');
+      expect(state.getTerminal('t1').topic).toMatchObject({ name: 'Export', color: 'purple' });
+      expect(state.getTerminal('t1').topic.id).toMatch(/^topic-/);
+    });
+
+    test('the colour offered is the first one no open topic uses', async () => {
+      seedTab('t1'); seedTab('t2'); seedTab('t3');
+      manager.setTabTopic('t1', A); // blue
+      manager.setTabTopic('t2', B); // red
+      await manager._newTopicFromTab('t3');
+      expect(topicAnswers.lastOpts.color).toBe('yellow');
+      // The topic a tab holds alone ends as the tab leaves it: its colour is free.
+      await manager._newTopicFromTab('t2');
+      expect(topicAnswers.lastOpts.color).toBe('red');
+    });
+
+    test('cancelling the dialog creates nothing', async () => {
+      seedTab('t1', { name: 'Refactor export' });
+      topicAnswers.push(null);
+      await manager._newTopicFromTab('t1');
+      expect(manager.listTopics()).toEqual([]);
+      expect(state.getTerminal('t1').name).toBe('Refactor export');
+    });
+
+    test('a session created inside a topic is filed in it', async () => {
+      // Every creation path ends by returning the new tab's id: stand in for them,
+      // and let a call carrying a topic through to the real wrapper.
+      const real = manager.createTerminal.bind(manager);
+      jest.spyOn(manager, 'createTerminal').mockImplementation((project, options) => {
+        if (options.topic) return real(project, options);
+        seedTab('new-1', { mode: 'chat' });
+        return Promise.resolve('new-1');
+      });
+
+      const id = await manager.createTerminal({ id: 'p1', name: 'Test', path: '/tmp/test' }, { topic: A, runClaude: true });
+
+      expect(id).toBe('new-1');
+      expect(manager.createTerminal).toHaveBeenLastCalledWith(expect.anything(), { runClaude: true });
+      expect(state.getTerminal('new-1').topic).toEqual({ ...A, color: 'blue' });
+    });
+
+    test("a new session from the label opens in the topic's project, in the topic", () => {
+      seedTab('t1');
+      manager.setTabTopic('t1', A);
+      const create = jest.spyOn(manager, 'createTerminal').mockResolvedValue('x');
+      manager.newSessionInTopic('a');
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), expect.objectContaining({ topic: { ...A, color: 'blue' } }));
+    });
+  });
+
+  describe('closing the tab on screen keeps the user in its topic', () => {
+    /** Auth (t1, t2), Billing (t3, t4), every tab of one project. */
+    const seedTwoTopics = () => {
+      for (const id of ['t1', 't2', 't3', 't4']) seedTab(id);
+      manager.setTabTopic('t1', A); manager.setTabTopic('t2', A);
+      manager.setTabTopic('t3', B); manager.setTabTopic('t4', B);
+    };
+
+    test('it lands on its topic\'s tab last used, not on the project\'s, in another topic', () => {
+      seedTwoTopics();
+      manager.setActiveTerminal('t2');
+      manager.setActiveTerminal('t3');
+      manager.setActiveTerminal('t1');
+      manager.setActiveTerminal('t2');
+      // The project's tab used last before t2 is t1 here; make it Billing's.
+      manager.setActiveTerminal('t4');
+      manager.setActiveTerminal('t2');
+      manager.closeTerminal('t2');
+      expect(state.getActiveTerminal()).toBe('t1');
+      expect(chips()).toContain('Auth*');
+    });
+
+    test('closed by another session while on screen (tab_close), the same', () => {
+      seedTwoTopics();
+      manager.setActiveTerminal('t3');
+      manager.setActiveTerminal('t2');
+      manager.closeTerminal('t2', { background: true, closedBy: 'unknown' });
+      expect(state.getActiveTerminal()).toBe('t1');
+    });
+
+    test('without the history, the tab beside it in the topic, not the project\'s last', () => {
+      seedTwoTopics();
+      seedTab('t5'); manager.setTabTopic('t5', A);
+      manager.setActiveTerminal('t4');
+      manager.setActiveTerminal('t2');
+      manager._tabActivationHistory.set('p1', ['t4', 't2']);
+      manager.closeTerminal('t2');
+      expect(state.getActiveTerminal()).toBe('t5');
+    });
+
+    test('the last of its topic: the project\'s tab used last takes over', () => {
+      seedTwoTopics();
+      manager.setTabTopic('t1', B);
+      manager.setActiveTerminal('t4');
+      manager.setActiveTerminal('t2');
+      manager.closeTerminal('t2');
+      expect(state.getActiveTerminal()).toBe('t4');
+    });
+
+    test('a tab closed in the background changes nothing on screen', () => {
+      seedTwoTopics();
+      manager.setActiveTerminal('t2');
+      manager.setActiveTerminal('t3');
+      manager.closeTerminal('t2', { background: true });
+      expect(state.getActiveTerminal()).toBe('t3');
+    });
+  });
+
+  describe("a topic's row starts with what needs the user", () => {
+    const frame = () => new Promise(r => setTimeout(r, 0));
+    const ask = { pendingPermission: { tool: 'AskUserQuestion' } };
+    /** A topic of four chat sessions. */
+    const seedTopic = () => {
+      for (const id of ['t1', 't2', 't3', 't4']) { seedTab(id, { mode: 'chat' }); manager.setTabTopic(id, A); }
+    };
+
+    test('a session that starts waiting goes to the front of its row', async () => {
+      seedTopic();
+      expect(bar()).toEqual(['[Auth]', 't1', 't2', 't3', 't4']);
+      state.updateTerminal('t4', ask);
+      await frame();
+      expect(bar()).toEqual(['[Auth]', 't4', 't1', 't2', 't3']);
+    });
+
+    test('waiting sessions keep their order; one answered falls behind those still waiting', async () => {
+      seedTopic();
+      state.updateTerminal('t3', ask);
+      state.updateTerminal('t4', { pendingPermission: { tool: 'ExitPlanMode' } });
+      await frame();
+      expect(bar()).toEqual(['[Auth]', 't3', 't4', 't1', 't2']);
+      state.updateTerminal('t3', { pendingPermission: null, status: 'working' });
+      await frame();
+      expect(bar()).toEqual(['[Auth]', 't4', 't3', 't1', 't2']);
+    });
+
+    test('a session that failed goes to the front too', async () => {
+      seedTab('t1', { mode: 'chat' }); seedTab('t2', { mode: 'chat' }); seedTab('t3', { mode: 'chat' });
+      for (const id of ['t1', 't2', 't3']) manager.setTabTopic(id, A);
+      state.updateTerminal('t3', { attention: 'error' });
+      await frame();
+      expect(bar()).toEqual(['[Auth]', 't3', 't1', 't2']);
+    });
+
+    test('a result nobody has read comes next, behind the waiting sessions; read, it falls back', async () => {
+      seedTopic();
+      state.updateTerminal('t4', { attention: 'result' });
+      await frame();
+      expect(bar()).toEqual(['[Auth]', 't4', 't1', 't2', 't3']);
+      state.updateTerminal('t3', ask);
+      await frame();
+      expect(bar()).toEqual(['[Auth]', 't3', 't4', 't1', 't2']);
+      state.updateTerminal('t2', { attention: 'result' });
+      await frame();
+      expect(bar()).toEqual(['[Auth]', 't3', 't4', 't2', 't1']); // both unread: their order holds
+      state.updateTerminal('t4', { attention: null });
+      await frame();
+      expect(bar()).toEqual(['[Auth]', 't3', 't2', 't4', 't1']);
+    });
+
+    test('a plain terminal and the sessions outside any topic do not move', async () => {
+      seedTab('t0', { mode: 'chat' }); seedTab('t9', { mode: 'chat' });
+      seedTopic();
+      seedTab('t5', { isBasic: true });
+      manager.setTabTopic('t5', A);
+      expect(bar()).toEqual(['t0', 't9', '[Auth]', 't1', 't2', 't3', 't4', 't5']);
+      state.updateTerminal('t5', { attention: 'input' });
+      state.updateTerminal('t9', ask);
+      await frame();
+      expect(bar()).toEqual(['t0', 't9', '[Auth]', 't1', 't2', 't3', 't4', 't5']);
+      expect(manager._sortTopicRows()).toBe(false);
+    });
+
+    test('not while a tab is dragged: the drag ends, then the waiting session moves', async () => {
+      seedTopic();
+      manager._draggedTab = tabEl('t2');
+      state.updateTerminal('t4', ask);
+      await frame();
+      expect(bar()).toEqual(['[Auth]', 't1', 't2', 't3', 't4']);
+      manager._draggedTab = null;
+      expect(manager._sortTopicRows()).toBe(true);
+      expect(bar()).toEqual(['[Auth]', 't4', 't1', 't2', 't3']);
+      expect(manager._sortTopicRows()).toBe(false); // nothing left to move
+    });
+  });
+
+  describe('a session pinned in a topic', () => {
+    const frame = () => new Promise(r => setTimeout(r, 0));
+    const ask = { pendingPermission: { tool: 'AskUserQuestion' } };
+    /** Auth: t1 to t4; Billing: t5; t0 in no topic. */
+    const seed = () => {
+      seedTab('t0', { mode: 'chat' });
+      for (const id of ['t1', 't2', 't3', 't4']) { seedTab(id, { mode: 'chat' }); manager.setTabTopic(id, A); }
+      seedTab('t5', { mode: 'chat' }); manager.setTabTopic('t5', B);
+    };
+
+    test('leads its row, ahead of the others, even those waiting on the user', async () => {
+      seed();
+      manager.setTabPinned('t3', true);
+      expect(bar()).toEqual(['t0', '[Auth]', 't3', 't1', 't2', 't4', '[Billing]', 't5']);
+      state.updateTerminal('t4', ask);
+      await frame();
+      expect(bar()).toEqual(['t0', '[Auth]', 't3', 't4', 't1', 't2', '[Billing]', 't5']);
+    });
+
+    test('shows with its topic only, and counts in its chip', () => {
+      seed();
+      manager.setTabPinned('t3', true);
+      manager.setActiveTerminal('t5');
+      expect(chips()).toEqual(['Auth', 'Billing*', 'No topic']);
+      expect(shownIds()).toEqual(['t5']);
+      manager.setActiveTerminal('t0');
+      expect(shownIds()).toEqual(['t0']);
+      // Reaching it opens its topic.
+      manager.setActiveTerminal('t3');
+      expect(chips()).toEqual(['Auth*', 'Billing', 'No topic']);
+      expect(shownIds()).toEqual(['t3', 't1', 't2', 't4']);
+      const count = document.querySelector('#topic-bar .tab-group-label[data-topic-id="a"] .topic-chip-count');
+      expect(count.textContent).toBe('4');
+    });
+
+    test('unpinned, it falls back among the others', () => {
+      seed();
+      manager.setTabPinned('t4', true);
+      expect(bar()).toEqual(['t0', '[Auth]', 't4', 't1', 't2', 't3', '[Billing]', 't5']);
+      manager.setTabPinned('t4', false);
+      expect(bar()).toEqual(['t0', '[Auth]', 't4', 't1', 't2', 't3', '[Billing]', 't5']);
+      expect(tabEl('t4').classList.contains('pinned-tab')).toBe(false);
+    });
+
+    test('out of its topic it joins the pinned zone; from that zone it joins a topic, at the head of its row', () => {
+      seed();
+      manager.setTabPinned('t3', true);
+      manager.setTabTopic('t3', null);
+      expect(bar()).toEqual(['t3', 't0', '[Auth]', 't1', 't2', 't4', '[Billing]', 't5']);
+      seedTab('t6', { mode: 'chat' }); manager.setTabTopic('t6', B);
+      manager.setTabTopic('t3', B);
+      expect(bar()).toEqual(['t0', '[Auth]', 't1', 't2', 't4', '[Billing]', 't3', 't5', 't6']);
+      expect(tabEl('t3').classList.contains('pinned-tab')).toBe(true);
+      expect(chips()[0]).toMatch(/^Auth/); // Billing was not pulled to the start
+    });
+  });
+
+  describe("the group's colour, its chip dragged, and Ctrl+P", () => {
+    /** Drag events jsdom does not make: a target, a pointer side, a dataTransfer. */
+    const dragEvent = (type, el, side = 'left') => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      const rect = { left: 0, width: 100 };
+      el.getBoundingClientRect = () => rect;
+      ev.clientX = side === 'left' ? 10 : 90;
+      ev.dataTransfer = { setData() {}, effectAllowed: '', dropEffect: '' };
+      return ev;
+    };
+    const label = (id) => document.querySelector(`.tab-group-label[data-topic-id="${id}"]`);
+    const drag = (fromLabel, onto, side) => {
+      fromLabel.dispatchEvent(dragEvent('dragstart', fromLabel));
+      onto.dispatchEvent(dragEvent('dragover', onto, side));
+      onto.dispatchEvent(dragEvent('drop', onto, side));
+      fromLabel.dispatchEvent(dragEvent('dragend', fromLabel));
+    };
+
+    test('the menu leads with the palette, the current colour marked; a pick recolours every tab', () => {
+      seedTab('t1'); seedTab('t2');
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', A);
+      manager._showTopicGroupMenu({ preventDefault() {}, stopPropagation() {}, clientX: 0, clientY: 0 }, 'a');
+      const swatches = [...document.querySelectorAll('.context-menu .context-menu-swatch')];
+      expect(swatches.map((b) => b.dataset.swatch)).toEqual(topics.COLORS);
+      expect(swatches.filter((b) => b.classList.contains('selected')).map((b) => b.dataset.swatch)).toEqual(['blue']);
+      expect(swatches.find((b) => b.dataset.swatch === 'purple').title).toBe('Violet');
+      // The colours lead, then the actions.
+      expect(document.querySelector('.context-menu').firstElementChild.classList.contains('context-menu-swatches')).toBe(true);
+
+      swatches.find((b) => b.dataset.swatch === 'green').click();
+      expect(state.getTerminal('t1').topic).toEqual({ ...A, color: 'green' });
+      expect(state.getTerminal('t2').topic).toEqual({ ...A, color: 'green' });
+      expect(label('a').dataset.topicColor).toBe('green');
+      expect(manager.recolorTopic('a', 'mauve')).toBe(false);
+    });
+
+    test('the context menu draws the row and a click picks', () => {
+      const { showContextMenu, hideContextMenu } = require('../../src/renderer/ui/components/ContextMenu');
+      const onPick = jest.fn();
+      showContextMenu({ x: 0, y: 0, items: [{ label: 'Colour', swatches: [{ id: 'blue', title: 'Blue', selected: true }, { id: 'red', title: 'Red' }], onPick }] });
+      const swatches = [...document.querySelectorAll('.context-menu-swatch')];
+      expect(swatches.map((b) => [b.dataset.topicColor, b.getAttribute('aria-pressed')])).toEqual([['blue', 'true'], ['red', 'false']]);
+      swatches[1].click();
+      expect(onPick).toHaveBeenCalledWith('red', undefined);
+      hideContextMenu();
+    });
+
+    test('a group dragged by its chip moves whole, beside a lone tab or past another group, never into it', () => {
+      for (const id of ['t1', 't2', 't3', 't4', 't5']) manager._setupTabDragDrop(seedTab(id));
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', A);
+      manager.setTabTopic('t4', B);
+      manager.setTabTopic('t5', B);
+      expect(bar()).toEqual(['[Auth]', 't1', 't2', 't3', '[Billing]', 't4', 't5']);
+
+      // After the lone tab.
+      drag(label('a'), tabEl('t3'), 'right');
+      expect(bar()).toEqual(['t3', '[Auth]', 't1', 't2', '[Billing]', 't4', 't5']);
+      // Dropped on the middle of another group: past it, whole.
+      drag(label('a'), tabEl('t4'), 'right');
+      expect(bar()).toEqual(['t3', '[Billing]', 't4', 't5', '[Auth]', 't1', 't2']);
+      drag(label('a'), label('b'), 'left');
+      expect(bar()).toEqual(['t3', '[Auth]', 't1', 't2', '[Billing]', 't4', 't5']);
+      // Onto itself: nothing.
+      drag(label('a'), tabEl('t2'), 'right');
+      expect(bar()).toEqual(['t3', '[Auth]', 't1', 't2', '[Billing]', 't4', 't5']);
+      // The topics are unchanged: a group move is a move.
+      expect(manager.listTopics().map((tp) => [tp.id, tp.tabIds])).toEqual([['a', ['t1', 't2']], ['b', ['t4', 't5']]]);
+      expect(document.querySelector('.dragging')).toBeNull();
+    });
+
+    test('a pinned tab keeps its zone', () => {
+      manager._setupTabDragDrop(seedTab('t1', { pinned: true }));
+      manager._setupTabDragDrop(seedTab('t2'));
+      tabEl('t1').classList.add('pinned-tab');
+      manager.setTabTopic('t2', A);
+      drag(label('a'), tabEl('t1'), 'left');
+      expect(bar()).toEqual(['t1', '[Auth]', 't2']);
+    });
+
+    test("Ctrl+P offers the active tab's topic actions", () => {
+      seedTab('t1', { name: 'Signup' }); seedTab('t2');
+      manager.setTabTopic('t2', B);
+      state.setActiveTerminal('t1');
+      jest.doMock('../../src/renderer/ui/components/TerminalManager', () => ({
+        listTopics: () => manager.listTopics(),
+        setTabTopic: (id, topic) => manager.setTabTopic(id, topic),
+        newTopicFromTab: (id) => manager._newTopicFromTab(id),
+      }));
+      const { getBuiltinCommands } = require('../../src/renderer/features/QuickPicker');
+      const cmds = getBuiltinCommands().filter((c) => c.id.startsWith('cmd-topic-'));
+      expect(cmds.map((c) => [c.label, c.hint])).toEqual([['Add to topic “Billing”', 'Signup'], ['New topic from this tab…', 'Signup']]);
+      cmds[0].action();
+      expect(state.getTerminal('t1').topic).toEqual({ ...B, color: 'blue' });
+    });
+  });
+});
