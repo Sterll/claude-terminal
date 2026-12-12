@@ -2480,6 +2480,31 @@ body.compact-projects .project-item:not(.active):hover {
   text-overflow: ellipsis;
 }
 
+/* A row with a second, muted line under its label (`detail`). That line
+   says why and where (the "your turn" list): wider, so it is not cut first. */
+.context-menu:has(.context-menu-detail) {
+  max-width: 440px;
+}
+
+.context-menu-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.context-menu-text .context-menu-label {
+  flex: none;
+}
+
+.context-menu-detail {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+}
+
 /* Shortcut badge */
 .context-menu-shortcut {
   font-size: 11px;

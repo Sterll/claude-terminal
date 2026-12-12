@@ -13,7 +13,7 @@ const {
   normalizeKey
 } = require('../../features/KeyboardShortcuts');
 const { isUnsafeAccelerator } = require('../../../shared/global-shortcuts');
-const { SPLIT_SHORTCUTS } = require('../components/terminal/keyBindings');
+const { SPLIT_SHORTCUTS, NEXT_WAITING_SHORTCUT } = require('../components/terminal/keyBindings');
 
 const DEFAULT_SHORTCUTS = {
   openSettings: { key: 'Ctrl+,', labelKey: 'shortcuts.openSettings' },
@@ -25,7 +25,8 @@ const DEFAULT_SHORTCUTS = {
   // Not Ctrl+Shift+\ as first planned: e.key is '|' under Shift on QWERTY, so
   // that binding could never match, and AZERTY needs AltGr to type a backslash.
   splitRight: { key: SPLIT_SHORTCUTS.splitRight, labelKey: 'shortcuts.splitRight' },
-  splitDown: { key: SPLIT_SHORTCUTS.splitDown, labelKey: 'shortcuts.splitDown' }
+  splitDown: { key: SPLIT_SHORTCUTS.splitDown, labelKey: 'shortcuts.splitDown' },
+  nextWaiting: { key: NEXT_WAITING_SHORTCUT, labelKey: 'shortcuts.nextWaiting' }
 };
 
 const GLOBAL_SHORTCUTS = {
@@ -501,6 +502,10 @@ class ShortcutsManager extends BasePanel {
     };
     registerShortcut(this.getShortcutKey('splitRight'), split('right'), { global: true });
     registerShortcut(this.getShortcutKey('splitDown'), split('bottom'), { global: true });
+
+    // Global, from a chat's composer too, and from any screen: the session it
+    // opens brings the sessions screen up (TerminalManager.revealTab).
+    registerShortcut(this.getShortcutKey('nextWaiting'), () => this._ctx.TerminalManager.nextWaiting(), { global: true });
   }
 
   destroy() {
