@@ -3969,9 +3969,24 @@ class TerminalManager extends BaseComponent {
   // its topic. Unreadable, it is never written over (CLAUDE.md, "A parse
   // failure must abort"): resuming then simply opens outside any topic.
 
-  async _loadSessionTopics() {
-    if (this._topicsCache) return this._topicsCache;
-    if (this._topicsUnreadable) return null;
+  /**
+   * The store, read once. The read itself is what is cached, not only its
+   * result: closing a topic, Close All and Close Others close their tabs in
+   * one synchronous loop, and each close notes its conversation's topic, so
+   * caching only the result started one read per tab, each answered with an
+   * object of its own, and the last write dropped what the others noted.
+   * @returns {Promise<object|null>} null when the file is unreadable
+   */
+  _loadSessionTopics() {
+    if (this._topicsCache) return Promise.resolve(this._topicsCache);
+    if (this._topicsUnreadable) return Promise.resolve(null);
+    if (!this._topicsLoad) {
+      this._topicsLoad = this._readSessionTopics().finally(() => { this._topicsLoad = null; });
+    }
+    return this._topicsLoad;
+  }
+
+  async _readSessionTopics() {
     const file = this._path.join(window.electron_nodeModules.os.homedir(), '.claude-terminal', 'session-topics.json');
     let raw;
     try {
@@ -4015,10 +4030,26 @@ class TerminalManager extends BaseComponent {
     } else {
       return;
     }
+    await this._writeSessionTopics(topics);
+  }
+
+  /**
+   * Write the store, one write at a time. Every note changes the one cached
+   * object, so a write that has not started yet already carries the notes
+   * made after it was asked for: those join it rather than queue another.
+   */
+  _writeSessionTopics(topics) {
+    if (this._topicsWriteQueued) return this._topicsWriteQueued;
     const file = this._path.join(window.electron_nodeModules.os.homedir(), '.claude-terminal', 'session-topics.json');
-    try {
-      await require('../../utils/fs-async').atomicWrite(file, JSON.stringify(topics, null, 2), { backup: false });
-    } catch { /* the next close writes it again */ }
+    const write = async () => {
+      this._topicsWriteQueued = null;
+      try {
+        await require('../../utils/fs-async').atomicWrite(file, JSON.stringify(topics, null, 2), { backup: false });
+      } catch { /* the next close writes it again */ }
+    };
+    this._topicsWriteQueued = (this._topicsWriting || Promise.resolve()).then(write);
+    this._topicsWriting = this._topicsWriteQueued;
+    return this._topicsWriteQueued;
   }
 
   /**

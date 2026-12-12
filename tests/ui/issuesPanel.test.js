@@ -455,7 +455,7 @@ describe('starting a session from a ticket', () => {
   test('the options: the opened project first, and no branch or move the tracker cannot back', async () => {
     await startSetup();
     const dialog = root.querySelector('.issues-start');
-    expect([...dialog.querySelectorAll('option')].map((o) => o.value)).toEqual(['p-acme', 'p-other']);
+    expect([...dialog.querySelectorAll('.issues-start-project option')].map((o) => o.value)).toEqual(['p-acme', 'p-other']);
     expect(dialog.querySelector('.issues-start-branch')).toBeNull(); // the tracker names no branch
     expect(dialog.querySelector('.issues-start-move')).toBeNull(); // nor has an "in progress" state
   });
@@ -473,8 +473,8 @@ describe('starting a session from a ticket', () => {
     expect(opts.draftPrompt).toContain('# #2: Document the adapter contract');
     expect(opts.draftPrompt).toContain('Repository: acme/site');
     expect(opts.draftPrompt).not.toContain('Team:'); // the repository is not called a team
-    // Keyed on the ticket, so a second session from it joins the same topic.
-    expect(opts.topic).toEqual({ id: expect.stringMatching(/^ticket:fake-.*:#2$/), name: '#2 Document the adapter contract' });
+    // No topic open anywhere: the session does not start one.
+    expect(opts.topic).toBeNull();
     expect(opts.worktree).toBeNull();
     expect(root.querySelector('.issues-start')).toBeNull();
   });
@@ -494,17 +494,55 @@ describe('starting a session from a ticket', () => {
     expect(opts.worktree).toEqual({ ref: 'fake:#2', connectionId: expect.stringMatching(/^fake-/), issue: expect.objectContaining({ key: '#2' }) });
   });
 
-  test('the topic: its own, or one already open', async () => {
-    await startSetup({ worktree: true });
-    expect(root.querySelector('.issues-start-topic')).toBeNull(); // no topic open: nothing to pick
-    root.querySelector('.issues-start .btn-secondary')?.click();
-    await startSetup({ worktree: true, topics: [{ id: 'tp1', name: 'Checkout', color: 'green' }, { id: 'tp2', name: 'Docs' }] });
-    const select = root.querySelector('.issues-start-topic');
-    expect([...select.options].map((o) => o.textContent)).toEqual(['Its own: #2 Document the adapter contract', 'Checkout', 'Docs']);
-    select.value = 'tp1';
+  const topicLabel = () => root.querySelector('.issues-start-topic').selectedOptions[0].textContent;
+  const confirmTopic = async () => {
     root.querySelector('[data-action="start-confirm"]').click();
     await flush();
-    expect(deps.startSession.mock.calls[0][1].topic).toEqual({ id: 'tp1', name: 'Checkout', color: 'green' });
+    return deps.startSession.mock.calls.at(-1)[1].topic;
+  };
+
+  test('the topic: its own, none, or one already open', async () => {
+    await startSetup({ worktree: true, topics: [
+      { id: 'tp1', name: 'Checkout', color: 'green', projectIds: ['p-acme'] },
+      { id: 'tp2', name: 'Docs', projectIds: ['p-other'] },
+    ] });
+    const select = root.querySelector('.issues-start-topic');
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Its own: #2 Document the adapter contract', t('topics.noTopic'), 'Checkout', 'Docs']);
+    select.value = 'tp1';
+    select.dispatchEvent(new Event('change'));
+    expect(await confirmTopic()).toEqual({ id: 'tp1', name: 'Checkout', color: 'green' });
+  });
+
+  test('no topic by default in a project that has none, so the first ticket session does not bring up the topics bar', async () => {
+    await startSetup({ worktree: true });
+    expect(topicLabel()).toBe(t('topics.noTopic'));
+    expect(await confirmTopic()).toBeNull();
+  });
+
+  test("its own topic by default where topics are in use, and it follows the project picked", async () => {
+    await startSetup({ worktree: true, topics: [{ id: 'tp2', name: 'Docs', projectIds: ['p-other'] }] });
+    // The opened project, acme, has no topic.
+    expect(topicLabel()).toBe(t('topics.noTopic'));
+    const project = root.querySelector('.issues-start-project');
+    project.value = 'p-other';
+    project.dispatchEvent(new Event('change'));
+    expect(topicLabel()).toBe('Its own: #2 Document the adapter contract');
+    // Keyed on the ticket, so a second session from it joins the same topic.
+    expect(await confirmTopic()).toEqual({ id: expect.stringMatching(/^ticket:fake-.*:#2$/), name: '#2 Document the adapter contract' });
+  });
+
+  test('a topic picked by hand is kept when the project changes', async () => {
+    await startSetup({ worktree: true, topics: [{ id: 'tp2', name: 'Docs', projectIds: ['p-other'] }] });
+    const select = root.querySelector('.issues-start-topic');
+    select.value = ':own';
+    select.dispatchEvent(new Event('change'));
+    const project = root.querySelector('.issues-start-project');
+    project.value = 'p-other';
+    project.dispatchEvent(new Event('change'));
+    project.value = 'p-acme';
+    project.dispatchEvent(new Event('change'));
+    expect(topicLabel()).toBe('Its own: #2 Document the adapter contract');
+    expect((await confirmTopic()).id).toMatch(/^ticket:/);
   });
 
   test('unticking the worktree brings back checking the branch out here', async () => {
