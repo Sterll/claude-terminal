@@ -319,6 +319,39 @@ describe('toolRegistry / result renderers', () => {
   });
 });
 
+describe('toolRegistry / a message sent to another session (tab_send)', () => {
+  const SEND = 'mcp__claude-terminal__tab_send';
+  const terminals = require('../../src/renderer/state/terminals.state');
+  const host = (html) => { const el = document.createElement('div'); el.innerHTML = html; return el.querySelector('details.chat-relayed-report'); };
+
+  afterEach(() => { terminals.terminalsState.set({ ...terminals.terminalsState.get(), terminals: new Map() }); });
+
+  test('live, it is drawn as the message it is, folded, to the open tab it went to', () => {
+    terminals.terminalsState.set({ ...terminals.terminalsState.get(), terminals: new Map([[7, { tabId: 'tab-7', mode: 'chat', name: 'Split the export' }]]) });
+    const el = host(renderToolCardHtml(SEND, { tabId: 'tab-7', content: 'The review is in.\n\nFix `F1` first.' }));
+    expect(el.dataset.kind).toBe('sent');
+    expect(el.open).toBe(false);
+    expect(el.querySelector('.chat-relayed-kind').textContent).toBe('To');
+    expect(el.querySelector('.chat-relayed-from').textContent).toBe('Split the export');
+    expect(el.querySelector('.chat-relayed-title').textContent).toBe('The review is in.');
+    expect(el.querySelector('.chat-msg-content').textContent).toContain('Fix F1 first.');
+  });
+
+  test('once answered, named after the answer (the tab may have closed), and marked when nothing went', () => {
+    const sent = host(renderToolResultHtml(SEND, 'Sent to tab tab-7 (chat): "Split the \\"export\\"".', { tabId: 'tab-7', content: 'Go on' }));
+    expect(sent.querySelector('.chat-relayed-from').textContent).toBe('Split the "export"');
+    expect(sent.dataset.failed).toBeUndefined();
+
+    const unnamed = host(renderToolResultHtml(SEND, 'Sent to tab tab-7 (chat).', { tabId: 'tab-7', content: 'Go on' }));
+    expect(unnamed.querySelector('.chat-relayed-from').textContent).toBe('another tab');
+
+    const refused = host(renderToolResultHtml(SEND, 'Tab not found: tab-7. Use tab_list to see available tabs.', { tabId: 'tab-7', content: 'Go on' }));
+    expect(refused.dataset.failed).toBe('true');
+    expect(refused.querySelector('.chat-relayed-kind').textContent).toBe('Not sent');
+    expect(refused.querySelector('.chat-relayed-error').textContent).toBe('Tab not found: tab-7. Use tab_list to see available tabs.');
+  });
+});
+
 describe('toolRegistry / misc', () => {
   test('formatToolName wraps plain tool names', () => {
     expect(formatToolName('Read')).toContain('Read');

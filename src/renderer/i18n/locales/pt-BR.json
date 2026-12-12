@@ -5953,5 +5953,12 @@
   },
   "ticketSessions": {
     "worktreeFailed": "Não foi possível abrir o worktree do ticket"
+  },
+  "sessionMessages": {
+    "from": "De",
+    "to": "Para",
+    "notSent": "Não enviado",
+    "otherSession": "outra sessão",
+    "otherTab": "outra aba"
   }
 }

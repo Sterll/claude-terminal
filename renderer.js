@@ -123,6 +123,7 @@ const ModalComponent = require('./src/renderer/ui/components/Modal');
 const WhatsNew = require('./src/renderer/ui/components/WhatsNew');
 const { createFileLinkHistory } = require('./src/renderer/features/FileLinkHistory');
 const { ticketForNewTab } = require('./src/renderer/features/mcpTabTicket');
+const { messageForTab: sessionMessageFor } = require('./src/renderer/ui/components/chat/sessionMessages');
 const Discovery = require('./src/renderer/services/discovery');
 const { MemoryEditor, GitChangesPanel, ShortcutsManager, SettingsPanel, SkillsAgentsPanel, PluginsPanel, MarketplacePanel, McpPanel, CloudPanel, ConnectivityPanel, WorkspacePanel, ErrorLogPanel, FilesPanel, ArtifactsPanel, CostPanel } = require('./src/renderer/ui/panels');
 // Not re-exported by the panels index: ConnectivityPanel embeds it as a sub-tab,
@@ -1753,6 +1754,16 @@ if (api.mcpTab) {
         ? data.skipPermissions
         : !!settingsState.get().skipPermissions;
 
+      // Its first message is the calling session's, not the user's: framed
+      // with who sent it (chat/sessionMessages.js), like every later one.
+      const brief = mode === 'chat' && data.prompt
+        ? sessionMessageFor(data.prompt, {
+          to: { data: { mode } },
+          from: data.callerTabId ? TerminalManager.getTabByTabId(data.callerTabId) : null,
+          fromTabId: data.callerTabId,
+        })
+        : null;
+
       // In the background: an agent's tab never takes the user off theirs,
       // nor off the project on screen, nor out of the field they type in.
       await TerminalManager.createTerminal(project, {
@@ -1762,7 +1773,7 @@ if (api.mcpTab) {
         background: true,
         // A name the agent gave is kept: the first message does not rename it.
         ...(data.name ? { name: data.name, nameCustom: true } : {}),
-        ...(mode === 'chat' && data.prompt ? { initialPrompt: data.prompt } : {}),
+        ...(brief ? { initialPrompt: brief } : {}),
         ...(ticket.link ? { initialTickets: [ticket.link] } : {}),
       });
 
@@ -1796,11 +1807,19 @@ if (api.mcpTab) {
   api.mcpTab.onSend((data) => {
     const requestId = data.requestId;
     try {
-      // A send can put a chat session on hold until the next message reaches
-      // it (`hold`: why, in a line), named after the tab that sent it
+      // To a chat tab it goes framed as the sending session's message
+      // (chat/sessionMessages.js): the session reading it knows the user did
+      // not write it, and the chat draws it apart from the user's prompts.
+      const content = sessionMessageFor(data.content, {
+        to: TerminalManager.getTabByTabId(data.tabId),
+        from: data.callerTabId ? TerminalManager.getTabByTabId(data.callerTabId) : null,
+        fromTabId: data.callerTabId,
+      });
+      // A send can also put a chat session on hold until the next message
+      // reaches it (`hold`: why, in a line), named after the tab that sent it
       // (`callerTabId`, stamped by that session's hook, main/services/SessionCallerStamp.js).
       const hold = typeof data.hold === 'string' && data.hold.trim() ? { reason: data.hold, by: data.callerTabId || null } : null;
-      const result = TerminalManager.sendToTab(data.tabId, data.content, { background: true, ...(hold ? { hold } : {}) });
+      const result = TerminalManager.sendToTab(data.tabId, content, { background: true, ...(hold ? { hold } : {}) });
       _writeTabResponse(requestId, result);
     } catch (e) {
       console.error('[MCP Tab] send error:', e);
