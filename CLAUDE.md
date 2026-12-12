@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 384 test files)
+npm test                 # Run Jest tests (jsdom, 386 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -101,14 +101,14 @@ Electron Renderer Process (Browser)
 ├── src/renderer/services/           # 31 services + modular markdown renderer + mention sources
 ├── src/renderer/ui/companion/       # Claude companion desk pet: ClaudeCompanion (behaviour), sprite (pixel art, colours, accessories, props), sound (Web Audio), prompt (the first-launch question)
 ├── src/renderer/ambience/           # App themes: ThemeEngine, animated scenes (canvas), palette derivation, procedural ambient sound
-├── src/renderer/ui/components/      # 31 UI components
+├── src/renderer/ui/components/      # 32 UI components
 ├── src/renderer/ui/panels/          # 28 UI panels
 ├── src/renderer/features/           # Keyboard shortcuts, quick picker, drag-drop
 ├── src/renderer/events/             # Claude event bus (hook + scraping providers)
 ├── src/renderer/workflow-fields/    # 14 custom UI fields for workflow nodes
 ├── src/renderer/workflow-triggers/  # 12 trigger types (definition + configurator)
 ├── src/renderer/viewers/            # PDF viewer + 3D (three.js) viewer
-├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5091 keys each)
+├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5097 keys each)
 └── src/renderer/utils/              # DOM, color, format, paths, icons, syntax highlighting, editor launch, projectFs (local/remote fs facade), nestedRepos (sub-folder repositories of a folder project and the one picked), focusGuard (keeps the user's focus and caret across a tab update an agent made)
 
 Project Types (Plugin System)
@@ -207,7 +207,7 @@ Remote UI (PWA for mobile)
 | `SessionBriefService.js` | The chat's session brief: what a conversation is for, where it stands, what was decided, what to know before carrying on. Written by Haiku (`ChatService.runHaikuPrompt`) from the transcript, and only when the user asks, since each one is a model call. The transcript is condensed first: prompts and replies kept, one line per tool call, tool output and thinking dropped, the user's `AskUserQuestion` answers and `ExitPlanMode` plans kept because they are decisions, and the middle elided past ~60k characters, never the ends. Cached per session in `session-briefs/` with a cursor into the transcript (last uuid + messages after it), so reopening costs nothing and says how many messages came since, and an update sends the previous brief plus those messages only. A cursor the transcript no longer contains, after a rewind, means a full read. `status()` runs at every turn end of the visible tab, so it never parses the whole transcript: nothing at all without a cached brief, and the last 400 messages with one (a cursor older than that is reported as "400+") |
 | `IssueTrackerService.js` | Ticket tracker connections. A connection is an adapter from `src/main/issue-trackers/` plus a personal API key; the key goes to the OS credential store (one keychain account per connection) and `issue-trackers.json` keeps the workspace and user, never the key. A key is checked with the provider (`whoAmI`) before anything is stored, reconnecting a workspace replaces its key rather than adding a twin, and an unreadable store is refused, not reset |
 | `IssueLinkService.js` | Which tickets belong to which Claude session, in `issue-links.json` keyed by session. A link is `linked`, `suggested` (automatic detection, waiting for the user's yes in the chat) or `dismissed` (said no, or unlinked: detection never proposes it again for that session, only an explicit link brings it back). A chat tab has no CLI session id before its first message, so it starts under a provisional `tab:<id>` key that `rekey` moves to the real id; a fork `copy`s its parent's links. Every change is broadcast as `issue-links-changed` |
-| `IssueDetectionService.js` | Automatic ticket detection, which only ever *suggests* (`IssueLinkService.suggest`): the user answers in a card in the conversation. Reads a tracker's own MCP tool calls in chat sessions (subscribed to `ChatService.addEventListener`, each `tool_use` paired with its `tool_result` since a creation's key is only in the result) and in terminal sessions (the `PostToolUse` hook, forwarded by `HookEventServer`); typed prompts (the `UserPromptSubmit` hook for terminals, the renderer for chats, since only it knows the typed text apart from resolved mentions); and the branch name and PR title the Git tab reads. Claude's own prose is never read. A key is suggested only once the tracker confirms the ticket exists, and never when the session already linked or dismissed it |
+| `IssueDetectionService.js` | Automatic ticket detection, which *suggests* (`IssueLinkService.suggest`): the user answers in a card in the conversation. The exception is a ticket Claude creates through a tracker tool, linked to its session at once (`IssueLinkService.link`), since that session is where it came from. Reads a tracker's own MCP tool calls in chat sessions (subscribed to `ChatService.addEventListener`, each `tool_use` paired with its `tool_result` since a creation's key is only in the result) and in terminal sessions (the `PostToolUse` hook, forwarded by `HookEventServer`); typed prompts (the `UserPromptSubmit` hook for terminals, the renderer for chats, since only it knows the typed text apart from resolved mentions); and the branch name and PR title the Git tab reads. Claude's own prose is never read. A key is suggested or linked only once the tracker confirms the ticket exists, and never when the session already linked or dismissed it |
 | `McpService.js` | MCP server child process spawning with env vars, force-kill via taskkill |
 | `MarketplaceService.js` | Skill marketplace (`skills.sh/api/search`), git clone install, caching (5-30 min TTL) |
 | `McpRegistryService.js` | MCP server registry browsing (`registry.modelcontextprotocol.io/v0.1`), pagination, caching |
@@ -386,7 +386,7 @@ Base class `State.js`: observable, `subscribe()`, batched notifications via `req
 
 ### UI Components (`src/renderer/ui/components/`)
 
-`ProjectList`, `ProjectBar`, `TerminalManager`, `ChatView`, `FileExplorer`, `FileViewer`, `Modal`, `CustomizePicker`, `QuickActions`, `ContextMenu`, `Tab`, `Toast`, `ClaudeMdSuggestionModal`, `AccountMenu`, `AccountSwitchModal`, `accountSwitchCarry`, `AccountLoginModal`, `TranscriptPruner`, `WhatsNew`, `ControlTowerIncidents`, `usageChip`, `accountUsage`, `RemoteProjectModal`, `RemoteHostBadge`, `ticketsSettings`, `AmbiencePopover`, `NewProjectModal`, `EmptyState`, `ProjectImportModal`, `GitHubConnectModal`, `terminalShellSettings`.
+`ProjectList`, `ProjectBar`, `TerminalManager`, `ChatView`, `FileExplorer`, `FileViewer`, `Modal`, `CustomizePicker`, `QuickActions`, `ContextMenu`, `Tab`, `Toast`, `ClaudeMdSuggestionModal`, `AccountMenu`, `AccountSwitchModal`, `accountSwitchCarry`, `AccountLoginModal`, `TranscriptPruner`, `WhatsNew`, `ControlTowerIncidents`, `usageChip`, `accountUsage`, `RemoteProjectModal`, `RemoteHostBadge`, `ticketsSettings`, `AmbiencePopover`, `NewProjectModal`, `EmptyState`, `ProjectImportModal`, `GitHubConnectModal`, `terminalShellSettings`, `settingsSearchMatching`.
 
 `NewProjectModal` is "New project" in one screen: source (existing folder / create / clone / template), name, location, a type chip row preselected from the folder's content (`utils/newProject.js` `detectProjectType`), colour and group, the per-type fields behind "More options", and "start a conversation right away". Everything that would make Create fail is checked as the user types (`validateDraft`), including a duplicate before a clone starts. The parent folder of the last creation is `projectsRootDir`, granted to the renderer at boot by `rendererSecurity` (never the home folder or a filesystem root, `isGrantableProjectsRoot`) and used as the folder dialog's `defaultPath`. A folder dropped on the projects list or the project bar opens it prefilled, then the folder dialog on that folder, since only the dialog grants a path. A project can carry its own picture as its glyph (Customize, Icon tab, "Image…"): `utils/projectImage.js` reads the file the dialog granted, crops it to a centred 96px square and stores it on the project as a small webp data: URL (`project.image`, `setProjectImage`), re-checked by `isSafeImage` before every render since projects.json is writable by other processes. `AmbiencePopover` is the titlebar's ambience button: theme strip, sound, animation, zen mode.
 
@@ -476,7 +476,7 @@ The dashboard has three sub-views, switched by `_dashViews` and rendered from `D
 ### Internationalization (`src/renderer/i18n/locales/`)
 
 - **Languages:** French (default), English (fallback), Spanish, Indonesian, Simplified Chinese, Brazilian Portuguese (`fr.json`, `en.json`, `es.json`, `id.json`, `zh-CN.json`, `pt-BR.json`)
-- **Keys:** 5091 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
+- **Keys:** 5097 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
 - **Loading:** only `en.json` is bundled eagerly, as the guaranteed-loaded fallback for `t()`; the others are fetched by `initI18n()`
 - **Detection:** auto-detect from `navigator.language`, `DEFAULT_LANGUAGE` is `fr`
 - **Usage:** `t('projects.openFolder')`, `t('key', { count: 5 })`, `data-i18n="..."` for static HTML
@@ -842,7 +842,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 384 unit test files (jsdom environment)
+npm test                    # Run all 386 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -851,7 +851,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 384 test files
+- **Framework:** Jest with jsdom, 386 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**
