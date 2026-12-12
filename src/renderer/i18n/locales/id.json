@@ -45,6 +45,14 @@
     "name": "Bahasa Indonesia",
     "code": "id"
   },
+  "sessionHold": {
+    "hold": "Ditahan oleh {name}",
+    "holdNoName": "Ditahan oleh sesi lain",
+    "resumes": "Sesi ini lanjut saat menerima pesan berikutnya, dari sesi itu atau darimu.",
+    "since": "sejak {time}",
+    "open": "Lihat",
+    "openTitle": "Buka {name}"
+  },
   "sessionWait": {
     "until": "Menunggu hingga {date}",
     "due": "Tanggalnya sudah tiba ({date})",
@@ -78,6 +86,16 @@
     "notifResumedTitle": "{name} dilanjutkan sendiri",
     "notifNoProject": "Proyeknya tidak lagi ada di Claude Terminal: buka kembali dari daftar sesi.",
     "late": "tiba saat aplikasi ditutup"
+  },
+  "sessionCron": {
+    "next": "Kirim berikutnya {date}",
+    "due": "Jatuh tempo: dikirim saat percakapan senggang",
+    "repeats": "Berulang",
+    "once": "Sekali",
+    "delete": "Hapus",
+    "tabTitleMany": "{count} kiriman terjadwal · {next}",
+    "notifTitle": "Kiriman terjadwal: {name}",
+    "notifNoProject": "Proyeknya tidak ada lagi di Claude Terminal: kiriman terjadwal dihapus."
   },
   "common": {
     "nothingMatches": "Tidak ada yang cocok",
@@ -1048,6 +1066,7 @@
       "rateLimited": "Terlalu banyak permintaan ke {provider}. Akan dicoba lagi sebentar lagi.",
       "network": "Tidak dapat menghubungi {provider}.",
       "notFound": "Tidak ditemukan di {provider}.",
+      "noConnection": "{provider} tidak lagi terhubung. Hubungkan kembali di pengaturan.",
       "provider": "{provider} mengembalikan galat: {message}",
       "openSettings": "Buka pengaturan",
       "updateFailed": "Tidak dapat mengubah {key}"
@@ -1322,6 +1341,8 @@
     "contextHandoffDesc": "Saat konteks chat melewati ambang di bawah, Claude menulis ringkasan serah terima di akhir giliran dan tab berlanjut di sesi baru yang dimulai dari ringkasan itu. Sesi sebelumnya tetap ada di riwayat. Subagen, dan giliran yang jauh melewati ambang sebelum selesai, dipadatkan oleh CLI sendiri, 10% di atas ambang.",
     "contextHandoffThreshold": "Ambang estafet (ribuan token)",
     "contextHandoffThresholdDesc": "500 berarti 500k token, minimum 50. Jaga di bawah jendela konteks model: jika terlalu dekat, pemadatan bawaan CLI terjadi lebih dulu.",
+    "idleCompact": "Padatkan percakapan yang menganggur",
+    "idleCompactDesc": "Percakapan di atas 100k token kehilangan cache prompt-nya setelah satu jam menganggur, dan pesan berikutnya membaca ulang seluruh riwayat dengan dua kali harga input. Pada menit ke-54 percakapan dipadatkan selagi cache masih hangat. Jika cache sudah kedaluwarsa, pesan berikutnya menunggu ringkasan yang ditulis Haiku dan membuka sesi baru di atasnya, atau percakapan dipadatkan dulu bila tugas latar belakang masih berjalan.",
     "chatHibernate": "Tidurkan percakapan yang tidak aktif (menit)",
     "chatHibernateDesc": "Tab chat yang tidak aktif selama ini menghentikan proses Claude Code-nya untuk membebaskan memori. Percakapan tetap tampil, dan pesan berikutnya melanjutkannya dari posisi terakhir. Tidak pernah berlaku untuk tab yang sedang dibuka, atau selama giliran, pertanyaan, atau tugas latar belakang masih berjalan. 0 berarti tidak pernah.",
     "chatSubagentEffort": "Effort subagen",
@@ -2238,6 +2259,13 @@
     "userActionCannotSend": "Beri tahu Claude",
     "waitingForAction": "Menunggu tindakanmu...",
     "userActionNotification": "Claude menunggu tindakanmu: {title}",
+    "userActionOutcomeDone": "Selesai",
+    "userActionOutcomeCannot": "Tidak bisa",
+    "userActionOutcomeNone": "Tidak ada jawaban",
+    "userActionReplyNote": "Catatanmu",
+    "userActionReplyReason": "Kendalanya",
+    "userActionShowSteps": "Tampilkan langkah",
+    "userActionHideSteps": "Sembunyikan langkah",
     "statusError": "Kesalahan",
     "toolRunning": "Menjalankan tool...",
     "welcomeMessage": "Ada yang bisa saya bantu?",
@@ -2392,6 +2420,17 @@
     "handoffRequested": "Konteks di {tokens}: ringkasan serah terima diminta",
     "handoffRequestedSwitch": "Ganti akun: ringkasan diminta ({tokens} konteks)",
     "handoffFailed": "Estafet tidak berhasil: percakapan tetap di sesi ini, dan tab ini tidak akan mencoba lagi.",
+    "compactedFromTo": "Percakapan dipadatkan, {before} → {after}",
+    "idleCompacted": "Menganggur selama {idle}: dipadatkan sebelum cache prompt kedaluwarsa, {before} → {after}",
+    "idleCompactedCold": "Menganggur selama {idle}, cache prompt kedaluwarsa: dipadatkan di tempat sebelum dikirim, {before} → {after}",
+    "idleCompactFailed": "Percakapan yang menganggur tidak dapat dipadatkan: tetap seperti semula.",
+    "idleCompactFailedSend": "Pemadatan tidak berhasil: pesan dikirim ke percakapan dengan seluruh riwayatnya.",
+    "idleCompactReplayed": "Dipadatkan otomatis: percakapan menganggur melewati cache prompt-nya",
+    "idleCompactReplayedFromTo": "Dipadatkan otomatis setelah percakapan menganggur, {before} → {after}",
+    "idleSummaryWriting": "Menganggur selama {idle}, cache prompt sudah kedaluwarsa: alih-alih membaca ulang percakapan {tokens} ini dengan harga penuh, Haiku meringkasnya dan pesan Anda membuka sesi baru di atas ringkasan itu...",
+    "idleSummaryFailed": "Ringkasan tidak kembali: pesan dikirim ke percakapan dengan seluruh riwayatnya.",
+    "idleResumeDivider": "Sesi baru · melanjutkan dari ringkasan percakapan {tokens} yang menganggur",
+    "idleResumeDividerAfter": "Sesi baru · dilanjutkan dari ringkasan setelah cache kedaluwarsa, {before} → {after}",
     "subagentContext": "Jendela konteks agen ini: {tokens} token",
     "slashCompact": "Ringkas riwayat percakapan",
     "slashClear": "Bersihkan percakapan",
@@ -2608,6 +2647,7 @@
       "empty": "Belum ada tiket yang ditautkan ke sesi ini. Tautkan satu, atau sebut dengan @tickets dalam pesan.",
       "unlink": "Lepaskan",
       "loadFailed": "Gagal memuat",
+      "notConnected": "Tidak terhubung",
       "sourceManual": "ditautkan manual",
       "sourceMention": "disebut dalam pesan",
       "sourceStart": "sesi dimulai dari tiket ini",
@@ -2644,7 +2684,8 @@
       "filterClear": "Hapus filter"
     },
     "tabTickets": "Tiket",
-    "mentionTickets": "Tiket"
+    "mentionTickets": "Tiket",
+    "mentionTicketsNoTracker": "Belum ada pelacak tiket yang terhubung. Hubungkan di Pengaturan, Tiket."
   },
   "hooks": {
     "consent": {
@@ -2967,8 +3008,41 @@
   "connectivity": {
     "tabTitle": "Konektivitas",
     "localTab": "Lokal",
-    "cloudTab": "Cloud",
+    "cloudTab": "Relay",
     "claudeTab": "claude.ai"
+  },
+  "cloudSessions": {
+    "localTab": "Di komputer ini",
+    "sectionTitle": "Sesi di claude.ai/code",
+    "sectionSubtitle": "Percakapan yang dimulai di web atau di aplikasi Claude. Lanjutkan di sini untuk meneruskannya di proyek lokal.",
+    "intro": "Melanjutkan sesi menjalankan claude --teleport di tab terminal: branch sesi diambil ke proyek dan percakapannya dibawa ke sini. Setelah itu sesi menjadi sesi lokal. Proyek tidak boleh memiliki perubahan yang belum di-commit.",
+    "running": "Sedang bekerja",
+    "waiting": "Menunggu Anda",
+    "openOnWeb": "Buka di claude.ai",
+    "continueHere": "Lanjutkan di komputer ini",
+    "signedOut": "Tidak ada login Claude untuk akun ini. Masuk dengan claude /login untuk melihat sesi claude.ai Anda.",
+    "unauthorized": "claude.ai menolak login akun ini. Masuk lagi dengan claude /login.",
+    "network": "claude.ai tidak dapat dihubungi.",
+    "unavailable": "Daftar sesi claude.ai tidak dapat dibaca.",
+    "terminalFallback": "Mengetik /teleport di tab terminal Claude menampilkan daftar yang sama.",
+    "retry": "Coba lagi",
+    "refresh": "Muat ulang",
+    "loading": "Memuat sesi claude.ai...",
+    "noRepo": "Proyek ini bukan salinan repositori GitHub, jadi sesi claude.ai tidak dapat dilanjutkan di sini.",
+    "emptyForRepo": "Tidak ada sesi claude.ai untuk {repo}.",
+    "otherRepos": "Sesi di repositori lain: {count}",
+    "noRepoGroup": "Tanpa repositori",
+    "noRepoGroupHint": "Buka di claude.ai",
+    "continuesIn": "Dilanjutkan di {project}",
+    "continueInLabel": "Lanjutkan di",
+    "cloneRepo": "Kloning repositori",
+    "cloneFirst": "Kloning repositori untuk melanjutkannya di sini",
+    "emptyAll": "Tidak ada sesi di claude.ai/code untuk akun ini.",
+    "truncated": "Hanya sesi terbaru yang ditampilkan.",
+    "onThisComputer": "Di komputer ini",
+    "resumeLocal": "Lanjutkan salinan di komputer ini",
+    "toggleWaiting": "Tampilan chat tersedia setelah sesi ini tersimpan di komputer ini, yaitu saat pesan pertama dikirim di sini.",
+    "unboundHeader": "Tanpa repositori: dapat dilanjutkan di proyek mana pun"
   },
   "claudeRemote": {
     "enable": "Kontrol Jarak Jauh (claude.ai)",
@@ -4751,9 +4825,10 @@
     "switchedQueuedResent": "Akun diganti. Pesan terakhir Anda tidak pernah sampai ke akun sebelumnya, jadi dikirim ulang.",
     "carryTitle": "Yang dibawa percakapan",
     "carrySummary": "Ringkasan",
-    "carrySummaryHint": "Ringkasan singkat tentang apa yang sudah dikerjakan, dengan detail lengkap tindakan yang terputus, lalu percakapan berlanjut dari sana. Riwayat lengkap tetap tersimpan di disk.",
+    "carrySummaryHint": "Ringkasan singkat tentang apa yang sudah dikerjakan, dengan detail tindakan yang terputus. Riwayat lengkap tetap tersimpan di disk.",
     "carryFull": "Seluruh riwayat",
-    "carryFullHint": "Akun baru tidak menyimpan apa pun dari percakapan ini di cache: giliran pertamanya membaca ulang {tokens} konteks tanpa cache, pemakaiannya setara puluhan giliran biasa.",
+    "carryFullHint": "Akun baru tidak menyimpan apa pun di cache: giliran pertamanya membaca ulang semuanya, pemakaiannya setara puluhan giliran biasa.",
+    "carryFullCost": "{tokens} tanpa cache",
     "switchSummaryWriting": "Pindah ke akun lain: menulis ringkasan percakapan ({tokens} konteks), dengan detail tindakan yang terputus...",
     "switchedOnSummary": "Akun diganti. Percakapan berlanjut dari ringkasan pada pesan Anda berikutnya.",
     "switchedOnSummaryResumed": "Akun diganti. Percakapan berlanjut dari ringkasan, dimulai dengan tindakan yang terputus.",
@@ -4779,8 +4854,12 @@
     "usageBoundTitle": "Pemakaian {name}, akun proyek ini. Klik untuk menggantinya.",
     "usageDefaultTitle": "Pemakaian {name}, akun default. Klik untuk menetapkan akun bagi proyek ini.",
     "switchWhileRunningTitle": "Ada sesi berjalan",
+    "switchWhileRunningOne": "Satu sesi terminal tetap memakai akun saat diluncurkan. Perubahan berlaku untuk sesi yang dimulai setelah ini.",
     "switchWhileRunning": "{count} sesi terminal tetap memakai akun saat diluncurkan. Perubahan berlaku untuk sesi yang dimulai setelah ini.",
+    "switchWhileRunningChat": "Percakapan yang sedang berjalan akan dimulai ulang pada akun baru dan melanjutkan dari tempat berhenti.",
     "switchWhileRunningChats": "{count} percakapan yang sedang berjalan akan dimulai ulang pada akun baru dan melanjutkan dari tempat berhenti.",
+    "moveTitle": "Pindah ke {account}",
+    "moveConfirm": "Ganti akun",
     "colorNone": "Tanpa warna",
     "chooseForProjectTitle": "Akun Claude",
     "chooseForProject": "Akun mana yang dipakai {project}? Bisa diubah nanti dari tabnya.",
@@ -5915,5 +5994,12 @@
   },
   "ticketSessions": {
     "worktreeFailed": "Tidak dapat membuka worktree tiket"
+  },
+  "sessionMessages": {
+    "from": "Dari",
+    "to": "Ke",
+    "notSent": "Tidak terkirim",
+    "otherSession": "sesi lain",
+    "otherTab": "tab lain"
   }
 }

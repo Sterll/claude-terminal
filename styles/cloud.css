@@ -1090,3 +1090,72 @@
   margin-top: 6px;
   line-height: 1.5;
 }
+
+/* ── Connectivity → claude.ai: sessions on claude.ai/code ──
+   Cards come from terminal/cloudSessions.js and share the resume dialog's
+   styling (projects.css); what is here is the grouping by repository. */
+.crp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-color);
+}
+
+.crp-cloud-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cloud-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+}
+
+.cloud-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 8px;
+}
+
+.cloud-group-repo {
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  font-family: 'Cascadia Code', monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloud-group-target {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.cloud-group-project {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--font-xs);
+  padding: 3px 6px;
+}
+
+.cloud-group-clone {
+  margin-left: auto;
+  flex-shrink: 0;
+}

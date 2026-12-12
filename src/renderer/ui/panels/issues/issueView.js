@@ -12,7 +12,7 @@
 
 const { t, getCurrentLanguage } = require('../../../i18n');
 const { escapeHtml } = require('../../../utils');
-const { STATE_CATEGORIES, PRIORITY_LEVELS } = require('../../../../shared/issue-trackers');
+const { STATE_CATEGORIES, PRIORITY_LEVELS, NO_CONNECTION } = require('../../../../shared/issue-trackers');
 
 /** What a first visit shows: every ticket still open. */
 const DEFAULT_VIEW = Object.freeze({
@@ -663,6 +663,7 @@ function errorText(res, provider = '') {
     case 'RATE_LIMITED': return t('tickets.errors.rateLimited', { provider });
     case 'NETWORK': return t('tickets.errors.network', { provider });
     case 'NOT_FOUND': return t('tickets.errors.notFound', { provider });
+    case NO_CONNECTION: return t('tickets.errors.noConnection', { provider });
     default: return t('tickets.errors.provider', { provider, message: res?.error || '' });
   }
 }

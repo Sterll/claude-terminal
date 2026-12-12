@@ -15,6 +15,7 @@ const chromeBridgeService = require('./ChromeBridgeService');
 const remoteControlService = require('./RemoteControlService');
 const { createUserWaitGuard, mergeHooks, PROMPT: USER_WAIT_PROMPT, PROMPT_REMOTE: USER_WAIT_PROMPT_REMOTE } = require('./UserWaitGuard');
 const { createSessionWaitGuard } = require('./SessionWaitGuard');
+const { createSessionCallerStamp } = require('./SessionCallerStamp');
 const { isUserActionTool } = require('../../shared/user-action');
 const { getSdkCliPath, getSdkCliVersion } = require('../utils/sdkCli');
 const { isCliFailureText } = require('../../shared/cli-failure-text');
@@ -405,6 +406,8 @@ class ChatService {
     this._userWaitGuard = createUserWaitGuard();
     // A session whose next step is on a date puts itself on hold until then.
     this._sessionWaitGuard = createSessionWaitGuard({ waits: require('./SessionWaitService') });
+    // Which tab a tab_send or terminal_create comes from: the MCP server cannot tell.
+    this._callerStamp = createSessionCallerStamp();
     /** @type {Map<string, { abortController: AbortController, type: string }>} */
     this.backgroundGenerations = new Map();
     /** @type {BrowserWindow|null} */
@@ -845,6 +848,7 @@ class ChatService {
           // A dated wait is recorded through session_wait_until, one of this
           // app's MCP tools, which a remote CLI never has: asking a remote
           // session for it would only cost it a turn. Its tab menu still sets one.
+          // Nor can it reach tab_send, so it has no caller to stamp either.
           hooks: remote ? this._userWaitGuard.hooks() : mergeHooks(
             this._userWaitGuard.hooks(),
             this._sessionWaitGuard.hooksFor(() => ({
@@ -853,6 +857,7 @@ class ChatService {
               projectId: session.projectId || null,
               cliSessionId: session.sdkSessionId || session.resumedCliSessionId || null,
             })),
+            this._callerStamp.hooksFor(() => ({ tabId: session.tabId })),
           ),
           systemPrompt: this._appendSystemPrompt(systemPrompt || { type: 'preset', preset: 'claude_code' }, remote ? USER_WAIT_PROMPT_REMOTE : USER_WAIT_PROMPT),
         } : {}),

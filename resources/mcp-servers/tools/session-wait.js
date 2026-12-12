@@ -16,6 +16,12 @@
  * and lets the call through marked `recorded`, with the date as stored. A
  * call that arrives unmarked came from outside a Claude Terminal chat tab (a
  * terminal tab, an automation), where nothing can bring it back.
+ *
+ * `cron_delete`: cancels a job a chat session scheduled with CronCreate
+ * (src/shared/session-cron.js). Claude Terminal keeps those jobs, not the CLI,
+ * and the CLI checks a CronDelete id against its own list before any hook can
+ * answer, so its CronDelete only ever says "no such job". The same hook
+ * cancels the job and lets this call through marked `cancelled`.
  */
 
 const tools = [
@@ -32,6 +38,17 @@ const tools = [
       required: ['until', 'reason', 'prompt'],
     },
   },
+  {
+    name: 'cron_delete',
+    description: 'Cancel a job this conversation scheduled with CronCreate. In a Claude Terminal chat tab the app keeps those jobs, not the CLI, so CronDelete cannot see them: use this tool instead, with the id CronCreate or CronList gave.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'The job id, 8 hex digits, as CronCreate or CronList gave it' },
+      },
+      required: ['id'],
+    },
+  },
 ];
 
 /** "2026-12-16 09:00" in local time, the way `until` was given; the raw value when it is not a date. */
@@ -46,6 +63,12 @@ async function handle(name, args) {
   const ok = (text) => ({ content: [{ type: 'text', text }] });
   const fail = (text) => ({ content: [{ type: 'text', text }], isError: true });
 
+  if (name === 'cron_delete') {
+    if (args?.cancelled !== true) {
+      return fail('Nothing was cancelled: this tool only reaches jobs scheduled with CronCreate in a Claude Terminal chat tab. Elsewhere, use CronDelete.');
+    }
+    return ok(`Cancelled job ${args.id}.`);
+  }
   if (name !== 'session_wait_until') return fail(`Unknown session wait tool: ${name}`);
   if (!args || typeof args.until !== 'string' || !args.until.trim()) return fail('Missing required parameter: until');
   if (args.recorded !== true) {

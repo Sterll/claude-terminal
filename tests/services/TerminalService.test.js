@@ -179,6 +179,52 @@ describe('TerminalService.create with a terminal-only Claude command', () => {
   });
 });
 
+describe('TerminalService.create continuing a claude.ai session (--teleport)', () => {
+  const pty = require('node-pty');
+  const realPlatform = process.platform;
+  const setPlatform = (value) => Object.defineProperty(process, 'platform', { value, configurable: true });
+
+  afterEach(() => {
+    setPlatform(realPlatform);
+    jest.useRealTimers();
+  });
+
+  it('passes the session to claude --teleport on Windows, in place of --resume', () => {
+    setPlatform('win32');
+    const result = terminalService.create({ cwd: null, runClaude: true, teleportSessionId: 'session_01AbC-x_9', resumeSessionId: '0f1e2d3c-aaaa' });
+
+    expect(result.success).toBe(true);
+    const [, args] = pty.spawn.mock.calls.at(-1);
+    const at = args.indexOf('--teleport');
+    expect(at).toBeGreaterThan(-1);
+    expect(args[at + 1]).toBe('session_01AbC-x_9');
+    expect(args).not.toContain('--resume');
+  });
+
+  it('types it after claude on POSIX', () => {
+    setPlatform('linux');
+    jest.useFakeTimers();
+    terminalService.create({ cwd: null, runClaude: true, teleportSessionId: 'cse_0123456789' });
+    jest.runAllTimers();
+
+    expect(spawned[0].write).toHaveBeenCalledWith(expect.stringMatching(/^claude.* --teleport cse_0123456789\r$/));
+  });
+
+  it('refuses an id that is not a claude.ai session id, before spawning anything', () => {
+    setPlatform('linux');
+    const calls = pty.spawn.mock.calls.length;
+    for (const teleportSessionId of ['session_a; rm -rf ~', 'session_$(id)', '--help', '0f1e2d3c-aaaa', 'session_', 'cse_a b']) {
+      expect(terminalService.create({ cwd: null, runClaude: true, teleportSessionId }).success).toBe(false);
+    }
+    expect(pty.spawn.mock.calls.length).toBe(calls);
+  });
+
+  it('refuses a plain shell and a remote host', () => {
+    expect(terminalService.create({ cwd: null, runClaude: false, teleportSessionId: 'session_abc' }).success).toBe(false);
+    expect(terminalService.create({ cwd: null, runClaude: true, teleportSessionId: 'session_abc', remote: { host: 'h' } }).success).toBe(false);
+  });
+});
+
 describe('TerminalService.create without Claude Code on the PATH', () => {
   const pty = require('node-pty');
   const realPlatform = process.platform;
