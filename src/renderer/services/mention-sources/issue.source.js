@@ -17,10 +17,19 @@ const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 const { PRIORITY_NAMES, ticketBlock } = require('../../../shared/issue-trackers');
 
 const CACHE_MS = 30_000;
+/**
+ * "No tracker connected" is kept for less long: the user who reads it is
+ * likely to go and connect one, and should not wait half a minute to see
+ * their tickets.
+ */
+const NO_TRACKER_CACHE_MS = 5_000;
 const DESCRIPTION_CHARS = 6000;
 const COMMENTS = 5;
 
-let cache = { at: 0, items: [] };
+let cache = { at: 0, items: [], noTracker: false };
+// Subscribed on first use: a tracker connected or disconnected empties the
+// cache, or the list would offer a removed workspace's tickets for 30 s.
+let watching = false;
 
 function t(key, params) {
   try { return require('../../i18n').t(key, params); } catch { return key; }
@@ -82,16 +91,33 @@ module.exports = {
   async getData() {
     const api = bridge();
     if (!api) return [];
-    if (Date.now() - cache.at < CACHE_MS) return cache.items;
+    if (!watching && api.onConnectionsChanged) {
+      watching = true;
+      api.onConnectionsChanged(() => { cache = { at: 0, items: [], noTracker: false }; });
+    }
+    if (Date.now() - cache.at < (cache.noTracker ? NO_TRACKER_CACHE_MS : CACHE_MS)) return cache.items;
     const conns = await api.connections();
     const conn = conns?.ok ? conns.connections.find((c) => c.available) : null;
-    if (!conn) return [];
+    if (!conn) {
+      // Only a list that was read says none is connected; a failed read is retried.
+      cache = conns?.ok ? { at: Date.now(), items: [], noTracker: true } : { at: 0, items: [], noTracker: false };
+      return [];
+    }
     const res = await api.listIssues(conn.id, { stateCategories: ['backlog', 'todo', 'started'], limit: 100, sort: 'updated' }, null);
     const items = res?.ok
       ? res.issues.map((issue) => ({ id: issue.ref, issue, connectionId: conn.id, providerName: conn.providerName }))
       : [];
-    cache = { at: Date.now(), items };
+    cache = { at: Date.now(), items, noTracker: false };
     return items;
+  },
+
+  /**
+   * What the empty dropdown says. With no tracker connected, "No results"
+   * reads as "no open ticket", so it says where to connect one instead.
+   * Null leaves the generic text.
+   */
+  emptyText() {
+    return cache.noTracker ? t('chat.mentionTicketsNoTracker') : null;
   },
 
   render(item) {
@@ -131,6 +157,6 @@ module.exports = {
   },
 
   /** Tests only. */
-  _reset() { cache = { at: 0, items: [] }; },
+  _reset() { cache = { at: 0, items: [], noTracker: false }; watching = false; },
   issueAsText,
 };

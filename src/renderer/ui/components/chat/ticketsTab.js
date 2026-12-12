@@ -23,7 +23,7 @@
 const { t } = require('../../../i18n');
 const { escapeHtml } = require('../../../utils');
 const issueView = require('../../panels/issues/issueView');
-const { STATE_CATEGORIES } = require('../../../../shared/issue-trackers');
+const { STATE_CATEGORIES, NO_CONNECTION } = require('../../../../shared/issue-trackers');
 
 const ISSUE_TTL_MS = 30_000;
 const SEARCH_DEBOUNCE_MS = 250;
@@ -48,7 +48,8 @@ function sourceLabel(source) {
  * @param {HTMLElement} deps.panelEl
  * @param {HTMLElement} deps.tabBtn the tab button, shown once a tracker is connected
  * @param {HTMLElement|null} deps.badgeEl
- * @param {() => void} deps.onAvailable
+ * @param {() => void} deps.onAvailable a tracker is connected: show the tab
+ * @param {() => void} [deps.onUnavailable] the last tracker was disconnected: hide it again
  * @param {string} deps.initialKey `tab:<id>` for a new tab or a fork, the CLI session id for a resumed one
  * @param {string|null} [deps.parentKey] a fork's parent session, whose links it copies once named
  * @param {() => string|null} deps.getProjectId
@@ -90,6 +91,11 @@ function createTicketsTab(deps) {
   const connectionFor = (link) => connections.find((c) => c.id === link.connectionId) || null;
   const providerFor = (conn) => providers.find((p) => p.id === conn?.provider) || null;
   const keyOf = (ref) => ref.slice(ref.indexOf(':') + 1);
+  // A link whose connection is gone still names its provider: `linear:ENG-142`.
+  const providerNameFor = (link) => {
+    const id = String(link?.ref || '').split(':')[0];
+    return providerFor(connectionFor(link))?.name || providers.find((p) => p.id === id)?.name || id;
+  };
 
   function updateBadge() {
     deps.onChange?.();
@@ -162,7 +168,8 @@ function createTicketsTab(deps) {
       try {
         const conn = connectionFor(l);
         if (!conn) {
-          issues.set(l.ref, { error: { code: 'NOT_FOUND' }, at: Date.now() });
+          // Its tracker was disconnected: nothing was asked, so nothing says the ticket is gone.
+          issues.set(l.ref, { error: { code: NO_CONNECTION }, at: Date.now() });
           return;
         }
         const res = await api.issueTrackers.getIssue(conn.id, keyOf(l.ref));
@@ -227,7 +234,7 @@ function createTicketsTab(deps) {
         ${writable ? '</button>' : '</span>'}`
       : hit?.error
         // The reason used to be dropped: "Could not load" alone gave nothing to act on.
-        ? `<button type="button" class="session-tickets-state session-tickets-failed" data-action="retry" data-ref="${escapeHtml(l.ref)}" title="${escapeHtml(t('chat.tickets.retryHint', { reason: issueView.errorText(hit.error, provider?.name || '') }))}">${escapeHtml(t('chat.tickets.loadFailed'))}</button>`
+        ? `<button type="button" class="session-tickets-state session-tickets-failed" data-action="retry" data-ref="${escapeHtml(l.ref)}" title="${escapeHtml(t('chat.tickets.retryHint', { reason: issueView.errorText(hit.error, providerNameFor(l)) }))}">${escapeHtml(t(hit.error.code === NO_CONNECTION ? 'chat.tickets.notConnected' : 'chat.tickets.loadFailed'))}</button>`
         : `<span class="session-tickets-state session-tickets-muted">${escapeHtml(t('tickets.panel.loading'))}</span>`;
     return `
       <li class="session-tickets-row" data-ref="${escapeHtml(l.ref)}"${issueView.depthAttrs(depth, last)}>
@@ -664,23 +671,53 @@ function createTicketsTab(deps) {
     if (payload?.sessionKey === key) refreshLinks();
   });
 
+  let probeSeq = 0;
+  /**
+   * Read the connections again. The first read shows the tab when a tracker
+   * is connected; each later one (main announces every change) shows it after
+   * a connect, hides it after the last disconnect, and drops what was read
+   * through a connection that came or went.
+   */
+  async function probe() {
+    const mine = ++probeSeq;
+    let p;
+    let c;
+    try {
+      [p, c] = await Promise.all([api.issueTrackers.providers(), api.issueTrackers.connections()]);
+    } catch {
+      return; // no tracker bridge: the tab simply never appears
+    }
+    // Destroyed, or overtaken by a later probe whose answer is the newer one.
+    if (destroyed || mine !== probeSeq) return;
+    // A store that cannot be read says nothing about what is connected: keep what is shown.
+    if (!c?.ok) return;
+    const wasAvailable = connections.length > 0;
+    const before = connections.map((x) => x.id).sort().join(',');
+    if (p?.ok) providers = p.providers;
+    connections = c.connections.filter((x) => x.available);
+    const changed = connections.map((x) => x.id).sort().join(',') !== before;
+    if (changed && wasAvailable) {
+      issues.clear();
+      metadata.clear();
+      searchResults = null;
+      searchError = null;
+    }
+    if (!connections.length) {
+      if (!wasAvailable) return;
+      closeMenu();
+      searching = false;
+      recap = null;
+      deps.onUnavailable?.();
+      return;
+    }
+    if (!wasAvailable) deps.onAvailable?.();
+    await refreshLinks({ force: changed && wasAvailable });
+  }
+  const offConnections = api.issueTrackers?.onConnectionsChanged?.(() => { probe(); });
+
   return {
     /** Show the tab only when a tracker is connected, and fill the badge. */
-    async probe() {
-      let p;
-      let c;
-      try {
-        [p, c] = await Promise.all([api.issueTrackers.providers(), api.issueTrackers.connections()]);
-      } catch {
-        return; // no tracker bridge: the tab simply never appears
-      }
-      if (destroyed) return;
-      providers = p?.ok ? p.providers : [];
-      connections = c?.ok ? c.connections.filter((x) => x.available) : [];
-      if (!connections.length) return;
-      deps.onAvailable?.();
-      await refreshLinks();
-    },
+    probe,
 
     show() {
       visible = true;
@@ -769,6 +806,7 @@ function createTicketsTab(deps) {
       destroyed = true;
       clearTimeout(searchTimer);
       offChanged?.();
+      offConnections?.();
       panelEl.removeEventListener('click', onClick);
       panelEl.removeEventListener('input', onInput);
       panelEl.removeEventListener('keydown', onKeydown);
