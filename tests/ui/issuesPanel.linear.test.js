@@ -228,7 +228,7 @@ describe('starting a session from a ticket', () => {
   test('the options: the opened project first, the branch, the move to started', async () => {
     await startSetup();
     const dialog = root.querySelector('.issues-start');
-    expect([...dialog.querySelectorAll('option')].map((o) => o.value)).toEqual(['p-acme', 'p-other']);
+    expect([...dialog.querySelectorAll('.issues-start-project option')].map((o) => o.value)).toEqual(['p-acme', 'p-other']);
     expect(dialog.querySelector('code').textContent).toBe('ada/eng-151-persist-ticket-filters-per-screen');
     expect(dialog.textContent).toContain(t('tickets.start.moveTo', { state: 'In Progress' }));
   });

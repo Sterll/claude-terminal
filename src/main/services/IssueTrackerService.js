@@ -28,6 +28,7 @@ const {
   sanitizeIssueDetail,
   sanitizeMetadata,
   normalizeQuery,
+  NO_CONNECTION,
 } = require('../../shared/issue-trackers');
 
 const STORE_FILE = path.join(dataDir, 'issue-trackers.json');
@@ -38,6 +39,18 @@ const KEYCHAIN_SERVICE = 'claude-terminal';
 const METADATA_TTL_MS = 10 * 60 * 1000;
 
 const keychainAccount = (connectionId) => `issue-tracker:${connectionId}`;
+
+/**
+ * A connection id the store does not have: disconnected, or never there. Not
+ * one of the adapter codes, which describe what a provider answered: here no
+ * provider was asked, and the UI says "no longer connected" rather than
+ * "not found", which would send the user looking for a deleted ticket.
+ */
+function noConnection(connectionId) {
+  const err = new Error(`No connection ${connectionId}`);
+  err.code = NO_CONNECTION;
+  return err;
+}
 
 /**
  * Enough of a key to tell two apart: its last four characters, and nothing
@@ -79,6 +92,8 @@ function cleanWorkspace(raw) {
  * @param {{ get: Function, describe: Function }} deps.registry
  * @param {typeof fetch} deps.fetch
  * @param {() => string} [deps.now]
+ * @param {() => void} [deps.onConnectionsChanged] after every write of the
+ *   connection store, so windows drop the list they read before it
  */
 function createIssueTrackerService({
   storePath,
@@ -87,6 +102,7 @@ function createIssueTrackerService({
   fetch,
   now = () => new Date().toISOString(),
   clock = () => Date.now(),
+  onConnectionsChanged = () => {},
 }) {
   const clients = new Map();
   const metadataCache = new Map();
@@ -137,6 +153,8 @@ function createIssueTrackerService({
       if (err.code !== 'ENOENT') console.warn(`[IssueTrackers] Could not back up ${path.basename(storePath)}: ${err.message}`);
     }
     await fsp.rename(tmp, storePath);
+    // A listener that throws must not turn a stored connection into a failed connect.
+    try { onConnectionsChanged(); } catch (err) { console.warn(`[IssueTrackers] connections listener failed: ${err.message}`); }
   }
 
   function providerOf(id) {
@@ -191,7 +209,7 @@ function createIssueTrackerService({
   async function resolve(connectionId) {
     const store = await readStore();
     const entry = store.connections.find((c) => c.id === connectionId);
-    if (!entry) throw trackerError('NOT_FOUND', `No connection ${connectionId}`);
+    if (!entry) throw noConnection(connectionId);
     if (!clients.has(connectionId)) {
       const secret = await secrets.get(keychainAccount(connectionId));
       if (!secret) throw trackerError('AUTH', 'No API key is stored for this connection');
@@ -272,7 +290,7 @@ function createIssueTrackerService({
     /** Re-check a stored key and refresh the names it reports. The provider is asked outside the store's queue. */
     async test(connectionId) {
       const before = (await readStore()).connections.find((c) => c.id === connectionId);
-      if (!before) throw trackerError('NOT_FOUND', `No connection ${connectionId}`);
+      if (!before) throw noConnection(connectionId);
       const secret = await secrets.get(keychainAccount(connectionId));
       if (!secret) throw trackerError('AUTH', 'No API key is stored for this connection');
       const { user, workspace } = await identify(providerOf(before.provider), secret);
@@ -283,7 +301,7 @@ function createIssueTrackerService({
         const store = await readStore();
         // Disconnected while the provider answered: nothing left to refresh.
         const entry = store.connections.find((c) => c.id === connectionId);
-        if (!entry) throw trackerError('NOT_FOUND', `No connection ${connectionId}`);
+        if (!entry) throw noConnection(connectionId);
         Object.assign(entry, { user, workspace });
         await writeStore(store);
         return publicConnection(entry);
@@ -381,12 +399,25 @@ function createIssueTrackerService({
   };
 }
 
+/** Open chat and terminal tabs show or hide their Tickets from this. */
+function broadcastConnectionsChanged() {
+  try {
+    const { BrowserWindow } = require('electron');
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('issue-trackers-changed');
+    }
+  } catch {
+    // No windows (tests, shutdown): nothing to tell.
+  }
+}
+
 const service = createIssueTrackerService({
   storePath: STORE_FILE,
   secrets: keytarSecrets,
   registry,
   // Read at call time, so the global is whatever it is when the request goes out.
   fetch: (...args) => globalThis.fetch(...args),
+  onConnectionsChanged: broadcastConnectionsChanged,
 });
 
 module.exports = service;

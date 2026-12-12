@@ -13,8 +13,16 @@ const { t, getCurrentLanguage } = require('../../../i18n');
 const { escapeHtml } = require('../../../utils');
 const S = require('../../../../shared/session-wait');
 
+/** A job scheduled for a time (shared/session-cron.js), run once. */
 const CLOCK_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+/**
+ * A conversation on hold (shared/session-wait.js). Not the jobs' clock: a job
+ * acts on its own at its time, a wait sits idle until someone resumes it.
+ */
+const HOURGLASS_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5h14M5 21.5h14"/><path d="M7 2.5v3.7a2 2 0 0 0 .6 1.4L12 12l4.4-4.4a2 2 0 0 0 .6-1.4V2.5"/><path d="M7 21.5v-3.7a2 2 0 0 1 .6-1.4L12 12l4.4 4.4a2 2 0 0 1 .6 1.4v3.7"/></svg>';
 const PLAY_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5z"/></svg>';
+/** A job that repeats (shared/session-cron.js): two arrows chasing each other. */
+const REPEAT_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>';
 const LIFT_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
 /** "Wed 16 Dec, 09:00" in the app's language; the year only when it is not this one. */
@@ -40,6 +48,19 @@ function waitTitle(wait, due = S.isDue(wait)) {
   return wait.reason ? `${head} · ${wait.reason}` : head;
 }
 
+/**
+ * The tab's tooltip for the jobs its conversation scheduled (`td.crons`,
+ * soonest first): when the next one runs, and how many there are.
+ */
+function cronTitle(crons) {
+  if (!Array.isArray(crons) || !crons.length) return '';
+  const next = crons[0];
+  const head = next.dueAt
+    ? t('sessionCron.due')
+    : t('sessionCron.next', { date: waitDateLabel(next.nextAt) });
+  return crons.length === 1 ? `${head} · ${next.prompt}` : t('sessionCron.tabTitleMany', { count: crons.length, next: head });
+}
+
 /** Whether a tab can be put on hold: a chat session that has a conversation to come back to. */
 function canWait(td) {
   return td?.mode === 'chat' && typeof td.claudeSessionId === 'string' && !!td.claudeSessionId && !td.claudeSessionId.startsWith('chat-');
@@ -53,9 +74,9 @@ function canWait(td) {
  */
 function waitMenuItems(td, { onSet, onResume, onClear }) {
   if (!canWait(td)) return [];
-  if (!td.wait) return [{ label: t('sessionWait.menuSet'), icon: CLOCK_ICON, onClick: onSet }];
+  if (!td.wait) return [{ label: t('sessionWait.menuSet'), icon: HOURGLASS_ICON, onClick: onSet }];
   return [
-    { label: t('sessionWait.menuEdit'), icon: CLOCK_ICON, onClick: onSet },
+    { label: t('sessionWait.menuEdit'), icon: HOURGLASS_ICON, onClick: onSet },
     { label: t('sessionWait.menuResume'), icon: PLAY_ICON, onClick: onResume },
     { label: t('sessionWait.menuClear'), icon: LIFT_ICON, onClick: onClear },
   ];
@@ -151,4 +172,4 @@ function openWaitDialog(td, { api, modal }) {
   });
 }
 
-module.exports = { CLOCK_ICON, waitDateLabel, waitTitle, canWait, waitMenuItems, defaultUntil, openWaitDialog };
+module.exports = { CLOCK_ICON, HOURGLASS_ICON, REPEAT_ICON, waitDateLabel, waitTitle, cronTitle, canWait, waitMenuItems, defaultUntil, openWaitDialog };

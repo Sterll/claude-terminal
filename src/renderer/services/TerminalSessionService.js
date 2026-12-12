@@ -178,6 +178,9 @@ function _snapshotSessions() {
       pinned: td.pinned || false,
       // The topic lives on its tabs and nowhere else (terminal/topics.js).
       ...(td.topic ? { topic: td.topic } : {}),
+      // Put on hold by another session: still so after a restart, until a
+      // message reaches it (terminal/sessionHold.js).
+      ...(td.onHold ? { onHold: td.onHold } : {}),
       // A remote tab's ssh session key: its tmux session reattaches under it.
       ...(td.remoteSessionKey ? { remoteSessionKey: td.remoteSessionKey } : {}),
     };

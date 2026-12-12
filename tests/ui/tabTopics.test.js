@@ -616,6 +616,55 @@ describe('TerminalManager tab topics', () => {
       expect(state.getTerminal('t2').topic.id).toBe('a');
     });
 
+    test('closing a whole topic at once remembers every conversation in it', async () => {
+      const fsAsync = require('../../src/renderer/utils/fs-async');
+      let inFlight = 0;
+      let overlapped = false;
+      const write = jest.spyOn(fsAsync, 'atomicWrite').mockImplementation(async () => {
+        inFlight++;
+        if (inFlight > 1) overlapped = true;
+        await new Promise((r) => setTimeout(r, 5));
+        inFlight--;
+      });
+      manager._topicsCache = null;
+      manager._topicsUnreadable = false;
+      // The first read is still going when every tab of the topic closes.
+      const readFile = jest.fn(() => new Promise((r) => setTimeout(() => r('{}'), 5)));
+      manager._fsp = { readFile };
+      seedTab('t0');
+      for (const id of ['t1', 't2', 't3']) {
+        seedTab(id, { mode: 'chat', claudeSessionId: `sess-${id}` });
+        manager.setTabTopic(id, A);
+      }
+      manager.closeTopic('a');
+      await new Promise((r) => setTimeout(r, 50));
+      expect(readFile).toHaveBeenCalledTimes(1);
+      expect(overlapped).toBe(false);
+      const saved = JSON.parse(write.mock.calls.at(-1)[1]);
+      expect(Object.keys(saved).sort()).toEqual(['sess-t1', 'sess-t2', 'sess-t3']);
+    });
+
+    test('a note made while the store is being written is written after it', async () => {
+      const fsAsync = require('../../src/renderer/utils/fs-async');
+      let release;
+      const write = jest.spyOn(fsAsync, 'atomicWrite')
+        .mockImplementationOnce(() => new Promise((r) => { release = r; }))
+        .mockResolvedValue();
+      manager._topicsCache = {};
+      seedTab('t1', { mode: 'chat', claudeSessionId: 'sess-1', topic: { ...A, color: 'blue' } });
+      seedTab('t2', { mode: 'chat', claudeSessionId: 'sess-2', topic: { ...A, color: 'blue' } });
+      const first = manager._rememberSessionTopic(state.getTerminal('t1'));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(write).toHaveBeenCalledTimes(1);
+      const second = manager._rememberSessionTopic(state.getTerminal('t2'));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(write).toHaveBeenCalledTimes(1); // waits for the first
+      release();
+      await Promise.all([first, second]);
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(Object.keys(JSON.parse(write.mock.calls[1][1])).sort()).toEqual(['sess-1', 'sess-2']);
+    });
+
     test('an unreadable store is never written over', async () => {
       const fsAsync = require('../../src/renderer/utils/fs-async');
       const write = jest.spyOn(fsAsync, 'atomicWrite').mockResolvedValue();

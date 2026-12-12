@@ -64,8 +64,9 @@ const tabTopics = require('./terminal/topics');
 const { showNewTopicDialog } = require('./terminal/topicDialog');
 const { createTabStrip } = require('./terminal/tabStrip');
 const sessionWait = require('./terminal/sessionWait');
+const sessionHold = require('./terminal/sessionHold');
 const { isDue: isWaitDue } = require('../../../shared/session-wait');
-const { waitTitle } = sessionWait;
+const { waitTitle, cronTitle } = sessionWait;
 /** The group of the sessions outside any topic, on the topics bar. */
 const NO_TOPIC = '__no-topic__';
 /** How many conversations keep the topic they were in (session-topics.json). */
@@ -92,6 +93,7 @@ const {
   SESSION_SVG_DEFS,
 } = require('./terminal/sessionCards');
 const { createMdRenderer, buildMdToc } = require('./terminal/markdownViewer');
+const { snapshotLocalSessions, watchTeleportedCopy, switchToChatWhenReady } = require('./terminal/teleportLink');
 const { getBuiltinSystemPrompt } = require('../../services/BuiltinSystemPrompts');
 const { isRemoteProject, sameProject } = require('../../../shared/remote-capabilities');
 const { isRemotePath } = require('../../../shared/remote-path');
@@ -1624,21 +1626,32 @@ class TerminalManager extends BaseComponent {
   /**
    * A conversation on hold until a date (services/SessionWaits.js): a clock
    * instead of the dot while it waits, the "waits on you" ring once the date
-   * has come, and the date and reason on the dot's tooltip.
+   * has come, and the date and reason on the dot's tooltip. One put on hold by
+   * another session (terminal/sessionHold.js): a pause mark, and who it waits
+   * on and why.
    */
   _markWait(tab, td) {
     const wait = td?.wait || null;
     const due = !!wait && isWaitDue(wait);
     const waiting = !!wait && !due;
+    // A date says when it comes back, so a dated wait wins over a hold; jobs it
+    // scheduled (shared/session-cron.js) put the same clock on it, and either
+    // says more than they do.
+    const held = !wait && td?.onHold ? td.onHold : null;
+    const crons = !wait && !held && Array.isArray(td?.crons) && td.crons.length > 0;
     if (tab.classList.contains('waits-until') !== waiting) tab.classList.toggle('waits-until', waiting);
     if (tab.classList.contains('wait-due') !== due) tab.classList.toggle('wait-due', due);
+    if (tab.classList.contains('on-hold') !== !!held) tab.classList.toggle('on-hold', !!held);
+    if (tab.classList.contains('has-crons') !== crons) tab.classList.toggle('has-crons', crons);
     const dot = tab.querySelector('.status-dot');
     if (!dot) return;
     // A question or an error says more than the date: its tooltip stays
     // (setTerminalAttention), and only a tooltip of ours is ever removed.
     const blocked = tab.classList.contains('attention-input') || tab.classList.contains('attention-error');
-    if (wait && !blocked) {
-      const title = waitTitle(wait, due);
+    if ((wait || held || crons) && !blocked) {
+      const title = wait ? waitTitle(wait, due)
+        : held ? sessionHold.holdTitle(held, sessionHold.holderName(held, terminalsState.get().terminals))
+          : cronTitle(td.crons);
       if (dot.title !== title) dot.title = title;
       dot.dataset.waitTitle = '1';
     } else if (dot.dataset.waitTitle) {
@@ -2957,11 +2970,15 @@ class TerminalManager extends BaseComponent {
       if (id != null) this.setTabTopic(id, topic);
       return id;
     }
-    const { skipPermissions = false, runClaude = true, name: customName = null, nameCustom = false, mode: explicitMode = null, cwd: overrideCwd = null, initialPrompt = null, initialImages = null, initialModel = null, initialEffort = null, onSessionStart = null, resumeSessionId = null, systemPrompt = null, tabTag = null, claudeCommand = null, accountId: accountOverride, draftPrompt = null, initialTickets = null, background = false } = options;
+    const { skipPermissions = false, runClaude = true, name: customName = null, nameCustom = false, mode: explicitMode = null, cwd: overrideCwd = null, initialPrompt = null, initialImages = null, initialModel = null, initialEffort = null, onSessionStart = null, resumeSessionId = null, systemPrompt = null, tabTag = null, claudeCommand = null, accountId: accountOverride, draftPrompt = null, initialTickets = null, background = false, teleportSessionId = null } = options;
 
     // A command handed over from the chat needs the CLI's own terminal UI,
-    // which is the whole reason it could not run in the chat.
-    const mode = claudeCommand ? 'terminal' : (explicitMode || (runClaude ? (getSetting('defaultTerminalMode') || 'terminal') : 'terminal'));
+    // which is the whole reason it could not run in the chat. So does a
+    // claude.ai session coming over: the Agent SDK has no teleport option,
+    // and the CLI's refusals (uncommitted changes, another repository) read
+    // as it words them. The tab moves to the chat view once the local copy
+    // exists (_followTeleport).
+    const mode = (claudeCommand || teleportSessionId) ? 'terminal' : (explicitMode || (runClaude ? (getSetting('defaultTerminalMode') || 'terminal') : 'terminal'));
 
     // A remote (SSH) project's terminals and chats both run on its host:
     // main resolves the project URI, so nothing here is refused.
@@ -2975,6 +2992,10 @@ class TerminalManager extends BaseComponent {
     // Started before the PTY spawn rather than after it: on the first terminal
     // of a session both take a few hundred ms and neither needs the other.
     const xtermPromise = loadXterm();
+
+    // The transcripts already there, before the CLI can write the teleported
+    // copy: whatever appears after this is a candidate (terminal/teleportLink).
+    const teleportKnown = teleportSessionId ? await snapshotLocalSessions(this._api, overrideCwd || project.path) : null;
 
     const result = await this._api.terminal.create({
       cwd: overrideCwd || project.path,
@@ -2992,7 +3013,8 @@ class TerminalManager extends BaseComponent {
       projectPath: project.path,
       ...(resumeSessionId ? { resumeSessionId } : {}),
       ...(remoteSessionKey ? { sessionKey: remoteSessionKey } : {}),
-      ...(claudeCommand ? { claudeCommand } : {})
+      ...(claudeCommand ? { claudeCommand } : {}),
+      ...(teleportSessionId ? { teleportSessionId } : {})
     });
 
     let id;
@@ -3049,7 +3071,8 @@ class TerminalManager extends BaseComponent {
       ...(resumeSessionId ? { claudeSessionId: resumeSessionId } : {}),
       ...(initialPrompt ? { pendingPrompt: initialPrompt } : {}),
       ...(overrideCwd ? { parentProjectId: project.id } : {}),
-      ...(remoteSessionKey ? { remoteSessionKey } : {})
+      ...(remoteSessionKey ? { remoteSessionKey } : {}),
+      ...(teleportSessionId ? { teleport: { cloudId: teleportSessionId, linked: false } } : {})
     };
 
     addTerminal(id, termData, { activate: !background });
@@ -3063,8 +3086,10 @@ class TerminalManager extends BaseComponent {
     tab.dataset.id = id;
     tab.tabIndex = 0;
     tab.setAttribute('role', 'tab');
+    // A teleport tab's toggle waits for the local copy: before it exists the
+    // replayed conversation lives only in the CLI a switch would kill.
     const modeToggleHtml = !isBasicTerminal ? `
-    <button class="tab-mode-toggle" title="${escapeHtml(t('chat.switchToChat'))}">
+    <button class="tab-mode-toggle${teleportSessionId ? ' is-waiting' : ''}"${teleportSessionId ? ' aria-disabled="true"' : ''} title="${escapeHtml(teleportSessionId ? t('cloudSessions.toggleWaiting') : t('chat.switchToChat'))}">
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z"/></svg>
     </button>` : '';
     const worktreeIconHtml = isWorktreeTab ? `<span class="tab-worktree-icon" title="Worktree"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="4" cy="4" r="1.5"/><circle cx="12" cy="4" r="1.5"/><circle cx="4" cy="12" r="1.5"/><path d="M4 5.5v5M5.5 4h5M12 5.5v2.5a2 2 0 01-2 2H7"/></svg></span>` : '';
@@ -3083,7 +3108,11 @@ class TerminalManager extends BaseComponent {
     wrapper.dataset.id = id;
     container.appendChild(wrapper);
 
-    if (!isBasicTerminal) {
+    // Not over a teleport: before Claude's prompt is up, `--teleport` prints
+    // its own progress, and its refusal of a dirty working tree or of a
+    // checkout of another repository, which the overlay would hide for up to
+    // its 30 s.
+    if (!isBasicTerminal && !teleportSessionId) {
       const overlay = document.createElement('div');
       overlay.className = 'terminal-loading-overlay';
       overlay.innerHTML = `
@@ -3280,7 +3309,50 @@ class TerminalManager extends BaseComponent {
 
     this._setupTabDragDrop(tab);
 
+    if (teleportSessionId) this._followTeleport(id, { cloudId: teleportSessionId, projectPath: overrideCwd || project.path, known: teleportKnown });
+
     return id;
+  }
+
+  /**
+   * Tie a teleport tab to the local copy of its session once the CLI writes
+   * it: the tab resumes that transcript from then on (chat toggle, restart),
+   * the cloud card opens it instead of making a second copy, and with chat as
+   * the default mode the tab moves to the chat view once the turn is over.
+   */
+  _followTeleport(id, { cloudId, projectPath, known }) {
+    watchTeleportedCopy({
+      api: this._api,
+      terminalId: id,
+      projectPath,
+      cloudId,
+      known,
+      getTerminal,
+      getClaimedIds: (self) => {
+        const ids = [];
+        terminalsState.get().terminals.forEach((td, key) => {
+          if (key !== self && td.claudeSessionId) ids.push(td.claudeSessionId);
+        });
+        return ids;
+      },
+      onLinked: (localSessionId) => {
+        const td = getTerminal(id);
+        if (!td) return;
+        updateTerminal(id, { claudeSessionId: localSessionId, teleport: { ...td.teleport, linked: true } });
+        require('../../services/TerminalSessionService').saveTerminalSessions();
+        Promise.resolve(this._api.claude?.linkCloudSession?.({ cloudId, localSessionId, projectPath }))
+          .catch((err) => console.warn('[TerminalManager] could not record the claude.ai link:', err?.message));
+        const toggle = document.querySelector(`.terminal-tab[data-id="${id}"] .tab-mode-toggle`);
+        if (toggle) {
+          toggle.classList.remove('is-waiting');
+          toggle.removeAttribute('aria-disabled');
+          toggle.title = t('chat.switchToChat');
+        }
+        if (getSetting('defaultTerminalMode') === 'chat') {
+          switchToChatWhenReady({ terminalId: id, getTerminal, switchToChat: (tid) => this.switchTerminalMode(tid) });
+        }
+      },
+    });
   }
 
   // ── Type panel deps ──
@@ -4008,9 +4080,24 @@ class TerminalManager extends BaseComponent {
   // its topic. Unreadable, it is never written over (CLAUDE.md, "A parse
   // failure must abort"): resuming then simply opens outside any topic.
 
-  async _loadSessionTopics() {
-    if (this._topicsCache) return this._topicsCache;
-    if (this._topicsUnreadable) return null;
+  /**
+   * The store, read once. The read itself is what is cached, not only its
+   * result: closing a topic, Close All and Close Others close their tabs in
+   * one synchronous loop, and each close notes its conversation's topic, so
+   * caching only the result started one read per tab, each answered with an
+   * object of its own, and the last write dropped what the others noted.
+   * @returns {Promise<object|null>} null when the file is unreadable
+   */
+  _loadSessionTopics() {
+    if (this._topicsCache) return Promise.resolve(this._topicsCache);
+    if (this._topicsUnreadable) return Promise.resolve(null);
+    if (!this._topicsLoad) {
+      this._topicsLoad = this._readSessionTopics().finally(() => { this._topicsLoad = null; });
+    }
+    return this._topicsLoad;
+  }
+
+  async _readSessionTopics() {
     const file = this._path.join(window.electron_nodeModules.os.homedir(), '.claude-terminal', 'session-topics.json');
     let raw;
     try {
@@ -4054,10 +4141,26 @@ class TerminalManager extends BaseComponent {
     } else {
       return;
     }
+    await this._writeSessionTopics(topics);
+  }
+
+  /**
+   * Write the store, one write at a time. Every note changes the one cached
+   * object, so a write that has not started yet already carries the notes
+   * made after it was asked for: those join it rather than queue another.
+   */
+  _writeSessionTopics(topics) {
+    if (this._topicsWriteQueued) return this._topicsWriteQueued;
     const file = this._path.join(window.electron_nodeModules.os.homedir(), '.claude-terminal', 'session-topics.json');
-    try {
-      await require('../../utils/fs-async').atomicWrite(file, JSON.stringify(topics, null, 2), { backup: false });
-    } catch { /* the next close writes it again */ }
+    const write = async () => {
+      this._topicsWriteQueued = null;
+      try {
+        await require('../../utils/fs-async').atomicWrite(file, JSON.stringify(topics, null, 2), { backup: false });
+      } catch { /* the next close writes it again */ }
+    };
+    this._topicsWriteQueued = (this._topicsWriting || Promise.resolve()).then(write);
+    this._topicsWriting = this._topicsWriteQueued;
+    return this._topicsWriteQueued;
   }
 
   /**
@@ -4600,9 +4703,20 @@ class TerminalManager extends BaseComponent {
       if (tab.pinned) {
         try { this.setTabPinned(id, true); } catch (e) { /* ignore */ }
       }
+      if (tab.onHold) this.restoreHold(id, tab.onHold);
     }
     this.restoreSplitLayout(project.id, saved.split, restoredIds);
     return restored;
+  }
+
+  /**
+   * A saved hold back on its restored tab (terminal/sessionHold.js): a
+   * session put on hold is still waiting after a restart, until a message
+   * reaches it.
+   */
+  restoreHold(id, saved) {
+    const onHold = sessionHold.makeHold(saved);
+    if (onHold && getTerminal(id)) updateTerminal(id, { onHold });
   }
 
   // ── Resume session ──
@@ -5741,6 +5855,13 @@ class TerminalManager extends BaseComponent {
     // click during that window would tear down the half-built tab.
     if (this._modeSwitching.has(id)) return;
 
+    // A teleport tab before its local copy exists: the replayed conversation
+    // is only in the CLI, which the switch would kill (see _followTeleport).
+    if (termData.teleport && !termData.teleport.linked && (termData.mode || 'terminal') === 'terminal') {
+      try { require('./Toast').showToast({ type: 'info', message: t('cloudSessions.toggleWaiting') }); } catch (_) { /* no toast container yet */ }
+      return;
+    }
+
     const project = termData.project;
     const currentMode = termData.mode || 'terminal';
     const newMode = currentMode === 'terminal' ? 'chat' : 'terminal';
@@ -6049,7 +6170,14 @@ class TerminalManager extends BaseComponent {
     return getTerminalByTabId(tabId);
   }
 
-  sendToTab(tabId, content, { background = false } = {}) {
+  /**
+   * @param {{ background?: boolean, hold?: { reason: string, by?: string|null }|null }} [opts]
+   *   `hold`: the message puts the chat session on hold until the next one
+   *   reaches it (terminal/sessionHold.js), `by` the tab that sent it. A
+   *   terminal tab is never held: it cannot tell the user's typing apart, so
+   *   nothing would ever lift it.
+   */
+  sendToTab(tabId, content, { background = false, hold = null } = {}) {
     const { markTabSend } = require('../../state/terminals.state');
     const found = getTerminalByTabId(tabId);
     if (!found) return { ok: false, error: `Tab not found: ${tabId}` };
@@ -6058,9 +6186,12 @@ class TerminalManager extends BaseComponent {
 
     if (data.mode === 'chat') {
       if (!data.chatView) return { ok: false, error: 'Chat view not ready yet' };
+      let held = false;
       try {
         if (typeof data.chatView.sendMessage === 'function') {
-          data.chatView.sendMessage(text, [], [], { background });
+          const onHold = hold ? sessionHold.holdFrom(hold, terminalsState.get().terminals) : null;
+          data.chatView.sendMessage(text, [], [], { background, ...(onHold ? { hold: onHold } : {}) });
+          held = !!onHold;
         } else if (typeof data.chatView.submit === 'function') {
           data.chatView.submit(text);
         } else if (typeof data.chatView.send === 'function') {
@@ -6077,7 +6208,7 @@ class TerminalManager extends BaseComponent {
       data.lastActivityAt = new Date().toISOString();
       // The turn starts asynchronously — see markTabSend / tabWaitMatches.
       markTabSend(data);
-      return { ok: true, tabId, mode: 'chat' };
+      return { ok: true, tabId, mode: 'chat', ...(held ? { held: true } : {}) };
     }
 
     if (data.isBasic || data.mode === 'terminal') {
@@ -6385,6 +6516,7 @@ module.exports = {
   // MCP orchestration
   getTabByTabId: (tabId) => _getInstance().getTabByTabId(tabId),
   sendToTab: (tabId, content, opts) => _getInstance().sendToTab(tabId, content, opts),
+  restoreHold: (id, saved) => _getInstance().restoreHold(id, saved),
   refusesAgentInput,
   getStatusForTab: (tabId) => _getInstance().getStatusForTab(tabId),
   closeTabByTabId: (tabId, opts) => _getInstance().closeTabByTabId(tabId, opts),
