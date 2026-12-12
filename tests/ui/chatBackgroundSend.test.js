@@ -23,6 +23,8 @@ function makeApi(listeners, calls) {
         return () => {};
       }
       calls.push({ ns, method, args });
+      // /mcp reads what was reconnected: here, nothing was down.
+      if (method === 'reconnectMcp') return Promise.resolve({ success: true, results: [], notConnected: [] });
       return Promise.resolve({ success: true, messages: [] });
     }
   }) });
@@ -141,6 +143,44 @@ describe('a message an agent sends to a chat tab (tab_send)', () => {
     await jest.advanceTimersByTimeAsync(0);
 
     expectUserUndisturbed();
+  });
+
+  // Two agents writing to the same tab at once: the second send arrives while
+  // the first still holds the composer's lock (it is opening the session), and
+  // used to be dropped while tab_send answered ok.
+  it('sends a second message that arrives while the first is still going out, after it', async () => {
+    mount({ background: true });
+    await jest.advanceTimersByTimeAsync(150);
+
+    view.sendMessage('first message', [], [], { background: true });
+    view.sendMessage('second message', [], [], { background: true });
+    view.sendMessage('third message', [], [], { background: true });
+    await jest.advanceTimersByTimeAsync(0);
+
+    const sends = calls.filter(c => c.ns === 'chat' && c.method === 'send');
+    expect(starts()).toHaveLength(1);
+    expect(starts()[0].args[0].prompt).toBe('first message');
+    expect(sends.map(c => c.args[0].text)).toEqual(['second message', 'third message']);
+    expectUserUndisturbed();
+  });
+
+  // A local command (/mcp, /remote-control, a "!" command) is handled without
+  // taking the lock, so no release follows it: the messages queued behind it,
+  // and every later one, would wait for a release that never comes.
+  it('does not let a queued local command hold up the messages behind it', async () => {
+    mount({ background: true });
+    await jest.advanceTimersByTimeAsync(150);
+
+    view.sendMessage('first message', [], [], { background: true });
+    view.sendMessage('/mcp', [], [], { background: true });
+    view.sendMessage('third message', [], [], { background: true });
+    await jest.advanceTimersByTimeAsync(0);
+    view.sendMessage('fourth message', [], [], { background: true });
+    await jest.advanceTimersByTimeAsync(0);
+
+    const sends = calls.filter(c => c.ns === 'chat' && c.method === 'send');
+    expect(starts()[0].args[0].prompt).toBe('first message');
+    expect(sends.map(c => c.args[0].text)).toEqual(['third message', 'fourth message']);
   });
 
   it('still returns to the composer at the end of a turn when focus was in the chat', async () => {

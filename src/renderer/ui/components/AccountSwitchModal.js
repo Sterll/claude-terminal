@@ -23,7 +23,8 @@
 const { createModal, showModal, closeModal, showPrompt } = require('./Modal');
 const { escapeHtml } = require('../../utils/dom');
 const { sanitizeColor } = require('../../utils/color');
-const { t } = require('../../i18n');
+const { t, getCurrentLanguage } = require('../../i18n');
+const { formatRelativeTimeIntl } = require('../../utils/format');
 const { setProjectAccount } = require('../../state/projects.state');
 const { buildAccountUsageHtml, blockingLimit, formatBucketReset } = require('./accountUsage');
 const { showAccountLoginModal, accountErrorMessage } = require('./AccountLoginModal');
@@ -35,17 +36,12 @@ const { carryWorthOffering, carryChoiceHtml, readCarryChoice, rememberCarry } = 
 // to go from 97% to full. One call per account, once per limit hit.
 const USAGE_MAX_AGE_MS = 60 * 1000;
 
+const PLUS_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>';
+
+// In the UI's language: this used to print "3h ago" in every locale.
 function formatRelative(iso) {
   if (!iso) return '';
-  const d = new Date(iso).getTime();
-  if (!d || Number.isNaN(d)) return '';
-  const diff = Date.now() - d;
-  const mins = Math.round(diff / 60000);
-  if (mins < 1) return t('common.justNow') || 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.round(hrs / 24)}d ago`;
+  return formatRelativeTimeIntl(iso, { language: getCurrentLanguage() });
 }
 
 // The account that hit the limit is greyed out from the start, while the
@@ -167,8 +163,8 @@ async function showAccountSwitchModal({ reason, activeAccountId, projectId = nul
         ${listHtml}
         <div class="account-switch-note" hidden></div>
         <div class="account-switch-actions">
-          <button class="btn btn-secondary" data-extra="login">${escapeHtml(t('accounts.connectAccount'))}</button>
-          <button class="btn btn-secondary" data-extra="capture">${escapeHtml(t('accounts.captureCurrent') || 'Save current as new account')}</button>
+          <button type="button" class="account-switch-extra" data-extra="login">${PLUS_ICON}${escapeHtml(t('accounts.connectAccount'))}</button>
+          <button type="button" class="account-switch-extra" data-extra="capture">${escapeHtml(t('accounts.captureCurrent') || 'Save current as new account')}</button>
         </div>
       `,
       buttons: [
