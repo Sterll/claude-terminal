@@ -919,16 +919,29 @@
   border-bottom-color: rgba(var(--danger-rgb), 0.6);
 }
 
-/* A conversation on hold until a date (services/SessionWaits.js): a clock in
-   place of the dot. A turn running, background work, a question or an error
-   still say more, so each keeps its own mark. */
-.terminal-tab.waits-until:not(.status-working):not(.background-running):not(.attention-input):not(.attention-error) .status-dot {
+/* A conversation on hold until a date (services/SessionWaits.js): a grey
+   hourglass in place of the dot. A conversation with jobs scheduled
+   (shared/session-cron.js) and no wait: a clock, in the accent. Two marks
+   because they are two things: a job acts on its own at its time, a wait sits
+   idle until someone resumes it. A turn running, background work, a question
+   or an error still say more, so each keeps its own mark. */
+.terminal-tab.waits-until:not(.status-working):not(.background-running):not(.attention-input):not(.attention-error) .status-dot,
+.terminal-tab.has-crons:not(.waits-until):not(.status-working):not(.background-running):not(.attention-input):not(.attention-error):not(.unseen-result) .status-dot {
   width: 10px;
   height: 10px;
   border-radius: 0;
-  background: var(--text-secondary);
   box-shadow: none;
   animation: none;
+}
+
+.terminal-tab.waits-until:not(.status-working):not(.background-running):not(.attention-input):not(.attention-error) .status-dot {
+  background: var(--text-secondary);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 2.5h14M5 21.5h14'/%3E%3Cpath d='M7 2.5v3.7a2 2 0 0 0 .6 1.4L12 12l4.4-4.4a2 2 0 0 0 .6-1.4V2.5'/%3E%3Cpath d='M7 21.5v-3.7a2 2 0 0 1 .6-1.4L12 12l4.4 4.4a2 2 0 0 1 .6 1.4v3.7'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 2.5h14M5 21.5h14'/%3E%3Cpath d='M7 2.5v3.7a2 2 0 0 0 .6 1.4L12 12l4.4-4.4a2 2 0 0 0 .6-1.4V2.5'/%3E%3Cpath d='M7 21.5v-3.7a2 2 0 0 1 .6-1.4L12 12l4.4 4.4a2 2 0 0 1 .6 1.4v3.7'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.terminal-tab.has-crons:not(.waits-until):not(.status-working):not(.background-running):not(.attention-input):not(.attention-error):not(.unseen-result) .status-dot {
+  background: var(--accent);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 6.5V12l3.5 2.2'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 6.5V12l3.5 2.2'/%3E%3C/svg%3E") center / contain no-repeat;
 }

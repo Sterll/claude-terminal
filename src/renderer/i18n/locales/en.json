@@ -79,6 +79,16 @@
     "notifNoProject": "Its project is no longer in Claude Terminal: reopen it from the sessions list.",
     "late": "came due while the app was closed"
   },
+  "sessionCron": {
+    "next": "Next run {date}",
+    "due": "Due: sent once the conversation is idle",
+    "repeats": "Repeats",
+    "once": "Once",
+    "delete": "Delete",
+    "tabTitleMany": "{count} scheduled jobs · {next}",
+    "notifTitle": "Scheduled job: {name}",
+    "notifNoProject": "Its project is no longer in Claude Terminal: the job was deleted."
+  },
   "common": {
     "close": "Close",
     "cancel": "Cancel",

@@ -174,3 +174,116 @@ describe('from the banner and the tab menu', () => {
     expect(await Waits.resumeNow(2)).toBe(false);
   });
 });
+
+describe('scheduled jobs (shared/session-cron.js)', () => {
+  const job = (extra = {}) => ({ id: 'a1b2c3d4', cliSessionId: 'conv-1', cron: '*/15 * * * *', prompt: 'Poll the deploy.', recurring: true, nextAt: ahead(600e3), dueAt: null, projectId: 'p1', cwd: '/code/acme', title: '', ...extra });
+  const until = async (check, ms = 3000) => {
+    const end = Date.now() + ms;
+    while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+  };
+  const startsTurn = (termId) => () => {
+    updateTerminal(termId, { status: 'working' });
+    return { ok: true };
+  };
+
+  beforeEach(() => {
+    bridge.cronFired = jest.fn(async () => ({ success: true }));
+    bridge.deleteCron = jest.fn(async () => ({ success: true }));
+    bridge.onCronDue = jest.fn();
+  });
+
+  test('put on the chat tab of their conversation, soonest first, and taken off once gone', () => {
+    const later = job({ id: 'bbbbbbbb', nextAt: ahead(3600e3) });
+    Waits.setWaits([], [later, job()]);
+    expect(getTerminal(1).crons.map((j) => j.id)).toEqual(['a1b2c3d4', 'bbbbbbbb']);
+    expect(getTerminal(2).crons).toBeUndefined();
+    expect(getTerminal(3).crons).toBeUndefined();
+    Waits.setWaits([], []);
+    expect(getTerminal(1).crons).toBeNull();
+  });
+
+  test("its tab's name goes on its jobs and follows a rename: the name a closed tab comes back under", () => {
+    Waits.setWaits([], [job()]);
+    Waits.apply();
+    expect(bridge.update).toHaveBeenCalledTimes(1);
+    expect(bridge.update).toHaveBeenCalledWith('conv-1', { title: 'ENG-7226' });
+    Waits.setWaits([], [job({ title: 'ENG-7226' })]);
+    Waits.apply();
+    expect(bridge.update).toHaveBeenCalledTimes(1);
+    updateTerminal(1, { name: 'Night checks' });
+    Waits.apply();
+    expect(bridge.update).toHaveBeenCalledTimes(2);
+    expect(bridge.update).toHaveBeenLastCalledWith('conv-1', { title: 'Night checks' });
+  });
+
+  test('a due job is sent once its tab is idle, once per run, and main told it went in', async () => {
+    updateTerminal(1, { status: 'working' });
+    TM.sendToTab.mockImplementation(startsTurn(1));
+    const due = job({ nextAt: ago(1000), dueAt: ago(500) });
+    Waits.setWaits([], [due]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(TM.sendToTab).not.toHaveBeenCalled();
+
+    updateTerminal(1, { status: 'ready' });
+    Waits.apply();
+    await until(() => bridge.cronFired.mock.calls.length > 0);
+    expect(TM.sendToTab).toHaveBeenCalledWith('t-1', 'Poll the deploy.', { background: true });
+    expect(bridge.cronFired).toHaveBeenCalledWith('a1b2c3d4', due.dueAt);
+
+    // Main has not answered yet: the same run is not sent again.
+    updateTerminal(1, { status: 'ready' });
+    Waits.apply();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(TM.sendToTab).toHaveBeenCalledTimes(1);
+  });
+
+  test('its tab closed: a one-shot job reopens the conversation once the restore is over; a recurring one skips the run', async () => {
+    const map = new Map(terminalsState.get().terminals);
+    map.delete(1);
+    terminalsState.set({ terminals: map });
+    TM.resumeSession.mockImplementation(async () => {
+      const next = new Map(terminalsState.get().terminals);
+      next.set(9, { project, mode: 'chat', name: 'ENG-7226', tabId: 't-9', status: 'ready', claudeSessionId: 'conv-1', chatView: {} });
+      terminalsState.set({ terminals: next });
+      return 9;
+    });
+    TM.sendToTab.mockImplementation(startsTurn(9));
+    const once = job({ id: 'cccccccc', recurring: false, nextAt: ago(1000), dueAt: ago(500) });
+    const loop = job({ id: 'dddddddd', cliSessionId: 'conv-gone', nextAt: ago(1000), dueAt: ago(500) });
+    Waits.setWaits([], [once, loop]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(TM.resumeSession).not.toHaveBeenCalled();
+    expect(bridge.cronFired).not.toHaveBeenCalled();
+
+    Waits.ready();
+    await until(() => bridge.cronFired.mock.calls.length >= 2);
+    expect(TM.resumeSession).toHaveBeenCalledTimes(1);
+    expect(TM.resumeSession).toHaveBeenCalledWith(project, 'conv-1', expect.objectContaining({ mode: 'chat', background: true }));
+    expect(TM.sendToTab).toHaveBeenCalledWith('t-9', 'Poll the deploy.', { background: true });
+    expect(bridge.cronFired).toHaveBeenCalledWith('cccccccc', once.dueAt);
+    expect(bridge.cronFired).toHaveBeenCalledWith('dddddddd', loop.dueAt);
+  });
+
+  test('its project gone: said once, and the job deleted', async () => {
+    const map = new Map(terminalsState.get().terminals);
+    map.delete(1);
+    terminalsState.set({ terminals: map });
+    await Waits.init({ notify });
+    Waits.ready();
+    Waits.setWaits([], [job({ recurring: false, projectId: 'gone', cwd: '/nowhere', nextAt: ago(1000), dueAt: ago(500) })]);
+    await until(() => bridge.deleteCron.mock.calls.length > 0);
+    expect(bridge.deleteCron).toHaveBeenCalledWith('a1b2c3d4');
+    expect(TM.resumeSession).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith('done', expect.any(String), expect.any(String), null);
+  });
+
+  test('a conversation resumed under a new id takes its jobs along; Delete goes to main', async () => {
+    Waits.setWaits([], [job()]);
+    updateTerminal(1, { claudeSessionId: 'conv-1b' });
+    Waits.apply();
+    expect(bridge.rekey).toHaveBeenCalledWith('conv-1', 'conv-1b');
+    expect(await Waits.deleteCron('a1b2c3d4')).toBe(true);
+    expect(bridge.deleteCron).toHaveBeenCalledWith('a1b2c3d4');
+  });
+});

@@ -79,6 +79,16 @@
     "notifNoProject": "O projeto dela não está mais no Claude Terminal: reabra-a pela lista de sessões.",
     "late": "chegou enquanto o app estava fechado"
   },
+  "sessionCron": {
+    "next": "Próximo envio {date}",
+    "due": "Pendente: enviado quando a conversa estiver livre",
+    "repeats": "Repete",
+    "once": "Uma vez",
+    "delete": "Excluir",
+    "tabTitleMany": "{count} envios agendados · {next}",
+    "notifTitle": "Envio agendado: {name}",
+    "notifNoProject": "O projeto não está mais no Claude Terminal: o envio agendado foi excluído."
+  },
   "common": {
     "close": "Fechar",
     "cancel": "Cancelar",
