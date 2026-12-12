@@ -16,6 +16,8 @@ const {
 const {
   normalizeStoredKey,
   eventToNormalizedKey,
+  isAppShortcut,
+  SPLIT_SHORTCUTS,
 } = require('../../src/renderer/ui/components/terminal/keyBindings');
 const {
   truncateText,
@@ -174,6 +176,32 @@ describe('key binding normalisation', () => {
   test('a modifier pressed alone is not a chord of itself', () => {
     expect(eventToNormalizedKey({ ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, key: 'Control' }))
       .toBe('ctrl');
+  });
+});
+
+describe('app shortcuts a terminal steps aside for', () => {
+  const chord = (spec) => {
+    const parts = spec.split('+');
+    const key = parts.pop();
+    return { type: 'keydown', key, ctrlKey: parts.includes('Ctrl'), shiftKey: parts.includes('Shift'), altKey: parts.includes('Alt'), metaKey: parts.includes('Meta') };
+  };
+
+  test('the next waiting session\'s default, Ctrl+Shift+J, is the app\'s', () => {
+    expect(isAppShortcut(chord('Ctrl+Shift+J'))).toBe(true);
+  });
+
+  test('Ctrl+J stays the shell\'s: the Claude CLI types a line feed with it', () => {
+    expect(isAppShortcut(chord('Ctrl+J'))).toBe(false);
+  });
+
+  test('a rebound shortcut moves with the user\'s binding', () => {
+    const custom = { nextWaiting: 'Ctrl+Alt+N' };
+    expect(isAppShortcut(chord('Ctrl+Alt+N'), custom)).toBe(true);
+    expect(isAppShortcut(chord('Ctrl+Shift+J'), custom)).toBe(false);
+  });
+
+  test('the split shortcuts still pass', () => {
+    for (const spec of Object.values(SPLIT_SHORTCUTS)) expect(isAppShortcut(chord(spec))).toBe(true);
   });
 });
 

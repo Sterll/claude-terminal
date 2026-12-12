@@ -108,6 +108,35 @@ describe('the all-projects dashboard', () => {
   });
 });
 
+describe('leaving the dashboard', () => {
+  // The Dashboard tab's deactivate is cancelRender on #dashboard-content,
+  // which stays in the page, hidden, with the board still in it.
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test('stops every read and redraw, and a fresh read comes with the next visit', async () => {
+    setTabs([[1, tab(alpha, { name: 'Login', claudeSessionId: 's1' })]]);
+    DashboardService.renderOverview(container, [alpha, beta], { dataMap: {}, timesMap: {} });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(window.electron_api.git.sessionOverview).toHaveBeenCalledTimes(1);
+
+    DashboardService.cancelRender(container);
+    const host = container.querySelector('.move-board-host');
+    expect(host.isConnected).toBe(true);
+    const drawn = host.innerHTML;
+    setTabs([[1, tab(alpha, { name: 'Login', claudeSessionId: 's1', status: 'working' })]]);
+    await jest.advanceTimersByTimeAsync(Board.PR_TTL_MS * 5);
+    expect(window.electron_api.git.sessionOverview).toHaveBeenCalledTimes(1);
+    expect(host.innerHTML).toBe(drawn);
+
+    // Back on the dashboard: the board reads again and draws what changed.
+    DashboardService.renderOverview(container, [alpha, beta], { dataMap: {}, timesMap: {} });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(window.electron_api.git.sessionOverview).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('.move-col[data-column="working"] .move-card')).not.toBeNull();
+  });
+});
+
 describe("a project's dashboard", () => {
   test("opens on its Cockpit, with that project's sessions alone", async () => {
     setTabs([[1, tab(alpha, { name: 'Here' })], [2, tab(beta, { name: 'Elsewhere' })]]);

@@ -10,7 +10,9 @@
  * - Each session's pull requests (`git.sessionOverview`, the call the chat's
  *   Git tab makes). They are read while the board is on screen, one session
  *   at a time, at most once a minute per session: GitHub is behind that
- *   call, and a board nobody looks at has nothing to say. A session needs a
+ *   call, and a board nobody looks at has nothing to say. Leaving the
+ *   Dashboard tab unmounts the board (DashboardService.cancelRender), and a
+ *   hidden window pauses it until it is shown again. A session needs a
  *   CLI session id and a local folder to be read; the rest show their tab
  *   state alone.
  * - The count of cards waiting on the user, kept up to date from boot
@@ -184,9 +186,16 @@ function boardHtml(cards, now = Date.now()) {
 
 let _current = null;
 
+/** The window is minimised or behind another one: nobody can see the board. */
+const windowHidden = () => typeof document !== 'undefined' && document.hidden === true;
+
 /**
  * Draw the board into `host` and keep it current until the host leaves the
- * page or another board is mounted. Hidden while there is no Claude session.
+ * page, another board is mounted or unmount() is called (the Dashboard tab
+ * being left). Hidden while there is no Claude session.
+ *
+ * While the window is hidden it reads and redraws nothing, and catches up
+ * (a redraw, then the pull requests past their minute) once it is shown.
  * @returns {() => void} dispose
  */
 function mount(host, { projectId = null } = {}) {
@@ -195,26 +204,36 @@ function mount(host, { projectId = null } = {}) {
   let timer = null;
   let poll = null;
 
-  const live = () => !disposed && host.isConnected;
+  const attached = () => !disposed && host.isConnected;
+  const live = () => attached() && !windowHidden();
   const draw = () => {
     timer = null;
-    if (!live()) { dispose(); return; }
+    if (!attached()) { dispose(); return; }
+    if (!live()) return;
     const cards = currentCards(projectId);
     host.hidden = cards.length === 0;
     if (cards.length) host.innerHTML = boardHtml(cards);
     // The badges count every project, whatever this board shows.
     updateBadges(projectId ? currentCards() : cards);
   };
-  const schedule = () => { if (!timer && !disposed) timer = setTimeout(draw, REDRAW_MS); };
+  // Nothing to schedule while hidden: the board redraws when it is shown.
+  const schedule = () => { if (!timer && live()) timer = setTimeout(draw, REDRAW_MS); };
 
   host.classList.add('move-board');
   host.addEventListener('click', onClick);
   host.addEventListener('keydown', onKey);
   const unsubscribe = terminalsState().subscribe(schedule);
   const readPrs = () => refreshOverviews(schedule, { isLive: live, only: projectId ? (td) => projectOfTab(td) === projectId : null }).catch(() => {});
-  poll = setInterval(() => { if (live()) readPrs(); else dispose(); }, PR_TTL_MS);
+  poll = setInterval(() => { if (!attached()) dispose(); else if (live()) readPrs(); }, PR_TTL_MS);
+  const onVisibility = () => {
+    if (!attached()) { dispose(); return; }
+    if (!live()) return;
+    draw();
+    readPrs();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
   draw();
-  readPrs();
+  if (live()) readPrs();
 
   function dispose() {
     if (disposed) return;
@@ -222,12 +241,27 @@ function mount(host, { projectId = null } = {}) {
     clearTimeout(timer);
     clearInterval(poll);
     unsubscribe?.();
+    document.removeEventListener('visibilitychange', onVisibility);
     host.removeEventListener('click', onClick);
     host.removeEventListener('keydown', onKey);
     if (_current?.dispose === dispose) _current = null;
   }
-  _current = { dispose };
+  _current = { dispose, host };
   return dispose;
+}
+
+/**
+ * Stop the board mounted under `container` (any board when none is given):
+ * no more reads, redraws or timers. The Dashboard tab calls it when it is
+ * left, since its content stays in the page, hidden, with the board in it;
+ * the next visit renders the dashboard, which mounts a new board.
+ * @returns {boolean} whether a board was stopped
+ */
+function unmount(container = null) {
+  if (!_current) return false;
+  if (container && !container.contains(_current.host)) return false;
+  _current.dispose();
+  return true;
 }
 
 function onClick(e) {
@@ -317,6 +351,7 @@ function _reset() {
 
 module.exports = {
   mount,
+  unmount,
   boardHtml,
   reasonText,
   age,

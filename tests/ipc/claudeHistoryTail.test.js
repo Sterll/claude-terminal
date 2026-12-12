@@ -150,7 +150,7 @@ describe('reading the tail backwards', () => {
   test('an empty file returns an empty conversation', async () => {
     writeLines([], { trailing: false });
     expect(await loadSessionHistory(PROJECT_PATH, SESSION_ID, { limit: 10 }))
-      .toEqual({ messages: [], total: 0, truncated: false, contextTokens: 0 });
+      .toEqual({ messages: [], total: 0, truncated: false, contextTokens: 0, contextAt: 0 });
   });
 
   test('a single line with no trailing newline is still a message', async () => {
@@ -254,6 +254,46 @@ describe('context occupancy', () => {
     writeLines([userLine(0), userLine(1)]);
     const tail = await loadSessionHistory(PROJECT_PATH, SESSION_ID, { limit: 1 });
     expect(tail.contextTokens).toBe(0);
+    expect(tail.contextAt).toBe(0);
+  });
+
+  // The chat's idle compaction counts the prompt cache's hour from the
+  // conversation's last API call, which is when its last measure was written.
+  test('says when it was measured, the same way both reads do', async () => {
+    const lines = conversation(30).map(line => {
+      const obj = JSON.parse(line);
+      obj.timestamp = '2026-12-10T08:00:00.000Z';
+      return JSON.stringify(obj);
+    });
+    const last = JSON.parse(lines[lines.length - 2]);
+    last.timestamp = '2026-12-10T09:15:30.000Z';
+    lines[lines.length - 2] = JSON.stringify(last);
+    // A subagent frame written later measures its own window, not this one
+    lines.push(JSON.stringify({
+      type: 'assistant', uuid: 's-1', isSidechain: true, sessionId: SESSION_ID, timestamp: '2026-12-10T10:00:00.000Z',
+      message: { role: 'assistant', content: [{ type: 'text', text: 'sub' }], usage: { input_tokens: 7 } }
+    }));
+    writeLines(lines);
+
+    const tail = await loadSessionHistory(PROJECT_PATH, SESSION_ID, { limit: 10 });
+    const full = await loadSessionHistory(PROJECT_PATH, SESSION_ID, { limit: 0 });
+    expect(tail.contextAt).toBe(Date.parse('2026-12-10T09:15:30.000Z'));
+    expect(full.contextAt).toBe(tail.contextAt);
+  });
+
+  test('reports what a compaction left, with the time it ran', async () => {
+    writeLines([
+      ...conversation(3),
+      JSON.stringify({
+        type: 'system', subtype: 'compact_boundary', timestamp: '2026-12-10T11:00:00.000Z',
+        compactMetadata: { trigger: 'manual', preTokens: 196597, postTokens: 9197 }
+      }),
+    ]);
+    const tail = await loadSessionHistory(PROJECT_PATH, SESSION_ID, { limit: 50 });
+    expect(tail.contextTokens).toBe(9197);
+    expect(tail.contextAt).toBe(Date.parse('2026-12-10T11:00:00.000Z'));
+    // The replayed notice carries both sizes
+    expect(tail.messages.at(-1)).toEqual({ role: 'notice', icon: 'compact', preTokens: 196597, postTokens: 9197 });
   });
 });
 

@@ -41,6 +41,7 @@ const ICONS = {
   question: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z"/></svg>',
   plan:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>',
   clock:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  hourglass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2.5h14M5 21.5h14"/><path d="M7 2.5v3.7a2 2 0 0 0 .6 1.4L12 12l4.4-4.4a2 2 0 0 0 .6-1.4V2.5"/><path d="M7 21.5v-3.7a2 2 0 0 1 .6-1.4L12 12l4.4 4.4a2 2 0 0 1 .6 1.4v3.7"/></svg>',
   bell:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>',
   branch:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 01-9 9"/></svg>',
   activity: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
@@ -313,7 +314,41 @@ function renderBgTaskCard(toolName, input, overrideState) {
   `;
 }
 
+// ── A message this session sends another (tab_send) ──────────────────────
+// Drawn as the message it is, in the frame the receiving chat uses
+// (chat/sessionMessages.js), rather than as a "Tab Send" card naming neither
+// the tab nor what it was sent.
+
+/** The open tab a tab_send went to, by name, while it is still open. */
+function openTabName(tabId) {
+  try {
+    return require('../state/terminals.state').getTerminalByTabId(tabId)?.data?.name || '';
+  } catch (e) { return ''; }
+}
+
+function tabSendHtml(input, { to = '', error = '' } = {}) {
+  const { sentHtml } = require('../ui/components/chat/sessionMessages');
+  return sentHtml({ to: to || openTabName(input.tabId), text: input.content, error }, {
+    escapeHtml: escHtml,
+    renderMarkdown: (text) => require('../services/MarkdownRenderer').render(text),
+    t,
+  });
+}
+
+/**
+ * tab_send's card once its answer is in: named after the answer, which names
+ * the tab even once it has closed, and marked when nothing went.
+ */
+function tabSendResultHtml(output, input) {
+  const { sentToName } = require('../ui/components/chat/sessionMessages');
+  const text = typeof output === 'string' ? output.trim() : '';
+  const went = !text || text.startsWith('Sent to ');
+  return tabSendHtml(input || {}, { to: sentToName(text), error: went ? '' : text });
+}
+
 const renderers = {
+  TabSend(input) { return tabSendHtml(input || {}); },
+
   // A session putting itself on hold until a date (shared/session-wait.js):
   // the date it asked for, the user's way, and why. The banner above the
   // composer (chat/waitBanner.js) is where it is changed or lifted.
@@ -324,8 +359,8 @@ const renderers = {
     const label = date ? waitDateLabel(date) : String(input.until || '');
     const reason = input.reason || '';
     return `
-      <div class="chat-special-card chat-wakeup-card">
-        <div class="chat-special-icon">${ICONS.clock}</div>
+      <div class="chat-special-card chat-wait-until-card">
+        <div class="chat-special-icon">${ICONS.hourglass}</div>
         <div class="chat-special-body">
           <div class="chat-special-title">${escHtml(tr('sessionWait.until', 'Waits until {date}', { date: label }))}</div>
           ${reason ? `<div class="chat-special-desc">${escHtml(reason)}</div>` : ''}
@@ -440,6 +475,8 @@ const renderers = {
 // Called with the parsed tool_result output + original input. Return HTML
 // or null to keep the existing card untouched.
 const resultRenderers = {
+  TabSend: tabSendResultHtml,
+
   CronList(output, input) {
     let crons = [];
     if (Array.isArray(output)) crons = output;
@@ -556,7 +593,13 @@ const TOOL_DEFS = {
     category: 'notify', icon: ICONS.bell, detail: detailFns.notification, render: renderers.PushNotification,
   },
   'mcp__claude-terminal__session_wait_until': {
-    category: 'notify', icon: ICONS.clock, render: renderers.SessionWaitUntil,
+    category: 'notify', icon: ICONS.hourglass, render: renderers.SessionWaitUntil,
+  },
+
+  // A message to another session: drawn as one (chat/sessionMessages.js sentHtml).
+  'mcp__claude-terminal__tab_send': {
+    category: 'other', icon: ICONS.generic, detail: (i) => i.content || '',
+    render: renderers.TabSend, renderResult: resultRenderers.TabSend,
   },
 
   // Skills / discovery

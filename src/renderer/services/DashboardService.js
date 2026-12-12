@@ -2810,6 +2810,9 @@ function _renderWhenHostConnects(container, project, options, isCurrent) {
 function cancelRender(container) {
   _dashboardRenders.delete(container);
   stopWorkflowPolling();
+  // The Cockpit's board: the container stays in the page, hidden, so the
+  // board would otherwise keep reading pull requests for nobody.
+  require('../ui/components/MoveBoard').unmount(container);
   if (_sessionRecapHandler) {
     window.removeEventListener('session-recap-updated', _sessionRecapHandler);
     _sessionRecapHandler = null;

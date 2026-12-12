@@ -45,6 +45,14 @@
     "name": "Português (Brasil)",
     "code": "pt-BR"
   },
+  "sessionHold": {
+    "hold": "Colocada em espera por {name}",
+    "holdNoName": "Colocada em espera por outra sessão",
+    "resumes": "Ela retoma na próxima mensagem que receber, dessa sessão ou sua.",
+    "since": "desde {time}",
+    "open": "Ver",
+    "openTitle": "Ir para {name}"
+  },
   "sessionWait": {
     "until": "Em espera até {date}",
     "due": "A data chegou ({date})",
@@ -78,6 +86,16 @@
     "notifResumedTitle": "{name} retomou sozinha",
     "notifNoProject": "O projeto dela não está mais no Claude Terminal: reabra-a pela lista de sessões.",
     "late": "chegou enquanto o app estava fechado"
+  },
+  "sessionCron": {
+    "next": "Próximo envio {date}",
+    "due": "Pendente: enviado quando a conversa estiver livre",
+    "repeats": "Repete",
+    "once": "Uma vez",
+    "delete": "Excluir",
+    "tabTitleMany": "{count} envios agendados · {next}",
+    "notifTitle": "Envio agendado: {name}",
+    "notifNoProject": "O projeto não está mais no Claude Terminal: o envio agendado foi excluído."
   },
   "common": {
     "nothingMatches": "Nenhum resultado",
@@ -819,7 +837,8 @@
     "terminalRightClickPaste": "Colar com clique direito",
     "terminalRightClickCopyPaste": "Copiar/colar com clique direito (estilo Windows Terminal)",
     "splitRight": "Dividir à direita",
-    "splitDown": "Dividir para baixo"
+    "splitDown": "Dividir para baixo",
+    "nextWaiting": "Próxima sessão esperando por você"
   },
   "contextMenu": {
     "newSubfolder": "Nova subpasta",
@@ -1085,6 +1104,7 @@
       "rateLimited": "Requisições demais para o {provider}. Uma nova tentativa será feita em breve.",
       "network": "Não foi possível acessar o {provider}.",
       "notFound": "Não encontrado no {provider}.",
+      "noConnection": "{provider} não está mais conectado. Conecte de novo nas configurações.",
       "provider": "O {provider} retornou um erro: {message}",
       "openSettings": "Abrir as configurações",
       "updateFailed": "Não foi possível alterar {key}"
@@ -1359,6 +1379,8 @@
     "contextHandoffDesc": "Quando o contexto de um chat passa do limite abaixo, o Claude escreve um resumo de passagem no fim do turno e a aba continua em uma nova sessão que começa a partir dele. A sessão anterior fica no histórico. Os subagentes, e um turno que passa muito do limite antes de terminar, são compactados pelo próprio CLI, 10% acima do limite.",
     "contextHandoffThreshold": "Limite do revezamento (milhares de tokens)",
     "contextHandoffThresholdDesc": "500 significa 500k tokens, mínimo 50. Mantenha abaixo da janela de contexto do modelo: perto demais, a compactação do próprio CLI acontece antes.",
+    "idleCompact": "Compactar conversas ociosas",
+    "idleCompactDesc": "Uma conversa com mais de 100k tokens perde o cache de prompts depois de uma hora ociosa, e a mensagem seguinte relê todo o histórico pelo dobro do preço de entrada. Aos 54 minutos ela é compactada enquanto o cache ainda está ativo. Se o cache já expirou, a mensagem seguinte espera um resumo escrito pelo Haiku e abre uma nova sessão sobre ele, ou a conversa é compactada antes quando ainda há tarefas em segundo plano rodando.",
     "chatHibernate": "Suspender conversas inativas (minutos)",
     "chatHibernateDesc": "Uma aba de chat inativa por esse tempo encerra o processo do Claude Code para liberar memória. A conversa continua na tela, e a próxima mensagem a retoma de onde parou. Nunca se aplica à aba aberta, nem enquanto um turno, uma pergunta ou uma tarefa em segundo plano ainda estiverem em andamento. 0 significa nunca.",
     "chatSubagentEffort": "Esforço dos subagentes",
@@ -2275,6 +2297,13 @@
     "userActionCannotSend": "Avisar o Claude",
     "waitingForAction": "Aguardando uma ação sua...",
     "userActionNotification": "O Claude aguarda uma ação sua: {title}",
+    "userActionOutcomeDone": "Feito",
+    "userActionOutcomeCannot": "Não foi possível",
+    "userActionOutcomeNone": "Sem resposta",
+    "userActionReplyNote": "Sua nota",
+    "userActionReplyReason": "O que impediu",
+    "userActionShowSteps": "Mostrar as etapas",
+    "userActionHideSteps": "Ocultar as etapas",
     "statusError": "Erro",
     "toolRunning": "Executando ferramentas...",
     "welcomeMessage": "Como posso ajudar?",
@@ -2429,6 +2458,17 @@
     "handoffRequested": "Contexto em {tokens}: resumo de passagem solicitado",
     "handoffRequestedSwitch": "Troca de conta: resumo solicitado ({tokens} de contexto)",
     "handoffFailed": "O revezamento não deu certo: a conversa continua nesta sessão, e esta aba não vai tentar de novo.",
+    "compactedFromTo": "Conversa compactada, {before} → {after}",
+    "idleCompacted": "Ociosa há {idle}: compactada antes de o cache de prompts expirar, {before} → {after}",
+    "idleCompactedCold": "Ociosa há {idle}, cache de prompts expirado: compactada no lugar antes do envio, {before} → {after}",
+    "idleCompactFailed": "Não foi possível compactar a conversa ociosa: ela continua como estava.",
+    "idleCompactFailedSend": "A compactação não deu certo: a mensagem vai para a conversa com todo o histórico.",
+    "idleCompactReplayed": "Compactada automaticamente: a conversa ficou ociosa além do cache de prompts",
+    "idleCompactReplayedFromTo": "Compactada automaticamente depois de ficar ociosa, {before} → {after}",
+    "idleSummaryWriting": "Ociosa há {idle}, o cache de prompts expirou: em vez de reler a preço cheio esta conversa de {tokens}, o Haiku a resume e sua mensagem abre uma nova sessão sobre esse resumo...",
+    "idleSummaryFailed": "O resumo não voltou: a mensagem vai para a conversa com todo o histórico.",
+    "idleResumeDivider": "Nova sessão · continua a partir do resumo de uma conversa de {tokens} que ficou ociosa",
+    "idleResumeDividerAfter": "Nova sessão · retomada sobre um resumo após o cache expirar, {before} → {after}",
     "subagentContext": "Janela de contexto deste agente: {tokens} tokens",
     "slashCompact": "Compactar o histórico da conversa",
     "slashClear": "Limpar conversa",
@@ -2645,6 +2685,7 @@
       "empty": "Nenhum ticket está vinculado a esta sessão. Vincule um, ou mencione-o com @tickets em uma mensagem.",
       "unlink": "Desvincular",
       "loadFailed": "Falha ao carregar",
+      "notConnected": "Não conectado",
       "sourceManual": "vinculado manualmente",
       "sourceMention": "mencionado em uma mensagem",
       "sourceStart": "sessão iniciada a partir deste ticket",
@@ -2681,7 +2722,8 @@
       "filterClear": "Limpar o filtro"
     },
     "tabTickets": "Tickets",
-    "mentionTickets": "Tickets"
+    "mentionTickets": "Tickets",
+    "mentionTicketsNoTracker": "Nenhum gerenciador de tickets conectado. Conecte um em Configurações, Tickets."
   },
   "hooks": {
     "consent": {
@@ -3004,8 +3046,41 @@
   "connectivity": {
     "tabTitle": "Conectividade",
     "localTab": "Local",
-    "cloudTab": "Cloud",
+    "cloudTab": "Relay",
     "claudeTab": "claude.ai"
+  },
+  "cloudSessions": {
+    "localTab": "Neste computador",
+    "sectionTitle": "Sessões no claude.ai/code",
+    "sectionSubtitle": "Conversas iniciadas na web ou no app Claude. Retome uma aqui para continuá-la em um projeto local.",
+    "intro": "Retomar uma sessão executa claude --teleport em uma aba de terminal: a branch da sessão é trazida para o projeto junto com a conversa. A partir daí ela é uma sessão local. O projeto não pode ter alterações não commitadas.",
+    "running": "Trabalhando",
+    "waiting": "Aguardando você",
+    "openOnWeb": "Abrir no claude.ai",
+    "continueHere": "Continuar neste computador",
+    "signedOut": "Nenhum login do Claude encontrado para esta conta. Entre com claude /login para ver suas sessões do claude.ai.",
+    "unauthorized": "O claude.ai recusou o login desta conta. Entre novamente com claude /login.",
+    "network": "Não foi possível acessar o claude.ai.",
+    "unavailable": "Não foi possível ler a lista de sessões do claude.ai.",
+    "terminalFallback": "Digitar /teleport em uma aba de terminal do Claude mostra a mesma lista.",
+    "retry": "Tentar novamente",
+    "refresh": "Atualizar",
+    "loading": "Carregando sessões do claude.ai...",
+    "noRepo": "Este projeto não é uma cópia de um repositório GitHub, então nenhuma sessão do claude.ai pode ser continuada nele.",
+    "emptyForRepo": "Nenhuma sessão do claude.ai para {repo}.",
+    "otherRepos": "Sessões em outros repositórios: {count}",
+    "noRepoGroup": "Sem repositório",
+    "noRepoGroupHint": "Abra estas no claude.ai",
+    "continuesIn": "Continua em {project}",
+    "continueInLabel": "Continuar em",
+    "cloneRepo": "Clonar o repositório",
+    "cloneFirst": "Clone o repositório para continuá-la aqui",
+    "emptyAll": "Nenhuma sessão no claude.ai/code para esta conta.",
+    "truncated": "Apenas as sessões mais recentes são exibidas.",
+    "onThisComputer": "Neste computador",
+    "resumeLocal": "Retomar a cópia neste computador",
+    "toggleWaiting": "A visualização de chat fica disponível quando a sessão for salva neste computador, o que acontece com a primeira mensagem enviada aqui.",
+    "unboundHeader": "Sem repositório: podem ser continuadas em qualquer projeto"
   },
   "claudeRemote": {
     "enable": "Remote Control (claude.ai)",
@@ -3436,7 +3511,26 @@
     "openRight": "Abrir à direita",
     "openBelow": "Abrir abaixo",
     "removeFromSplit": "Remover da visão dividida",
-    "exitSplit": "Sair da visão dividida"
+    "exitSplit": "Sair da visão dividida",
+    "yourTurn": {
+      "label": "Sua vez",
+      "next": "Abrir {name} · {reason}",
+      "back": "Voltar para {name}, onde você começou",
+      "backTo": "Voltar para {name}",
+      "list": "Sessões esperando por você",
+      "menuTitle": "Esperando por você: {count}",
+      "unnamed": "Sessão sem nome",
+      "reason": {
+        "error": "Erro",
+        "plan": "Plano para aprovar",
+        "question": "Pergunta para você",
+        "action": "Ação para você",
+        "permission": "Permissão: {tool}",
+        "input": "Esperando sua resposta",
+        "due": "A data chegou",
+        "dueTitled": "A data chegou: {title}"
+      }
+    }
   },
   "telemetry": {
     "noticeTitle": "A telemetria anônima está ativada",
@@ -4788,9 +4882,10 @@
     "switchedQueuedResent": "Conta trocada. Sua última mensagem nunca chegou à conta anterior, então está sendo enviada novamente.",
     "carryTitle": "O que a conversa leva junto",
     "carrySummary": "Um resumo",
-    "carrySummaryHint": "Um breve relato do que foi feito, com todos os detalhes das ações interrompidas, e a conversa continua a partir dele. O histórico completo fica no disco.",
+    "carrySummaryHint": "Um breve resumo do que foi feito, com o detalhe das ações interrompidas. O histórico completo fica no disco.",
     "carryFull": "Todo o histórico",
-    "carryFullHint": "A nova conta não tem nada desta conversa em cache: o primeiro turno relê os {tokens} de contexto sem cache, o mesmo uso que dezenas de turnos comuns.",
+    "carryFullHint": "A nova conta não tem nada disso em cache: o primeiro turno relê tudo, o mesmo uso que dezenas de turnos comuns.",
+    "carryFullCost": "{tokens} sem cache",
     "switchSummaryWriting": "Mudando para outra conta: escrevendo um resumo da conversa ({tokens} de contexto), com os detalhes das ações interrompidas...",
     "switchedOnSummary": "Conta trocada. A conversa continua a partir do resumo na sua próxima mensagem.",
     "switchedOnSummaryResumed": "Conta trocada. A conversa continua a partir do resumo, começando pelas ações interrompidas.",
@@ -4816,8 +4911,12 @@
     "usageBoundTitle": "Uso de {name}, a conta deste projeto. Clique para alterar.",
     "usageDefaultTitle": "Uso de {name}, a conta padrão. Clique para fixar este projeto em uma conta.",
     "switchWhileRunningTitle": "Há sessões em execução",
-    "switchWhileRunning": "{count} sessão(ões) de terminal mantêm a conta com que foram iniciadas. A alteração vale para as iniciadas daqui em diante.",
-    "switchWhileRunningChats": "{count} conversa(s) em execução serão reiniciadas na nova conta e continuarão de onde pararam.",
+    "switchWhileRunningOne": "Uma sessão de terminal mantém a conta com que foi iniciada. A alteração vale para as iniciadas daqui em diante.",
+    "switchWhileRunning": "{count} sessões de terminal mantêm a conta com que foram iniciadas. A alteração vale para as iniciadas daqui em diante.",
+    "switchWhileRunningChat": "A conversa em execução será reiniciada na nova conta e continuará de onde parou.",
+    "switchWhileRunningChats": "{count} conversas em execução serão reiniciadas na nova conta e continuarão de onde pararam.",
+    "moveTitle": "Mudar para {account}",
+    "moveConfirm": "Trocar de conta",
     "colorNone": "Sem cor",
     "chooseForProjectTitle": "Conta do Claude",
     "chooseForProject": "Com qual conta {project} deve ser executado? Você pode alterar isso depois pela aba dele.",
@@ -5952,5 +6051,12 @@
   },
   "ticketSessions": {
     "worktreeFailed": "Não foi possível abrir o worktree do ticket"
+  },
+  "sessionMessages": {
+    "from": "De",
+    "to": "Para",
+    "notSent": "Não enviado",
+    "otherSession": "outra sessão",
+    "otherTab": "outra aba"
   }
 }

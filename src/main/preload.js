@@ -507,7 +507,15 @@ contextBridge.exposeInMainWorld('electron_api', {
     sessionBrief: (params) => ipcRenderer.invoke('claude-session-brief', params),
     generateSessionBrief: (params) => ipcRenderer.invoke('claude-session-brief-generate', params),
     // Folders Claude Code was already used in here: { success, folders: [{ path, name, lastActivity, sessionCount }] }
-    discoverProjects: (exclude) => ipcRenderer.invoke('claude-discover-projects', { exclude })
+    discoverProjects: (exclude) => ipcRenderer.invoke('claude-discover-projects', { exclude }),
+    // Sessions on claude.ai/code: { ok, sessions, truncated, repos, links } or { ok: false, reason, repos, links }.
+    // `repos` maps each given local project path to the GitHub repositories it is a checkout of;
+    // `links` maps a cloud session already brought over to its local copy.
+    cloudSessions: (params) => ipcRenderer.invoke('claude-cloud-sessions', params),
+    // { ok, ids, fresh }: a project's local transcripts, and those not in `exclude`
+    cloudLocalSessions: (params) => ipcRenderer.invoke('claude-cloud-local-sessions', params),
+    // Remember the local copy of a claude.ai session: { cloudId, localSessionId, projectPath }
+    linkCloudSession: (params) => ipcRenderer.invoke('claude-cloud-link', params)
   },
 
   // ==================== ACCOUNTS (multi Claude OAuth) ====================
@@ -798,6 +806,8 @@ contextBridge.exposeInMainWorld('electron_api', {
     getIssue: (connectionId, key) => ipcRenderer.invoke('issue-trackers:get-issue', connectionId, key),
     updateIssue: (connectionId, key, patch) => ipcRenderer.invoke('issue-trackers:update-issue', connectionId, key, patch),
     addComment: (connectionId, key, body) => ipcRenderer.invoke('issue-trackers:add-comment', connectionId, key, body),
+    // A tracker connected, disconnected or re-checked: what connections() said is stale.
+    onConnectionsChanged: createListener('issue-trackers-changed'),
   },
   // Which tickets each Claude session works on (see IssueLinkService).
   issueLinks: {
@@ -855,8 +865,11 @@ contextBridge.exposeInMainWorld('electron_api', {
     update: (cliSessionId, patch) => ipcRenderer.invoke('session-wait:update', { cliSessionId, patch }),
     clear: (cliSessionId) => ipcRenderer.invoke('session-wait:clear', { cliSessionId }),
     rekey: (from, to) => ipcRenderer.invoke('session-wait:rekey', { from, to }),
+    deleteCron: (id) => ipcRenderer.invoke('session-wait:cron-delete', { id }),
+    cronFired: (id, dueAt) => ipcRenderer.invoke('session-wait:cron-fired', { id, dueAt }),
     onChanged: createListener('session-waits-changed'),
     onDue: createListener('session-wait-due'),
+    onCronDue: createListener('session-cron-due'),
   },
 
   // ==================== WORKFLOW AUTOMATION ====================
