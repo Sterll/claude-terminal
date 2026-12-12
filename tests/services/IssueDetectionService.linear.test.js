@@ -55,9 +55,14 @@ describe('tool calls', () => {
     expect(link).toMatchObject({ ref: 'linear:ENG-142', status: 'suggested', source: 'tool', evidence: 'save_comment (write)', title: 'Session tickets tab', connectionId: conn.id });
   });
 
-  test('a creation is keyed from the result', async () => {
+  test('a ticket the session created is linked at once, keyed from the result', async () => {
     await detection.observeToolCall('s1', { name: 'mcp__linear__save_issue', input: { team: 'ENG', title: 'New' }, result: [{ type: 'text', text: '{"identifier":"ENG-155"}' }] });
-    expect(await statuses('s1')).toEqual({ 'linear:ENG-155': 'suggested' });
+    expect(await statuses('s1')).toEqual({ 'linear:ENG-155': 'linked' });
+  });
+
+  test('an update through the same tool is only suggested', async () => {
+    await detection.observeToolCall('s1', { name: 'mcp__claude_ai_Linear__save_issue', input: { id: 'ENG-142', state: 'Done' }, result: '{"identifier":"ENG-142"}' });
+    expect(await statuses('s1')).toEqual({ 'linear:ENG-142': 'suggested' });
   });
 
   test('a key the tracker does not know is not suggested', async () => {

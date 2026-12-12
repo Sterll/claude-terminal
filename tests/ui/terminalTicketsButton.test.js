@@ -57,16 +57,20 @@ let api;
 let links;
 let conn;
 let changed;
+let connectionsChanged;
+let trackers;
 let button;
 
 beforeEach(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-term-tickets-'));
   const secrets = new Map();
-  const trackers = createIssueTrackerService({
+  connectionsChanged = new Set();
+  trackers = createIssueTrackerService({
     storePath: path.join(dir, 'issue-trackers.json'),
     secrets: { get: async (a) => secrets.get(a) ?? null, set: async (a, v) => { secrets.set(a, v); }, delete: async (a) => secrets.delete(a) },
     registry: { get: (id) => (id === 'fake' ? fake : null), describe: () => describeTrackers([fake]) },
     fetch: fixture.fetch,
+    onConnectionsChanged: () => connectionsChanged.forEach((fn) => fn()),
   });
   changed = new Set();
   links = createIssueLinkService({ storePath: path.join(dir, 'issue-links.json'), broadcast: (sessionKey) => changed.forEach((fn) => fn({ sessionKey })) });
@@ -79,6 +83,7 @@ beforeEach(async () => {
       metadata: wrap((id) => trackers.metadata(id), 'metadata'),
       listIssues: wrap((id, q, c) => trackers.listIssues(id, q, c)),
       getIssue: wrap((id, key) => trackers.getIssue(id, key), 'issue'),
+      onConnectionsChanged: (fn) => { connectionsChanged.add(fn); return () => connectionsChanged.delete(fn); },
     },
     issueLinks: {
       get: wrap((k) => links.get(k), 'links'),
@@ -118,6 +123,22 @@ test('shown for a terminal Claude session once a tracker is connected', async ()
   await waitFor(() => !btn.hidden);
   expect(btn.hidden).toBe(false);
   expect(document.querySelector('.session-actions').firstElementChild).toBe(btn);
+});
+
+test('follows a tracker disconnected, then connected again, with the popover closed on the way', async () => {
+  const { btn, popover } = mount(1);
+  await waitFor(() => !btn.hidden);
+  btn.click();
+  expect(popover.hidden).toBe(false);
+
+  await trackers.disconnect(conn.id);
+  await waitFor(() => btn.hidden);
+  expect(btn.hidden).toBe(true);
+  expect(popover.hidden).toBe(true);
+
+  conn = await trackers.connect('fake', fixture.secret);
+  await waitFor(() => !btn.hidden);
+  expect(btn.hidden).toBe(false);
 });
 
 test.each([
