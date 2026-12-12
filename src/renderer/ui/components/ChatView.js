@@ -7551,7 +7551,6 @@ class ChatView extends BaseComponent {
       liveTasks: live && hasRunningTasks(),
       // A forked resume reads the transcript on this machine
       canSummarize: !remoteChat.isRemote && lastStartOpts?.persistSession !== false,
-      command: typeof text === 'string' && text.startsWith('/'),
       cloud: !!project?.isCloud,
     });
     return { action, idleMs: idleFor(lastApiAt, now), tokens: inputTokens };
@@ -7690,6 +7689,20 @@ class ChatView extends BaseComponent {
       after: after > 0 ? formatTokenCount(after) : '?',
     }), 'compact');
     return true;
+  }
+
+  /**
+   * The tab is going away mid-compaction. Its stream listeners go with it, so
+   * nothing would ever call finishIdleCompaction(), and the promise the warm
+   * timer handed to the shared limiter would hold its slot forever: three tabs
+   * closed like that and no tab is compacted again until a restart. Settle it
+   * here, quietly: no line, nothing sent, the view is being torn down.
+   */
+  function abandonIdleCompaction() {
+    const run = idleCompaction;
+    if (!run) return;
+    idleCompaction = null;
+    run.resolve();
   }
 
   /** The compaction turn is over, done or not: what waited on it goes out. */
@@ -10425,6 +10438,7 @@ class ChatView extends BaseComponent {
       }
       idleHibernation?.destroy();
       warmCompaction?.destroy();
+      abandonIdleCompaction();
       waitBanner.destroy();
       if (sessionId) api.chat.close({ sessionId });
       remoteChat.destroy();

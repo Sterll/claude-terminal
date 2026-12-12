@@ -29,6 +29,7 @@ const {
   isMainApiCall,
   createLimiter,
   createWarmCompaction,
+  JOB_TIMEOUT_MS,
 } = require('../../src/renderer/ui/components/chat/idleCompact');
 const {
   buildHandoffRequest,
@@ -51,7 +52,6 @@ const coldSend = (over = {}) => ({
   midTurn: false,
   liveTasks: false,
   canSummarize: true,
-  command: false,
   cloud: false,
   ...over,
 });
@@ -87,9 +87,8 @@ describe('idle compaction decisions', () => {
     expect(planSend(coldSend({ liveTasks: true }))).toBe('compact');
   });
 
-  test('so is one whose transcript a forked resume cannot read here, or a slash command', () => {
+  test('so is one whose transcript a forked resume cannot read here', () => {
     expect(planSend(coldSend({ canSummarize: false }))).toBe('compact');
-    expect(planSend(coldSend({ command: true }))).toBe('compact');
   });
 
   test.each([
@@ -108,8 +107,21 @@ describe('idle compaction decisions', () => {
     expect(bypassesGuard('/compact')).toBe(true);
     expect(bypassesGuard('/clear')).toBe(true);
     expect(bypassesGuard('/compact keep the API notes')).toBe(true);
-    expect(bypassesGuard('/compaction-notes')).toBe(false);
     expect(bypassesGuard('compact this')).toBe(false);
+  });
+
+  // Most never reach the API: compacting a cold 300k conversation for them
+  // would pay a cache read and an irreversible summary for nothing.
+  test.each(['/context', '/cost', '/usage', '/status', '/help', '  /model opus', '/my-plugin:review now', '/compaction-notes'])(
+    'every slash command goes through untouched: %s',
+    (text) => { expect(bypassesGuard(text)).toBe(true); },
+  );
+
+  test('a message opening on a path is a message, and is guarded', () => {
+    expect(bypassesGuard('/tmp/out.log is empty')).toBe(false);
+    expect(bypassesGuard('/')).toBe(false);
+    expect(bypassesGuard('/ something')).toBe(false);
+    expect(bypassesGuard(undefined)).toBe(false);
   });
 
   test('a warm compaction runs between 54 and 58 minutes of inactivity', () => {
@@ -180,6 +192,50 @@ describe('createLimiter', () => {
     let ran = false;
     await limiter.run(async () => { ran = true; });
     expect(ran).toBe(true);
+  });
+
+  describe('a job that never settles', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const tick = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+    test('gives its slot back after the timeout, so the others still run', async () => {
+      expect(JOB_TIMEOUT_MS).toBe(10 * 60 * 1000);
+      const limiter = createLimiter(1);
+      const hung = limiter.run(() => new Promise(() => {}));
+      let ran = false;
+      const after = limiter.run(async () => { ran = true; });
+      await tick();
+      expect(ran).toBe(false);
+      expect(limiter.running).toBe(1);
+      jest.advanceTimersByTime(JOB_TIMEOUT_MS - 1);
+      await tick();
+      expect(ran).toBe(false);
+      jest.advanceTimersByTime(1);
+      await hung;
+      await after;
+      expect(ran).toBe(true);
+      expect(limiter.running).toBe(0);
+    });
+
+    test('a job that settles late, after its timeout, does not free a second slot', async () => {
+      const limiter = createLimiter(1, { timeoutMs: 1000 });
+      let finishLate;
+      limiter.run(() => new Promise((resolve) => { finishLate = resolve; }));
+      jest.advanceTimersByTime(1000);
+      await tick();
+      expect(limiter.running).toBe(0);
+      const gates = [];
+      limiter.run(() => new Promise((resolve) => { gates.push(resolve); }));
+      limiter.run(() => new Promise((resolve) => { gates.push(resolve); }));
+      await tick();
+      expect(limiter.running).toBe(1);
+      // The first job ends now: it must not count itself out a second time
+      finishLate();
+      await tick();
+      expect(limiter.running).toBe(1);
+      expect(gates).toHaveLength(1);
+    });
   });
 });
 
@@ -471,6 +527,47 @@ describe('chat idle compaction', () => {
       expect(statuses.some(([status]) => status === 'working')).toBe(false);
     });
 
+    it('lets a slash command wake it as it is, and still guards the next message', async () => {
+      answers['chat.handoffSummary'] = { success: true, summary: 'the summary' };
+      await restore();
+      view.sendMessage('/cost');
+      await flush();
+      expect(callsOf('handoffSummary')).toHaveLength(0);
+      expect(callsOf('send').some(c => c.args[0].text === IDLE_COMPACT_COMMAND)).toBe(false);
+      expect(lastStart()).toMatchObject({ resumeSessionId: 'cli-old', prompt: '/cost' });
+    });
+
+    it('gives the shared slot back when the tab closes mid-compaction', async () => {
+      // Three tabs compacting at once fill the window's slots
+      const views = [];
+      const openOne = () => {
+        const el = document.createElement('div');
+        document.body.appendChild(el);
+        answers['chat.loadHistory'] = { success: true, messages: [], contextTokens: 420000, contextAt: realNow() - 54 * MIN };
+        const { createChatView } = require('../../src/renderer/ui/components/ChatView');
+        const v = createChatView(el, { id: 'p1', name: 'Test', path: '/tmp/test' }, { resumeSessionId: `cli-${views.length}`, terminalId: `term-${views.length}` });
+        views.push(v);
+        return v;
+      };
+      const compactingStarts = () => callsOf('start').filter(c => c.args[0].prompt === IDLE_COMPACT_COMMAND);
+      for (let i = 0; i < 3; i++) openOne();
+      await flush();
+      await new Promise(r => setTimeout(r, 1100));
+      await flush();
+      expect(compactingStarts()).toHaveLength(3);
+
+      // Closed before the CLI answered: no result will ever come for them
+      for (const v of views) v.destroy();
+      await flush();
+
+      view = openOne();
+      await flush();
+      await new Promise(r => setTimeout(r, 1100));
+      await flush();
+      expect(compactingStarts()).toHaveLength(4);
+      expect(compactingStarts().at(-1).args[0].resumeSessionId).toBe('cli-3');
+    });
+
     it('lets a message typed during that compaction go out after it, to the compacted session', async () => {
       await restore({ idleMs: 54 * MIN });
       await new Promise(r => setTimeout(r, 1100));
@@ -545,6 +642,27 @@ describe('chat idle compaction', () => {
       await flush();
       expect(callsOf('handoffSummary')).toHaveLength(0);
       expect(callsOf('send').at(-1).args[0]).toMatchObject({ text: 'next step' });
+    });
+
+    it.each(['/context', '/cost', '/usage', '/status', '/help'])('lets %s through on a cold cache, and guards the next message', async (command) => {
+      answers['chat.handoffSummary'] = { success: true, summary: 'the summary' };
+      await live();
+      const sid = view.getSessionId();
+      at(NOW + 2 * 60 * MIN);
+      view.sendMessage(command);
+      await flush();
+      // Neither compacted nor summarized: the command goes out as typed
+      expect(callsOf('handoffSummary')).toHaveLength(0);
+      expect(callsOf('send').some(c => c.args[0].text === IDLE_COMPACT_COMMAND)).toBe(false);
+      expect(callsOf('send').at(-1).args[0]).toMatchObject({ sessionId: sid, text: command });
+      // A local command answers without an API call: the cache is still cold
+      listeners.onMessage({ sessionId: sid, message: { type: 'result', subtype: 'success', result: '' } });
+      await flush();
+
+      view.sendMessage('next step');
+      await flush();
+      expect(callsOf('handoffSummary')).toHaveLength(1);
+      expect(callsOf('send').some(c => c.args[0].text === 'next step')).toBe(false);
     });
 
     it('lets a /compact typed by hand through', async () => {

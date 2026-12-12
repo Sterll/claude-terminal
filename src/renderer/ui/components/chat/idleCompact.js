@@ -80,11 +80,18 @@ function isIdleCompactCommand(text) {
 }
 
 /**
- * Typed commands that make the guard moot: they compact or empty the
- * conversation themselves, and summarizing first would only add a call.
+ * Slash commands go through the guard untouched. Most of them never reach the
+ * API (/context, /cost, /usage, /status, /help answer locally), so compacting
+ * or summarizing a cold conversation for one of them would pay a cache read
+ * and an irreversible summary for nothing; /compact and /clear do the job
+ * themselves. A command that does call the model refreshes the cache by doing
+ * so, and the next plain message is guarded as usual.
+ *
+ * A command name has no slash of its own, so a message opening on a path
+ * (`/tmp/out.log is empty`) is a message, and is guarded.
  */
 function bypassesGuard(text) {
-  return typeof text === 'string' && /^\/(compact|clear)(\s|$)/.test(text.trimStart());
+  return typeof text === 'string' && /^\/[A-Za-z0-9][\w:.-]*(\s|$)/.test(text.trimStart());
 }
 
 function idleFor(lastApiAt, now) {
@@ -112,16 +119,15 @@ function cacheExpired(lastApiAt, now) {
  * @param {boolean} s.midTurn - a turn running, or anything waiting on the user or in flight
  * @param {boolean} s.liveTasks - background tasks still running in the session's process
  * @param {boolean} s.canSummarize - its transcript is on this machine, for a forked resume to read
- * @param {boolean} [s.command] - the message is a slash command, which a summary prompt would break
  * @param {boolean} [s.cloud] - a cloud project, whose session is not a local process
  * @returns {'send'|'compact'|'summary'}
  */
 function planSend(s) {
   if (!s || !s.enabled || s.cloud || !s.resumable || s.midTurn) return 'send';
   if (!(s.tokens >= MIN_COMPACT_TOKENS) || !cacheExpired(s.lastApiAt, s.now)) return 'send';
-  // A new session would orphan the tasks, and a summary seed in front of a
-  // slash command would turn it into the command's arguments.
-  return s.liveTasks || s.command || !s.canSummarize ? 'compact' : 'summary';
+  // A new session would orphan the tasks. Slash commands never get here
+  // (bypassesGuard), so a summary seed never ends up as a command's arguments.
+  return s.liveTasks || !s.canSummarize ? 'compact' : 'summary';
 }
 
 /**
@@ -167,24 +173,45 @@ function isMainApiCall(msg) {
 }
 
 /**
- * Runs at most `max` jobs at once; the rest wait their turn.
- * @param {number} max
+ * How long a warm compaction may hold its slot. A compaction settles when the
+ * CLI answers; one that never does (a process that hung, a stream that went
+ * quiet) would otherwise keep its slot until the app restarts, and after
+ * MAX_CONCURRENT of those no tab would ever be compacted again. Generous: a
+ * summary of an 800k conversation takes a minute or two.
  */
-function createLimiter(max) {
+const JOB_TIMEOUT_MS = 10 * 60 * 1000;
+
+/**
+ * Runs at most `max` jobs at once; the rest wait their turn. A job that has not
+ * settled after `timeoutMs` gives its slot back anyway (and its run() settles):
+ * the job itself goes on, but it no longer blocks the others.
+ *
+ * @param {number} max
+ * @param {{timeoutMs?: number}} [opts] - 0 for no timeout
+ */
+function createLimiter(max, { timeoutMs = JOB_TIMEOUT_MS } = {}) {
   let running = 0;
   const waiting = [];
   function next() {
     if (running >= max || !waiting.length) return;
     const { job, resolve } = waiting.shift();
     running++;
+    let released = false;
+    let timer = null;
+    // Once only: the timeout and the job's own end can both get here.
+    const release = () => {
+      if (released) return;
+      released = true;
+      if (timer) clearTimeout(timer);
+      running--;
+      resolve();
+      next();
+    };
+    if (timeoutMs > 0) timer = setTimeout(release, timeoutMs);
     Promise.resolve()
       .then(job)
       .catch(() => {})
-      .finally(() => {
-        running--;
-        resolve();
-        next();
-      });
+      .finally(release);
   }
   return {
     /** @param {() => Promise<void>} job @returns {Promise<void>} once it ran */
@@ -286,6 +313,7 @@ module.exports = {
   MIN_COMPACT_TOKENS,
   RECHECK_MS,
   MAX_CONCURRENT,
+  JOB_TIMEOUT_MS,
   IDLE_COMPACT_COMMAND,
   isIdleCompactCommand,
   bypassesGuard,
