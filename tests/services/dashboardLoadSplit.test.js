@@ -78,6 +78,8 @@ beforeEach(() => {
 });
 
 const DashboardService = require('../../src/renderer/services/DashboardService');
+// These tests read the Project and Projects pages; the Cockpit opens first by default.
+DashboardService._setDefaultViews({ project: 'overview', overview: 'projects' });
 
 describe('loadLocalDashboardData', () => {
   test('never touches the GitHub API', async () => {
