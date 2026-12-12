@@ -217,19 +217,20 @@ describe('tab_send that puts a session on hold (terminal/sessionHold.js)', () =>
     expect(res.content[0].text).toContain('on hold until your next message');
     expect(sent).toEqual([{
       tabId,
-      content: 'Hold: change nothing until I write again.',
+      // Framed as the sender's message (chat/sessionMessages.js), like any send to a chat tab.
+      content: '<session-message from="demo" tab="tab-own">\nHold: change nothing until I write again.\n</session-message>',
       opts: { background: true, hold: { reason: 'A review reads its worktree', by: 'tab-own' } },
     }]);
   }, 15000);
 
-  test('a plain send carries no hold, nor the caller a model might pass along', async () => {
+  test('a plain send carries no hold, a blank hold included', async () => {
     startApp();
     const { tabId } = JSON.parse((await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat' })).content[0].text);
 
     const res = await tabs.handle('tab_send', { tabId, content: 'Go on.', hold: '   ', callerTabId: 'tab-own' });
 
     expect(sent.map((s) => s.opts)).toEqual([{ background: true }]);
-    expect(res.content[0].text).toBe(`Sent to tab ${tabId} (chat).`);
+    expect(res.content[0].text).toBe(`Sent to tab ${tabId} (chat): "demo".`);
   }, 15000);
 
   test('tab_list tells the sender which sessions it holds', async () => {
