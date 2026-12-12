@@ -25,6 +25,9 @@ const {
 /** What `--resume` accepts. Also what keeps a session id from smuggling shell syntax. */
 const RESUME_ID_RE = /^[a-f0-9-]{8,64}$/;
 
+/** What `--teleport` accepts: a claude.ai/code session id, and nothing a shell would read. */
+const TELEPORT_ID_RE = /^(?:session|cse)_[A-Za-z0-9_-]{1,128}$/;
+
 /** ssh's own failure status (connection or authentication), which a remote command can also exit with. */
 const SSH_FAILURE_EXIT = SSH_FAILURE_STATUS;
 
@@ -123,9 +126,14 @@ class TerminalService {
    *   from the user's settings by `terminalShells.resolveShell()`; `{ notice }`
    *   when the chosen one is missing here, printed in the tab over the default.
    *   Ignored for Claude tabs, `command` and remote tabs.
+   * @param {string} [options.teleportSessionId] - A claude.ai/code session to
+   *   continue here (`claude --teleport <id>`). The CLI fetches its branch and
+   *   conversation into this checkout, or says why it cannot (uncommitted
+   *   changes, a checkout of another repository), which a terminal shows as
+   *   the CLI words it. Local Claude tabs only.
    * @returns {Object} - { success: boolean, id?: number, error?: string }
    */
-  create({ cwd, runClaude, skipPermissions, resumeSessionId, projectId, projectPath, accountEnv = null, command = null, remote = null, claudeCommand = null, shell = null }) {
+  create({ cwd, runClaude, skipPermissions, resumeSessionId, projectId, projectPath, accountEnv = null, command = null, remote = null, claudeCommand = null, shell = null, teleportSessionId = null }) {
     // Validated again here rather than trusted from the renderer: these words
     // end up on a cmd.exe or shell command line, local or on a remote host.
     let commandArgv = [];
@@ -133,6 +141,12 @@ class TerminalService {
       commandArgv = terminalCommandArgv(claudeCommand);
       if (!commandArgv) return { success: false, error: `Refusing to run "${claudeCommand}" in a terminal.` };
       if (!runClaude) return { success: false, error: 'A Claude command needs a Claude terminal.' };
+    }
+    // Same reason: the id is typed into a shell on POSIX.
+    if (teleportSessionId) {
+      if (!TELEPORT_ID_RE.test(teleportSessionId)) return { success: false, error: 'Refusing to teleport an invalid session id.' };
+      if (!runClaude) return { success: false, error: 'A teleport needs a Claude terminal.' };
+      if (remote) return { success: false, error: 'A claude.ai session can only be continued on this computer.' };
     }
 
     const id = ++this.terminalId;
@@ -176,7 +190,9 @@ class TerminalService {
     // If running Claude, spawn it directly via cmd.exe /c (no shell banner, no prompt)
     if (runClaude && process.platform === 'win32') {
       const claudeArgs = [claudeLaunch.file || 'claude'];
-      if (resumeSessionId && /^[a-f0-9\-]{8,64}$/.test(resumeSessionId)) {
+      if (teleportSessionId) {
+        claudeArgs.push('--teleport', teleportSessionId);
+      } else if (resumeSessionId && /^[a-f0-9\-]{8,64}$/.test(resumeSessionId)) {
         claudeArgs.push('--resume', resumeSessionId);
       }
       if (skipPermissions) {
@@ -303,7 +319,9 @@ class TerminalService {
     if (runClaude && process.platform !== 'win32') {
       setTimeout(() => {
         let claudeCmd = claudeLaunch.file ? q(claudeLaunch.file) : 'claude';
-        if (resumeSessionId) {
+        if (teleportSessionId) {
+          claudeCmd += ` --teleport ${teleportSessionId}`;
+        } else if (resumeSessionId) {
           // Validate session ID format to prevent shell injection via PTY
           if (/^[a-f0-9\-]{8,64}$/.test(resumeSessionId)) {
             claudeCmd += ` --resume ${resumeSessionId}`;

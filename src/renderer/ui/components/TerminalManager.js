@@ -83,6 +83,7 @@ const {
   SESSION_SVG_DEFS,
 } = require('./terminal/sessionCards');
 const { createMdRenderer, buildMdToc } = require('./terminal/markdownViewer');
+const { snapshotLocalSessions, watchTeleportedCopy, switchToChatWhenReady } = require('./terminal/teleportLink');
 const { getBuiltinSystemPrompt } = require('../../services/BuiltinSystemPrompts');
 const { isRemoteProject, sameProject } = require('../../../shared/remote-capabilities');
 const { isRemotePath } = require('../../../shared/remote-path');
@@ -2121,11 +2122,15 @@ class TerminalManager extends BaseComponent {
   }
 
   async createTerminal(project, options = {}) {
-    const { skipPermissions = false, runClaude = true, name: customName = null, nameCustom = false, mode: explicitMode = null, cwd: overrideCwd = null, initialPrompt = null, initialImages = null, initialModel = null, initialEffort = null, onSessionStart = null, resumeSessionId = null, systemPrompt = null, tabTag = null, claudeCommand = null, accountId: accountOverride, draftPrompt = null, initialTickets = null, background = false } = options;
+    const { skipPermissions = false, runClaude = true, name: customName = null, nameCustom = false, mode: explicitMode = null, cwd: overrideCwd = null, initialPrompt = null, initialImages = null, initialModel = null, initialEffort = null, onSessionStart = null, resumeSessionId = null, systemPrompt = null, tabTag = null, claudeCommand = null, accountId: accountOverride, draftPrompt = null, initialTickets = null, background = false, teleportSessionId = null } = options;
 
     // A command handed over from the chat needs the CLI's own terminal UI,
-    // which is the whole reason it could not run in the chat.
-    const mode = claudeCommand ? 'terminal' : (explicitMode || (runClaude ? (getSetting('defaultTerminalMode') || 'terminal') : 'terminal'));
+    // which is the whole reason it could not run in the chat. So does a
+    // claude.ai session coming over: the Agent SDK has no teleport option,
+    // and the CLI's refusals (uncommitted changes, another repository) read
+    // as it words them. The tab moves to the chat view once the local copy
+    // exists (_followTeleport).
+    const mode = (claudeCommand || teleportSessionId) ? 'terminal' : (explicitMode || (runClaude ? (getSetting('defaultTerminalMode') || 'terminal') : 'terminal'));
 
     // A remote (SSH) project's terminals and chats both run on its host:
     // main resolves the project URI, so nothing here is refused.
@@ -2139,6 +2144,10 @@ class TerminalManager extends BaseComponent {
     // Started before the PTY spawn rather than after it: on the first terminal
     // of a session both take a few hundred ms and neither needs the other.
     const xtermPromise = loadXterm();
+
+    // The transcripts already there, before the CLI can write the teleported
+    // copy: whatever appears after this is a candidate (terminal/teleportLink).
+    const teleportKnown = teleportSessionId ? await snapshotLocalSessions(this._api, overrideCwd || project.path) : null;
 
     const result = await this._api.terminal.create({
       cwd: overrideCwd || project.path,
@@ -2156,7 +2165,8 @@ class TerminalManager extends BaseComponent {
       projectPath: project.path,
       ...(resumeSessionId ? { resumeSessionId } : {}),
       ...(remoteSessionKey ? { sessionKey: remoteSessionKey } : {}),
-      ...(claudeCommand ? { claudeCommand } : {})
+      ...(claudeCommand ? { claudeCommand } : {}),
+      ...(teleportSessionId ? { teleportSessionId } : {})
     });
 
     let id;
@@ -2213,7 +2223,8 @@ class TerminalManager extends BaseComponent {
       ...(resumeSessionId ? { claudeSessionId: resumeSessionId } : {}),
       ...(initialPrompt ? { pendingPrompt: initialPrompt } : {}),
       ...(overrideCwd ? { parentProjectId: project.id } : {}),
-      ...(remoteSessionKey ? { remoteSessionKey } : {})
+      ...(remoteSessionKey ? { remoteSessionKey } : {}),
+      ...(teleportSessionId ? { teleport: { cloudId: teleportSessionId, linked: false } } : {})
     };
 
     addTerminal(id, termData, { activate: !background });
@@ -2227,8 +2238,10 @@ class TerminalManager extends BaseComponent {
     tab.dataset.id = id;
     tab.tabIndex = 0;
     tab.setAttribute('role', 'tab');
+    // A teleport tab's toggle waits for the local copy: before it exists the
+    // replayed conversation lives only in the CLI a switch would kill.
     const modeToggleHtml = !isBasicTerminal ? `
-    <button class="tab-mode-toggle" title="${escapeHtml(t('chat.switchToChat'))}">
+    <button class="tab-mode-toggle${teleportSessionId ? ' is-waiting' : ''}"${teleportSessionId ? ' aria-disabled="true"' : ''} title="${escapeHtml(teleportSessionId ? t('cloudSessions.toggleWaiting') : t('chat.switchToChat'))}">
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z"/></svg>
     </button>` : '';
     const worktreeIconHtml = isWorktreeTab ? `<span class="tab-worktree-icon" title="Worktree"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="4" cy="4" r="1.5"/><circle cx="12" cy="4" r="1.5"/><circle cx="4" cy="12" r="1.5"/><path d="M4 5.5v5M5.5 4h5M12 5.5v2.5a2 2 0 01-2 2H7"/></svg></span>` : '';
@@ -2247,7 +2260,11 @@ class TerminalManager extends BaseComponent {
     wrapper.dataset.id = id;
     container.appendChild(wrapper);
 
-    if (!isBasicTerminal) {
+    // Not over a teleport: before Claude's prompt is up, `--teleport` prints
+    // its own progress, and its refusal of a dirty working tree or of a
+    // checkout of another repository, which the overlay would hide for up to
+    // its 30 s.
+    if (!isBasicTerminal && !teleportSessionId) {
       const overlay = document.createElement('div');
       overlay.className = 'terminal-loading-overlay';
       overlay.innerHTML = `
@@ -2444,7 +2461,50 @@ class TerminalManager extends BaseComponent {
 
     this._setupTabDragDrop(tab);
 
+    if (teleportSessionId) this._followTeleport(id, { cloudId: teleportSessionId, projectPath: overrideCwd || project.path, known: teleportKnown });
+
     return id;
+  }
+
+  /**
+   * Tie a teleport tab to the local copy of its session once the CLI writes
+   * it: the tab resumes that transcript from then on (chat toggle, restart),
+   * the cloud card opens it instead of making a second copy, and with chat as
+   * the default mode the tab moves to the chat view once the turn is over.
+   */
+  _followTeleport(id, { cloudId, projectPath, known }) {
+    watchTeleportedCopy({
+      api: this._api,
+      terminalId: id,
+      projectPath,
+      cloudId,
+      known,
+      getTerminal,
+      getClaimedIds: (self) => {
+        const ids = [];
+        terminalsState.get().terminals.forEach((td, key) => {
+          if (key !== self && td.claudeSessionId) ids.push(td.claudeSessionId);
+        });
+        return ids;
+      },
+      onLinked: (localSessionId) => {
+        const td = getTerminal(id);
+        if (!td) return;
+        updateTerminal(id, { claudeSessionId: localSessionId, teleport: { ...td.teleport, linked: true } });
+        require('../../services/TerminalSessionService').saveTerminalSessions();
+        Promise.resolve(this._api.claude?.linkCloudSession?.({ cloudId, localSessionId, projectPath }))
+          .catch((err) => console.warn('[TerminalManager] could not record the claude.ai link:', err?.message));
+        const toggle = document.querySelector(`.terminal-tab[data-id="${id}"] .tab-mode-toggle`);
+        if (toggle) {
+          toggle.classList.remove('is-waiting');
+          toggle.removeAttribute('aria-disabled');
+          toggle.title = t('chat.switchToChat');
+        }
+        if (getSetting('defaultTerminalMode') === 'chat') {
+          switchToChatWhenReady({ terminalId: id, getTerminal, switchToChat: (tid) => this.switchTerminalMode(tid) });
+        }
+      },
+    });
   }
 
   // ── Type panel deps ──
@@ -4815,6 +4875,13 @@ class TerminalManager extends BaseComponent {
     // Re-entrancy guard: the chat->terminal leg awaits a PTY spawn, and a second
     // click during that window would tear down the half-built tab.
     if (this._modeSwitching.has(id)) return;
+
+    // A teleport tab before its local copy exists: the replayed conversation
+    // is only in the CLI, which the switch would kill (see _followTeleport).
+    if (termData.teleport && !termData.teleport.linked && (termData.mode || 'terminal') === 'terminal') {
+      try { require('./Toast').showToast({ type: 'info', message: t('cloudSessions.toggleWaiting') }); } catch (_) { /* no toast container yet */ }
+      return;
+    }
 
     const project = termData.project;
     const currentMode = termData.mode || 'terminal';
