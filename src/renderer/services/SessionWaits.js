@@ -163,6 +163,14 @@ function sendDueCrons(tabs) {
       const [termId, td] = tab;
       // Between turns only, as the CLI fires its own.
       if (!td.chatView || isBusy(td) || td.pendingPermission) continue;
+      // Another session put this one on hold (terminal/sessionHold.js): a
+      // job's prompt would lift the hold and act on what the holder asked to
+      // leave alone. A one-shot job stays due until the hold ends; a
+      // recurring one lets this run go, as for a closed conversation.
+      if (td.onHold) {
+        if (job.recurring) skipCron(job);
+        continue;
+      }
       fireCron(job, termId);
     } else if (_ready) {
       // No tab once the restore is over: closed. A one-shot job brings its
