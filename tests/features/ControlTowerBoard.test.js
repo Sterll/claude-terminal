@@ -190,6 +190,18 @@ describe('ControlTowerPanel board', () => {
     expect(row.querySelector('.ct-row-context').textContent).toBe('alpha');
   });
 
+  test("a session in a topic wears its chip, in the topic's colour, beside its name", async () => {
+    loadWithTerminals([
+      { ...makeTerminal(53, { name: 'alpha' }), topic: { id: 'tp1', name: 'Checkout', color: 'green' } },
+      makeTerminal(54, { name: 'beta' }),
+    ]);
+    await settle();
+    const chip = rowFor('terminal:53').querySelector('.ct-row-head .topic-chip');
+    expect(chip.textContent).toBe('Checkout');
+    expect(chip.dataset.topicColor).toBe('green');
+    expect(rowFor('terminal:54').querySelector('.topic-chip')).toBeNull();
+  });
+
   test('a session with no name of its own does not repeat the project', async () => {
     loadWithTerminals([makeTerminal(52, { name: 'alpha' })]);
     await settle();

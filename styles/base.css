@@ -73,6 +73,20 @@
      sans-serif. Same stack the terminal and the code blocks already use. */
   --font-mono: 'Cascadia Code', 'Consolas', monospace;
 
+  /* Topic groups (tab bar, Control Tower): Chrome's tab-group palette, dark
+     variant. A topic stores its colour as a key; [data-topic-color] below turns
+     the key into --topic-color wherever a topic is drawn. */
+  --topic-blue: #8ab4f8;
+  --topic-red: #f28b82;
+  --topic-yellow: #fdd663;
+  --topic-green: #81c995;
+  --topic-pink: #ff8bcb;
+  --topic-purple: #c58af9;
+  --topic-cyan: #78d9ec;
+  --topic-orange: #fcad70;
+  /* Text on a topic label: every colour above is light. */
+  --topic-label-text: #202124;
+
   /* Solid theme colours. The ThemeEngine overrides them with the active
      theme's palette (src/renderer/ambience/palette.js); ambience.css mixes
      them into the translucent pane tokens, which cannot be defined from
@@ -82,6 +96,15 @@
   --ct-surface-2: #1a1a1a;
   --ct-text: #e0e0e0;
 }
+
+[data-topic-color="blue"] { --topic-color: var(--topic-blue); }
+[data-topic-color="red"] { --topic-color: var(--topic-red); }
+[data-topic-color="yellow"] { --topic-color: var(--topic-yellow); }
+[data-topic-color="green"] { --topic-color: var(--topic-green); }
+[data-topic-color="pink"] { --topic-color: var(--topic-pink); }
+[data-topic-color="purple"] { --topic-color: var(--topic-purple); }
+[data-topic-color="cyan"] { --topic-color: var(--topic-cyan); }
+[data-topic-color="orange"] { --topic-color: var(--topic-orange); }
 
 body {
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;

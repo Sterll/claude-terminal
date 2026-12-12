@@ -131,12 +131,15 @@ function showModal(modal) {
   modal._scrollY = scrollY;
 
   document.body.appendChild(modal);
+  // Focus the first field. The overlay is display:none until `.active`, and a
+  // hidden element cannot take focus, so the synchronous call only reaches a
+  // browser that ignores display (jsdom); the real one is made once the
+  // overlay shows, unless the caller has put focus in the modal meanwhile.
+  const firstInput = modal.querySelector('input, select, textarea');
   requestAnimationFrame(() => {
     modal.classList.add('active');
+    if (firstInput && modal.isConnected && !modal.contains(document.activeElement)) firstInput.focus();
   });
-
-  // Focus first input if exists
-  const firstInput = modal.querySelector('input, select, textarea');
   if (firstInput) {
     firstInput.focus();
   }
@@ -401,9 +404,13 @@ function showPrompt({ title, message = '', defaultValue = '', placeholder = '' }
     const modal = createModal({
       id: 'prompt-modal',
       title,
+      // .form-group gives the input the app's field style, full width; a bare
+      // input had none (there is no `.input` rule) and sat against the message.
       content: `
-        ${message ? `<p>${escapeHtml(message)}</p>` : ''}
-        <input type="text" id="${inputId}" class="input" value="${escapeHtml(defaultValue)}" placeholder="${escapeHtml(placeholder)}">
+        ${message ? `<p class="modal-prompt-message">${escapeHtml(message)}</p>` : ''}
+        <div class="form-group modal-prompt-field">
+          <input type="text" id="${inputId}" value="${escapeHtml(defaultValue)}" placeholder="${escapeHtml(placeholder)}">
+        </div>
       `,
       buttons: [
         {

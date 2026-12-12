@@ -288,6 +288,8 @@ function getBuiltinCommands() {
         setSetting('layoutMode', getSetting('layoutMode') === 'focus' ? 'standard' : 'focus');
       },
     },
+    // The active tab's topic actions (terminal/topics.js).
+    ...topicCommands(),
     // Every screen, so the palette can replace the sidebar (the focus layout
     // hides it). Read from the nav itself: a pinned, unpinned or reordered tab
     // shows up here with its translated label, and the click is the nav's own.
@@ -310,6 +312,33 @@ function screenCommands() {
         action: () => btn.click(),
       };
     });
+}
+
+/**
+ * The active tab's topic actions, as its menu offers them: a new topic from
+ * it, into another open topic, out of its own. The tab's name is the hint.
+ * None when the active tab cannot hold a topic (a project console).
+ */
+function topicCommands() {
+  try {
+    const TerminalManager = require('../ui/components/TerminalManager');
+    const { getActiveTerminal, getTerminal } = require('../state/terminals.state');
+    const { topicMenuItems } = require('../ui/components/terminal/topics');
+    const id = getActiveTerminal();
+    const td = id != null ? getTerminal(id) : null;
+    if (!td) return [];
+    return topicMenuItems(td, TerminalManager.listTopics(), {
+      t,
+      onMove: (topic) => TerminalManager.setTabTopic(id, topic),
+      onNew: () => TerminalManager.newTopicFromTab(id),
+      onRemove: () => TerminalManager.setTabTopic(id, null),
+    })
+      // The menu's topic list is a submenu; the palette lists each topic as a command of its own.
+      .flatMap(item => (item.submenu ? item.submenu.filter(sub => sub.onClick) : [item]))
+      .map((item, i) => ({ id: `cmd-topic-${i}`, label: item.paletteLabel || item.label, hint: td.name || '', icon: item.icon, action: item.onClick }));
+  } catch (e) {
+    return [];
+  }
 }
 
 // ── Fuzzy matching ────────────────────────────────────────────────────────
@@ -845,6 +874,7 @@ function isQuickPickerOpen() {
 }
 
 module.exports = {
+  getBuiltinCommands,
   openQuickPicker,
   closeQuickPicker,
   isQuickPickerOpen,

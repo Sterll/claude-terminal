@@ -25,6 +25,7 @@ const { getSetting, setSetting } = require('../../state/settings.state');
 const view = require('./issues/issueView');
 const { issueAsText } = require('../../services/mention-sources/issue.source');
 const { branchFor } = require('../../services/TicketSessions');
+const { ticketTopic } = require('../components/terminal/topics');
 
 const POLL_MS = 60_000;
 const SEARCH_DEBOUNCE_MS = 250;
@@ -669,6 +670,16 @@ function closeStart() {
   root?.querySelector('.issues-start')?.remove();
 }
 
+/**
+ * Whether a project already has a topic open. A topic that does not say
+ * which projects its tabs belong to counts for every project.
+ * @param {Array<{ projectIds?: string[] }>} topics
+ * @param {string} projectId
+ */
+function projectUsesTopics(topics, projectId) {
+  return topics.some((tp) => !Array.isArray(tp.projectIds) || tp.projectIds.includes(projectId));
+}
+
 function openStart(anchor) {
   closeMenu();
   closeStart();
@@ -680,6 +691,10 @@ function openStart(anchor) {
   }
   const ordered = projects.slice().sort((a, b) => (b.id === openedProjectId) - (a.id === openedProjectId));
   const started = startedStateFor(issue);
+  // Its own topic, none, or one already open, to work beside it.
+  const own = ticketTopic(state.connection.id, issue);
+  const openTopics = deps.getTopics?.() || [];
+  const topics = openTopics.filter((tp) => tp.id !== own?.id);
   const canMove = canWrite('state') && started && !['started', 'done', 'canceled'].includes(issue.state.category);
   const el = document.createElement('div');
   el.className = 'issues-menu issues-start';
@@ -689,6 +704,14 @@ function openStart(anchor) {
     <label class="issues-start-field">
       <span>${escapeHtml(t('tickets.start.project'))}</span>
       <select class="issues-start-project">${ordered.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || p.path)}</option>`).join('')}</select>
+    </label>
+    <label class="issues-start-field">
+      <span>${escapeHtml(t('tickets.start.topic'))}</span>
+      <select class="issues-start-topic">
+        <option value=":own" data-choice="own">${escapeHtml(t('tickets.start.ownTopic', { name: own?.name || issue.key }))}</option>
+        <option value=":none" data-choice="none">${escapeHtml(t('topics.noTopic'))}</option>
+        ${topics.map((tp) => `<option value="${escapeHtml(tp.id)}" data-choice="topic">${escapeHtml(tp.name)}</option>`).join('')}
+      </select>
     </label>
     <label class="issues-start-check"><input type="checkbox" class="issues-start-worktree" checked>
       <span>${escapeHtml(t('tickets.start.worktree'))} <code>${escapeHtml(branchFor(issue))}</code></span></label>
@@ -706,6 +729,18 @@ function openStart(anchor) {
     const row = el.querySelector('.issues-start-branch-row');
     if (row) row.hidden = e.target.checked;
   });
+  // The ticket's own topic by default only where topics are already in use:
+  // in a project that has none, a first topic would bring up the topics bar
+  // and put every other session of the project under "No topic". Follows the
+  // project picked until the user picks a topic themselves.
+  const projectSelect = el.querySelector('.issues-start-project');
+  const topicSelect = el.querySelector('.issues-start-topic');
+  const applyTopicDefault = () => {
+    topicSelect.value = projectUsesTopics(openTopics, projectSelect.value) ? ':own' : ':none';
+  };
+  applyTopicDefault();
+  projectSelect.addEventListener('change', () => { if (!topicSelect.dataset.touched) applyTopicDefault(); });
+  topicSelect.addEventListener('change', () => { topicSelect.dataset.touched = '1'; });
   root.querySelector('.issues-panel').appendChild(el);
   const panelBox = root.querySelector('.issues-panel').getBoundingClientRect();
   const box = anchor.getBoundingClientRect();
@@ -731,6 +766,9 @@ async function confirmStart() {
   const wantWorktree = !!el.querySelector('.issues-start-worktree')?.checked;
   const wantBranch = !wantWorktree && !!el.querySelector('.issues-start-branch')?.checked;
   const wantMove = !!el.querySelector('.issues-start-move')?.checked;
+  const topicOption = el.querySelector('.issues-start-topic')?.selectedOptions?.[0];
+  const topicChoice = topicOption?.dataset.choice || 'own';
+  const topicId = topicChoice === 'topic' ? topicOption.value : '';
   closeStart();
   if (!project) return;
 
@@ -755,9 +793,17 @@ async function confirmStart() {
       forDraft = { ...issue, ...moved }; // the draft says where the ticket is now
     }
   }
+  const chosen = topicId ? (deps.getTopics?.() || []).find((tp) => tp.id === topicId) : null;
+  let topic = null;
+  if (chosen) topic = { id: chosen.id, name: chosen.name, ...(chosen.color ? { color: chosen.color } : {}) };
+  else if (topicChoice !== 'none') topic = ticketTopic(state.connection.id, issue); // its own, or the chosen one closed meanwhile
   deps.startSession(project, {
     draftPrompt: `${t('tickets.start.draftIntro', { key: issue.key })}\n\n${issueAsText(forDraft)}`,
     initialTickets: [{ ref: issue.ref, connectionId: state.connection.id, title: issue.title }],
+    // Its own topic is named after the ticket and keyed on it: a second
+    // session started from the same ticket joins the first one's topic. Or
+    // the topic chosen, or none.
+    topic,
     worktree: wantWorktree ? { ref: issue.ref, connectionId: state.connection.id, issue: forDraft } : null,
   });
 }

@@ -19,8 +19,9 @@
 
 const { t } = require('../../i18n');
 const { mountEmptyState } = require('../components/EmptyState');
-const { createModal, showModal, closeModal } = require('../components/Modal');
+const { createModal, showModal, closeModal, showPrompt } = require('../components/Modal');
 const { escapeHtml } = require('../../utils');
+const { normalizeTopic, newTopic } = require('../components/terminal/topics');
 const { icon, sectionHeadHtml } = require('../../services/dashboard/briefing');
 
 // ── Internal state ──────────────────────────────────────────────────────────
@@ -917,7 +918,11 @@ async function _scanTerminals() {
 
 // ── Spawn agent modal ────────────────────────────────────────────────────────
 
-function _openSpawnModal() {
+/**
+ * Pick a project, then open a session in it.
+ * @param {{ topic?: { id: string, name: string } }} [options] the topic the new session opens in
+ */
+function _openSpawnModal(options = {}) {
   const projects = _getAllProjects();
   if (projects.length === 0) {
     alert(t('controlTower.noProjectsToSpawn'));
@@ -953,7 +958,7 @@ function _openSpawnModal() {
       const idx = parseInt(el.dataset.idx, 10);
       const project = projects[idx];
       closeModal(modal);
-      _spawnTerminalForProject(project);
+      _spawnTerminalForProject(project, options);
     };
   });
 
@@ -963,7 +968,7 @@ function _openSpawnModal() {
   requestAnimationFrame(() => modal.querySelector('.ct-spawn-project')?.focus());
 }
 
-async function _spawnTerminalForProject(project) {
+async function _spawnTerminalForProject(project, { topic = null } = {}) {
   try {
     const TerminalManager = require('../components/TerminalManager');
     // Switch to claude tab first
@@ -977,7 +982,7 @@ async function _spawnTerminalForProject(project) {
       setSelectedProjectFilter(idx);
       TerminalManager.filterByProject(idx);
     }
-    await TerminalManager.createTerminal(project, { runClaude: true });
+    await TerminalManager.createTerminal(project, { runClaude: true, ...(topic ? { topic } : {}) });
   } catch (e) {
     console.error('[ControlTower] Failed to spawn terminal:', e);
   }
@@ -1011,6 +1016,37 @@ const SECTIONS = [
   { id: 'resting', statuses: ['DONE', 'IDLE'],             glyph: 'check',
     label: () => t('controlTower.sectionResting') },
 ];
+
+// ── Topics ───────────────────────────────────────────────────────────────────
+//
+// A topic lives on its tabs (components/terminal/topics.js). The board shows
+// each session's topic beside its name, and "New topic" names one and opens
+// its first session; the rest of a topic's actions are on its chip in the tab
+// bar.
+
+const TOPIC_ICON = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+
+/** The topic of the tab behind an agent, or null. */
+function _agentTopic(agent) {
+  if (agent.terminalId == null) return null;
+  try {
+    const { terminalsState } = require('../../state/terminals.state');
+    return normalizeTopic(terminalsState.get().terminals.get(agent.terminalId)?.topic);
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Name a topic, then pick the project its first session opens in. */
+async function _newTopic() {
+  const name = await showPrompt({
+    title: t('topics.newTitle'),
+    message: t('topics.newMessage'),
+    placeholder: t('topics.namePlaceholder'),
+  });
+  const topic = name ? newTopic(name) : null;
+  if (topic) _openSpawnModal({ topic });
+}
 
 /**
  * What the session is doing, in words. This replaces the status badge: the dot
@@ -1134,6 +1170,7 @@ function _buildSessionHtml(agent, section) {
   // name of its own the project is the name, and is not repeated.
   const title = agent.sessionName || agent.projectName;
   const context = agent.sessionName ? agent.projectName : '';
+  const topic = _agentTopic(agent);
 
   return `
     <div class="ct-session" data-agent-id="${id}" data-status="${escapeHtml(agent.status)}">
@@ -1143,6 +1180,7 @@ function _buildSessionHtml(agent, section) {
         <div class="ct-row-body">
           <div class="ct-row-head">
             <span class="ct-row-title">${escapeHtml(title)}</span>
+            ${topic ? `<span class="topic-chip" data-topic-color="${escapeHtml(topic.color || '')}" title="${escapeHtml(t('tabs.topicTooltip', { name: topic.name }))}">${escapeHtml(topic.name)}</span>` : ''}
             ${context ? `<span class="ct-row-context">${escapeHtml(context)}</span>` : ''}
             ${agent.branch ? `<span class="ct-row-branch">${icon('branch')}${escapeHtml(agent.branch)}</span>` : ''}
             ${agent.model ? `<span class="ct-row-model">${escapeHtml(agent.model)}</span>` : ''}
@@ -1516,6 +1554,10 @@ function loadPanel(container) {
             <strong id="ct-total-cost">$0.00</strong>
             <span>${escapeHtml(t('controlTower.costToday'))}</span>
           </span>
+          <button class="btn-sm" id="ct-new-topic-btn" title="${escapeHtml(t('topics.newMessage'))}">
+            ${TOPIC_ICON}
+            ${escapeHtml(t('controlTower.newTopic'))}
+          </button>
           <button class="btn-sm btn-accent" id="ct-spawn-btn" title="${escapeHtml(t('controlTower.spawnTitle'))}">
             ${escapeHtml(t('controlTower.spawnAgent'))}
           </button>
@@ -1533,7 +1575,8 @@ function loadPanel(container) {
   _incidentCleanup?.();
   _incidentCleanup = require('../components/ControlTowerIncidents').mount(container.querySelector('#ct-incidents'));
 
-  document.getElementById('ct-spawn-btn').onclick = _openSpawnModal;
+  document.getElementById('ct-spawn-btn').onclick = () => _openSpawnModal();
+  document.getElementById('ct-new-topic-btn').onclick = () => _newTopic();
   _wireBoard(document.getElementById('ct-agents-container'));
 
   // Paint what is already known, then again once the sweep has run: terminal

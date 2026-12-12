@@ -718,6 +718,18 @@
   min-height: 80px;
 }
 
+/* showPrompt(): a message, then one field. */
+.modal-prompt-message {
+  margin: 0 0 14px;
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.form-group.modal-prompt-field {
+  margin-bottom: 0;
+}
+
 /* Project Settings Modal */
 .project-settings-form {
   display: flex;

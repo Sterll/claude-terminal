@@ -79,10 +79,10 @@ function briefFor(issue, { dir, branch }) {
  * Open a chat session on a ticket, in its own worktree, its brief in the
  * composer, unsent. Throws when the worktree cannot be made: a session the
  * user asked to keep apart is not opened in the project's folder instead.
- * @param {{ project: Object, connectionId: string, ref?: string, issue: Object }} p
+ * @param {{ project: Object, topic?: Object|null, connectionId: string, ref?: string, issue: Object }} p
  * @returns {Promise<{ id: string|number|null, dir: string, branch: string }>}
  */
-async function launch({ project, connectionId, ref = null, issue }) {
+async function launch({ project, topic = null, connectionId, ref = null, issue }) {
   const branch = branchFor(issue);
   const dir = await ensureWorktree(project, branch);
   const { getSetting } = require('../state/settings.state');
@@ -96,6 +96,9 @@ async function launch({ project, connectionId, ref = null, issue }) {
     initialTickets: [{ ref: issue.ref || ref, connectionId, title: issue.title }],
     draftPrompt: briefFor(issue, { dir, branch }),
     skipPermissions: getSetting('skipPermissions'),
+    // The topic chosen on the Tickets screen, else the ticket's own
+    // (terminal/topics.js ticketTopic).
+    ...(topic ? { topic } : {}),
   });
   return { id, dir, branch };
 }

@@ -176,6 +176,8 @@ function _snapshotSessions() {
       name: td.name || null,
       nameCustom: td.nameCustom || false,
       pinned: td.pinned || false,
+      // The topic lives on its tabs and nowhere else (terminal/topics.js).
+      ...(td.topic ? { topic: td.topic } : {}),
       // Put on hold by another session: still so after a restart, until a
       // message reaches it (terminal/sessionHold.js).
       ...(td.onHold ? { onHold: td.onHold } : {}),

@@ -171,6 +171,20 @@ const _LAZY_PANELS = {
         return { projects: s.projects || [], openedProjectId: s.openedProjectId || null };
       },
       startSession: (project, opts) => startChatFromTicket(project, opts),
+      // The open topics a ticket's session can join, each with the projects
+      // its tabs belong to (a worktree tab counts for its parent project).
+      getTopics: () => {
+        const terminals = terminalsState.get().terminals;
+        return TerminalManager.listTopics().map(({ tabIds, ...topic }) => {
+          const projectIds = new Set();
+          for (const tabId of tabIds) {
+            const td = terminals.get(tabId);
+            const projectId = td?.parentProjectId || td?.project?.id;
+            if (projectId) projectIds.add(projectId);
+          }
+          return { ...topic, projectIds: [...projectIds] };
+        });
+      },
     })
   },
   DatabasePanel: {
@@ -647,6 +661,7 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
           if (tab.pinned && restoredId != null) {
             try { TerminalManager.setTabPinned(restoredId, true); } catch (e) { /* ignore */ }
           }
+          if (tab.topic && restoredId != null) TerminalManager.setTabTopic(restoredId, tab.topic, { restore: true });
           // Put on hold by another session: still so until a message reaches it.
           if (tab.onHold && restoredId != null) TerminalManager.restoreHold(restoredId, tab.onHold);
         }
@@ -2338,9 +2353,10 @@ function cloneForCloudSession(group, session) {
  * A chat started from the Tickets screen: on the chosen project, shown as if
  * picked in the sidebar, with the ticket linked and its content in the
  * composer, unsent. With `worktree`, in its own git worktree, its brief in
- * the composer all the same (services/TicketSessions.js).
+ * the composer all the same (services/TicketSessions.js). With `topic`, the
+ * session opens in that topic.
  */
-async function startChatFromTicket(project, { draftPrompt, initialTickets, worktree = null }) {
+async function startChatFromTicket(project, { draftPrompt, initialTickets, topic = null, worktree = null }) {
   const projectIndex = projectsState.get().projects.findIndex((p) => p.id === project.id);
   document.querySelector('[data-tab="claude"]')?.click();
   if (projectIndex !== -1) {
@@ -2350,7 +2366,7 @@ async function startChatFromTicket(project, { draftPrompt, initialTickets, workt
   }
   if (worktree) {
     try {
-      const { id } = await require('./src/renderer/services/TicketSessions').launch({ project, ...worktree });
+      const { id } = await require('./src/renderer/services/TicketSessions').launch({ project, topic, ...worktree });
       return id;
     } catch (e) {
       showToast({ type: 'error', title: t('ticketSessions.worktreeFailed'), message: e.message });
@@ -2362,6 +2378,7 @@ async function startChatFromTicket(project, { draftPrompt, initialTickets, workt
     skipPermissions: settingsState.get().skipPermissions,
     draftPrompt,
     initialTickets,
+    topic,
   });
 }
 
@@ -4230,6 +4247,24 @@ if (btnNewTerminal && sessionAddMenu) {
   btnNewTerminal.onclick = (e) => {
     e.stopPropagation();
     if (sessionAddMenu.style.display !== 'none') { closeSessionAddMenu(); return; }
+    // With a topic open, a new session goes in it, or outside any topic.
+    const openTopic = TerminalManager.openTopicInfo();
+    const inTopic = sessionAddMenu.querySelector('[data-session-action="claude-topic"]');
+    if (inTopic) {
+      inTopic.hidden = !openTopic;
+      inTopic.dataset.topicId = openTopic?.id || '';
+      if (openTopic) inTopic.querySelector('.session-add-topic-label').textContent = t('terminals.newSessionInTopic', { name: openTopic.name });
+    }
+    const plainLabel = sessionAddMenu.querySelector('[data-session-action="claude"] span');
+    if (plainLabel) plainLabel.textContent = t(openTopic ? 'terminals.newSessionOutsideTopics' : 'terminals.newClaudeSession');
+    const termInTopic = sessionAddMenu.querySelector('[data-session-action="terminal-topic"]');
+    if (termInTopic) {
+      termInTopic.hidden = !openTopic;
+      termInTopic.dataset.topicId = openTopic?.id || '';
+      if (openTopic) termInTopic.querySelector('.session-add-topic-label').textContent = t('terminals.newTerminalInTopic', { name: openTopic.name });
+    }
+    const termLabel = sessionAddMenu.querySelector('[data-session-action="terminal"] span');
+    if (termLabel) termLabel.textContent = t(openTopic ? 'terminals.newTerminalOutsideTopics' : 'projects.basicTerminal');
     const rect = btnNewTerminal.getBoundingClientRect();
     sessionAddMenu.style.display = 'block';
     sessionAddMenu.style.top = `${rect.bottom + 4}px`;
@@ -4244,7 +4279,14 @@ if (btnNewTerminal && sessionAddMenu) {
     const project = getCurrentProjectFromBar();
     if (!project) return;
     switch (item.dataset.sessionAction) {
+      case 'claude-topic': if (!TerminalManager.newSessionInTopic(item.dataset.topicId)) createTerminalForProject(project); break;
       case 'claude': createTerminalForProject(project); break;
+      case 'terminal-topic': {
+        const topic = TerminalManager.listTopics().find(tp => tp.id === item.dataset.topicId);
+        const { tabIds: _tabIds, ...stored } = topic || {};
+        TerminalManager.createTerminal(project, { runClaude: false, ...(topic ? { topic: stored } : {}) });
+        break;
+      }
       case 'terminal': createBasicTerminalForProject(project); break;
       case 'search': showSessionsModal(project); break;
     }

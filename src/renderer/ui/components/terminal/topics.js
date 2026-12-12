@@ -1,0 +1,272 @@
+/**
+ * Tab topics
+ *
+ * A topic groups the sessions that work on one thing: a ticket, a feature, an
+ * incident. It is stored on the tabs themselves (`termData.topic = { id,
+ * name, color }`), saved with them in terminal-sessions.json, and nowhere
+ * else. The list of topics is whatever the open tabs carry.
+ *
+ * That is the whole lifecycle. A topic ends when its last tab closes, so there
+ * is no delete to write, no orphan a crash can leave behind and nothing to
+ * clean up at startup. Quitting the app does not close sessions: tabs restored
+ * on the next launch come back with their topic.
+ *
+ * Creating a topic always puts a tab in it (a new session, or the tab it was
+ * made from). An empty topic would already be one whose sessions are all
+ * closed.
+ *
+ * The topics bar draws a topic as a chip in its colour (TerminalManager); the
+ * sessions bar below shows the open topic's sessions, the active tab's. A tab
+ * dropped on a chip joins its topic.
+ *
+ * Pure: no DOM, no state module, so the rules are testable on their own.
+ */
+
+'use strict';
+
+const { isDue: isWaitDue } = require('../../../../shared/session-wait');
+
+const NAME_MAX = 80;
+// Chrome's tab-group palette, as keys: base.css maps each to --topic-<key>.
+// A topic keeps the colour it was given, so it does not change when another
+// topic opens or closes, nor across a restart.
+const COLORS = ['blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'];
+
+/**
+ * A topic as stored, or null when it is not one. Names are trimmed and capped
+ * so a pasted paragraph cannot become a tab label. A colour outside the
+ * palette is dropped, not refused: the tab gets a new one.
+ * @param {*} raw
+ * @returns {{ id: string, name: string, color?: string }|null}
+ */
+function normalizeTopic(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  const name = typeof raw.name === 'string' ? raw.name.trim().replace(/\s+/g, ' ').slice(0, NAME_MAX) : '';
+  if (!id || !name) return null;
+  return COLORS.includes(raw.color) ? { id, name, color: raw.color } : { id, name };
+}
+
+/**
+ * The colour for a topic joining the bar: the first one no open topic uses,
+ * in palette order, like Chrome. Once all are taken, they repeat.
+ * @param {Array<{ color?: string }>} openTopics
+ */
+function pickColor(openTopics) {
+  const used = new Set(openTopics.map(tp => tp.color).filter(Boolean));
+  return COLORS.find(c => !used.has(c)) || COLORS[openTopics.length % COLORS.length];
+}
+
+/**
+ * A fresh topic named by the user, or null for a blank name. Without a colour
+ * (or with one outside the palette) the tab it goes on picks one.
+ */
+function newTopic(name, color) {
+  const id = `topic-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return normalizeTopic({ id, name, color });
+}
+
+/**
+ * The topic of a session started from a ticket. Its id is the ticket's, so a
+ * second session started from the same ticket joins the first one's topic.
+ * @param {string} connectionId
+ * @param {{ key?: string, title?: string }} issue
+ */
+function ticketTopic(connectionId, issue) {
+  if (!issue || typeof issue.key !== 'string' || !issue.key) return null;
+  const name = issue.title ? `${issue.key} ${issue.title}` : issue.key;
+  return normalizeTopic({ id: `ticket:${connectionId || ''}:${issue.key}`, name });
+}
+
+/**
+ * Whether a tab can be in a topic: a Claude session, chat or CLI, or a plain
+ * terminal (a dev server, a watcher the topic's work needs). Type consoles
+ * (FiveM, webapp…) and file viewers are not restored at startup, so either
+ * would be a member that silently disappears.
+ */
+function canHoldTopic(termData) {
+  if (!termData) return false;
+  return !termData.type || termData.type === 'terminal';
+}
+
+/**
+ * A Claude session, chat or CLI, as opposed to a plain shell: what a chip's
+ * state reads. A plain terminal counts in its topic, and asks nothing of the
+ * user.
+ */
+function isClaudeSession(termData) {
+  return canHoldTopic(termData) && !termData.isBasic;
+}
+
+/**
+ * What one session of a topic is doing, the way its tab draws it:
+ * `waiting` on the user (a permission, a question, a plan, an action only
+ * they can do, or a dated wait whose date has come: the blinking mark),
+ * `error` (a turn that failed), `working` (a turn running, or background work
+ * it wakes for), `unread` (a turn that finished while the tab was not on
+ * screen: the ring), else `resting`. Null for a tab that is not a Claude
+ * session.
+ * @param {Object} td a tab's entry in the terminals state
+ * @returns {'waiting'|'error'|'working'|'unread'|'resting'|null}
+ */
+function sessionState(td) {
+  if (!isClaudeSession(td)) return null;
+  if (td.status === 'error' || td.attention === 'error') return 'error';
+  if (td.pendingPermission || td.attention === 'input') return 'waiting';
+  if (td.status === 'working' || td.status === 'loading' || td.backgroundTasks > 0) return 'working';
+  // On hold until a date: resting until then, the user's move once it has come.
+  if (td.wait) return isWaitDue(td.wait) ? 'waiting' : 'resting';
+  if (td.attention === 'result') return 'unread';
+  return 'resting';
+}
+
+/**
+ * Where a session stands in its topic's row of sessions (TerminalManager):
+ * 0 when it waits on the user or failed (the chip's blinking mark), 1 when it
+ * finished a turn nobody has read (the ring), 2 for the rest. Lowest first.
+ * Pure, so anything that orders sessions by what they need from the user
+ * reads them the same way.
+ * @param {Object} td a tab's entry in the terminals state
+ * @returns {0|1|2}
+ */
+function topicRowRank(td) {
+  const state = sessionState(td);
+  if (state === 'waiting' || state === 'error') return 0;
+  return state === 'unread' ? 1 : 2;
+}
+
+/**
+ * What a topic's sessions are doing, for its chip: how many there are, how
+ * many wait on the user (`error` when one of them failed), how many work, and
+ * how many finished a turn nobody has read yet.
+ * @param {Map<string|number, Object>} terminals the open tabs
+ * @param {Array<string|number>} tabIds the topic's tabs
+ * @returns {{ sessions: number, waiting: number, error: boolean, working: number, unread: number }}
+ */
+function topicActivity(terminals, tabIds) {
+  const out = { sessions: 0, waiting: 0, error: false, working: 0, unread: 0 };
+  for (const id of tabIds || []) {
+    const state = sessionState(terminals?.get(id));
+    if (!state) continue;
+    out.sessions++;
+    if (state === 'working') out.working++;
+    else if (state === 'unread') out.unread++;
+    else if (state === 'waiting' || state === 'error') {
+      out.waiting++;
+      if (state === 'error') out.error = true;
+    }
+  }
+  return out;
+}
+
+/**
+ * The topics the tabs carry, in the order their first tab was opened. Tabs
+ * that disagree on a topic's name (a rename half applied) take the first one.
+ * @param {Map<string|number, Object>} terminals
+ * @returns {Array<{ id: string, name: string, color?: string, tabIds: Array<string|number> }>}
+ */
+function listTopics(terminals) {
+  const byId = new Map();
+  if (!terminals) return [];
+  for (const [tabId, td] of terminals) {
+    const topic = normalizeTopic(td?.topic);
+    if (!topic) continue;
+    let entry = byId.get(topic.id);
+    if (!entry) {
+      entry = { ...topic, tabIds: [] };
+      byId.set(topic.id, entry);
+    }
+    entry.tabIds.push(tabId);
+  }
+  return [...byId.values()];
+}
+
+/**
+ * The topic entries of a tab's context menu: join or move to another topic,
+ * start a new one from this tab, leave the current one.
+ *
+ * The other topics sit in one submenu, however many there are: each with its
+ * colour and its number of sessions, the topics of this tab's project first
+ * under their own heading, and a filter field once the list is long
+ * (ContextMenu). Inline, past a handful, the menu stopped being a menu. Each
+ * row also carries `paletteLabel`, the one-line wording Ctrl+P lists it by.
+ *
+ * @param {Object} termData the tab
+ * @param {Array<{ id: string, name: string, color?: string, tabIds?: Array }>} topics every open topic
+ * @param {Object} deps
+ * @param {(key: string, params?: Object) => string} deps.t
+ * @param {(topic: Object) => void} deps.onMove
+ * @param {() => void} deps.onNew
+ * @param {() => void} deps.onRemove
+ * @param {(topic: Object) => boolean} [deps.inProject] whether a topic has a tab in this tab's project
+ * @returns {Array<Object>} ContextMenu items, empty for a tab that cannot hold one
+ */
+function topicMenuItems(termData, topics, { t, onMove, onNew, onRemove, inProject = () => true }) {
+  if (!canHoldTopic(termData)) return [];
+  const current = normalizeTopic(termData.topic);
+  const others = topics.filter(tp => !current || tp.id !== current.id);
+  const icon = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  const items = [];
+  if (others.length) {
+    const row = (tp) => ({
+      label: tp.name,
+      paletteLabel: t(current ? 'tabs.topicMoveTo' : 'tabs.topicAddTo', { name: tp.name }),
+      // The colour key is the palette's (normalizeTopic drops any other), never the user's text.
+      icon: `<span class="context-menu-topic-dot" data-topic-color="${COLORS.includes(tp.color) ? tp.color : ''}"></span>`,
+      count: Array.isArray(tp.tabIds) ? tp.tabIds.length : null,
+      onClick: () => onMove(normalizeTopic(tp)),
+    });
+    const here = others.filter(tp => inProject(tp));
+    const elsewhere = others.filter(tp => !inProject(tp));
+    const submenu = here.length && elsewhere.length
+      ? [{ header: t('tabs.topicsHere') }, ...here.map(row), { header: t('tabs.topicsElsewhere') }, ...elsewhere.map(row)]
+      : others.map(row);
+    items.push({ label: t(current ? 'tabs.topicMoveToMenu' : 'tabs.topicAddToMenu'), icon, submenu, filterPlaceholder: t('tabs.topicFilter') });
+  }
+  items.push({ label: t('tabs.topicNew'), icon, onClick: onNew });
+  if (current) items.push({ label: t('tabs.topicRemove', { name: current.name }), icon, onClick: onRemove });
+  return items;
+}
+
+/**
+ * The tab to show when the one on screen closes, inside its group (its topic,
+ * or the sessions outside any), so closing a session never lands the user in
+ * another topic: the one of the group last used, else the tab beside it, the
+ * next one first, as Chrome does inside a tab group. Null when nothing of the
+ * group is left; the caller then falls back to the project's last used tab.
+ * @param {Object} p
+ * @param {Array} p.candidates the group's tabs still open and shown, the closed one excluded
+ * @param {Array} [p.history] tab ids by activation, oldest first
+ * @param {*} [p.after] the group's tab right after the closed one in the bar
+ * @param {*} [p.before] the group's tab right before it
+ * @returns {*} a tab id from candidates, or null
+ */
+function successorInGroup({ candidates, history = [], after = null, before = null }) {
+  const find = (id) => (id == null ? undefined : candidates.find(c => String(c) === String(id)));
+  for (let i = history.length - 1; i >= 0; i--) {
+    const hit = find(history[i]);
+    if (hit !== undefined) return hit;
+  }
+  for (const id of [after, before]) {
+    const hit = find(id);
+    if (hit !== undefined) return hit;
+  }
+  return candidates.length ? candidates[0] : null;
+}
+
+module.exports = {
+  NAME_MAX,
+  COLORS,
+  pickColor,
+  normalizeTopic,
+  newTopic,
+  ticketTopic,
+  canHoldTopic,
+  isClaudeSession,
+  sessionState,
+  topicRowRank,
+  topicActivity,
+  listTopics,
+  topicMenuItems,
+  successorInGroup,
+};
