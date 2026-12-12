@@ -31,10 +31,16 @@ const CRON_TOOLS = { CronCreate: 'create', CronList: 'list', CronDelete: 'delete
  * hook runs, and it holds none of these: its CronDelete can only answer "no
  * such job". So the app's MCP server has its own, `cron_delete`, answered by
  * the same hook (resources/mcp-servers/tools/session-wait.js).
+ *
+ * Matched on the app's own server name only. `cron_delete` is a generic name:
+ * a scheduler MCP server the user installed can have one too, and matching any
+ * server would deny every call to it with "No scheduled job" before it ever
+ * reached that server. `session_wait_until` can afford the wildcard, its name
+ * is ours alone.
  */
-const CRON_DELETE_TOOL_NAME = /^mcp__.+__cron_delete$/;
+const CRON_DELETE_TOOL_NAME = /^mcp__claude-terminal__cron_delete$/;
 
-/** Whether a tool name is that tool, whatever the MCP server was registered as. */
+/** Whether a tool name is the app's own `cron_delete` tool. */
 function isCronDeleteTool(toolName) {
   return typeof toolName === 'string' && CRON_DELETE_TOOL_NAME.test(toolName);
 }

@@ -201,6 +201,12 @@ describe('cron_delete, the app\'s own: CronDelete cannot see the jobs the app ke
     expect(res.content[0].text).toBe('Cancelled job a1b2c3d4.');
   });
 
+  test('another MCP server\'s cron_delete is left alone, never answered for it', async () => {
+    const { waits, pre } = delSetup();
+    expect(await pre({ tool_name: 'mcp__my-scheduler__cron_delete', tool_input: { id: 'job-7' } })).toEqual({});
+    expect(waits.deleteCron).not.toHaveBeenCalled();
+  });
+
   test('another conversation\'s job, or no id yet: refused, and nothing cancelled outside a chat tab', async () => {
     const { pre } = delSetup({ result: { success: false, error: 'notFound' } });
     const out = await pre({ tool_name: DEL, tool_input: { id: 'ffff0000' } });
