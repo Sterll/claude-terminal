@@ -45,6 +45,14 @@
     "name": "简体中文",
     "code": "zh-CN"
   },
+  "sessionHold": {
+    "hold": "已被 {name} 暂停",
+    "holdNoName": "已被另一个会话暂停",
+    "resumes": "收到下一条消息（来自该会话或你）后继续。",
+    "since": "自 {time} 起",
+    "open": "查看",
+    "openTitle": "前往 {name}"
+  },
   "sessionWait": {
     "until": "等待至 {date}",
     "due": "日期已到（{date}）",

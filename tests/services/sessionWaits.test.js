@@ -237,6 +237,25 @@ describe('scheduled jobs (shared/session-cron.js)', () => {
     expect(TM.sendToTab).toHaveBeenCalledTimes(1);
   });
 
+  test('a session another one put on hold: a recurring run is let go, a one-shot job waits for the hold to end', async () => {
+    TM.sendToTab.mockImplementation(startsTurn(1));
+    updateTerminal(1, { status: 'ready', onHold: { by: 't-2', at: ago(60e3), reason: 'A review reads the worktree.' } });
+    const loop = job({ nextAt: ago(1000), dueAt: ago(500) });
+    const once = job({ id: 'eeeeeeee', recurring: false, nextAt: ago(1000), dueAt: ago(500) });
+    Waits.setWaits([], [loop, once]);
+    Waits.apply();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(TM.sendToTab).not.toHaveBeenCalled();
+    expect(bridge.cronFired).toHaveBeenCalledTimes(1);
+    expect(bridge.cronFired).toHaveBeenCalledWith('a1b2c3d4', loop.dueAt);
+
+    updateTerminal(1, { onHold: null });
+    Waits.apply();
+    await until(() => TM.sendToTab.mock.calls.length > 0);
+    expect(TM.sendToTab).toHaveBeenCalledTimes(1);
+    expect(TM.sendToTab).toHaveBeenCalledWith('t-1', 'Poll the deploy.', { background: true });
+  });
+
   test('its tab closed: a one-shot job reopens the conversation once the restore is over; a recurring one skips the run', async () => {
     const map = new Map(terminalsState.get().terminals);
     map.delete(1);

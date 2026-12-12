@@ -45,6 +45,14 @@
     "name": "Bahasa Indonesia",
     "code": "id"
   },
+  "sessionHold": {
+    "hold": "Ditahan oleh {name}",
+    "holdNoName": "Ditahan oleh sesi lain",
+    "resumes": "Sesi ini lanjut saat menerima pesan berikutnya, dari sesi itu atau darimu.",
+    "since": "sejak {time}",
+    "open": "Lihat",
+    "openTitle": "Buka {name}"
+  },
   "sessionWait": {
     "until": "Menunggu hingga {date}",
     "due": "Tanggalnya sudah tiba ({date})",

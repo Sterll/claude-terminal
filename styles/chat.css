@@ -7387,9 +7387,10 @@ button.session-tickets-state:hover { background: var(--bg-hover); }
   cursor: default;
 }
 
-/* The jobs the conversation scheduled, one row each, under its wait. In the
-   accent, with a clock: a job acts on its own, where the grey wait above it,
-   with its hourglass, sits idle until someone resumes it. */
+/* Cards stack: a hold above a dated wait, then the jobs the conversation
+   scheduled, one row each. A job is in the accent, with a clock: it acts on
+   its own, where the grey wait above it, with its hourglass, sits idle until
+   someone resumes it. */
 .chat-wait-card + .chat-wait-card {
   margin-top: 4px;
 }

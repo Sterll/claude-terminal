@@ -32,6 +32,7 @@ function load(sdkPromise, accountEnv = async () => null, listAccounts = async ()
     '../../shared/model-options': require('../../src/shared/model-options'),
     './UserWaitGuard': require('../../src/main/services/UserWaitGuard'),
     './SessionWaitGuard': require('../../src/main/services/SessionWaitGuard'),
+    './SessionCallerStamp': require('../../src/main/services/SessionCallerStamp'),
     // Never the machine's own session-waits.json.
     './SessionWaitService': { set: async () => ({ success: false, error: 'invalid' }), get: async () => null },
     '../../shared/user-action': require('../../src/shared/user-action'),

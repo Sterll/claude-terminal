@@ -45,6 +45,14 @@
     "name": "English",
     "code": "en"
   },
+  "sessionHold": {
+    "hold": "Put on hold by {name}",
+    "holdNoName": "Put on hold by another session",
+    "resumes": "It resumes on the next message it gets, from that session or from you.",
+    "since": "since {time}",
+    "open": "Show",
+    "openTitle": "Go to {name}"
+  },
   "sessionWait": {
     "until": "Waits until {date}",
     "due": "Its date has come ({date})",

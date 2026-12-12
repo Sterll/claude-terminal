@@ -45,6 +45,14 @@
     "name": "Español",
     "code": "es"
   },
+  "sessionHold": {
+    "hold": "Puesta en espera por {name}",
+    "holdNoName": "Puesta en espera por otra sesión",
+    "resumes": "Se reanuda con el próximo mensaje que reciba, de esa sesión o tuyo.",
+    "since": "desde {time}",
+    "open": "Ver",
+    "openTitle": "Ir a {name}"
+  },
   "sessionWait": {
     "until": "En espera hasta el {date}",
     "due": "Ha llegado su fecha ({date})",
