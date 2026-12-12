@@ -507,3 +507,8 @@
 .ct-spawn-project {
   width: 100%;
 }
+
+/* A session's topic, beside its name: the tab bar's chip (terminal.css). */
+.ct-row-head .topic-chip {
+  flex-shrink: 0;
+}

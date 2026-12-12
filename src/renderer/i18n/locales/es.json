@@ -80,6 +80,7 @@
     "late": "llegó mientras la app estaba cerrada"
   },
   "common": {
+    "nothingMatches": "Sin resultados",
     "close": "Cerrar",
     "cancel": "Cancelar",
     "confirm": "Confirmar",
@@ -197,6 +198,10 @@
     "openExternalTerminal": "Abrir en un terminal externo"
   },
   "terminals": {
+    "newSessionInTopic": "Nueva sesión de Claude en «{name}»",
+    "newSessionOutsideTopics": "Nueva sesión de Claude fuera de los temas",
+    "newTerminalInTopic": "Terminal en «{name}»",
+    "newTerminalOutsideTopics": "Terminal fuera de los temas",
     "noTerminals": "Sin terminal para este proyecto",
     "createHint": "Haz clic en \"Claude\" para crear uno",
     "selectProject": "Selecciona un proyecto y haz clic en \"Claude Code\"",
@@ -544,6 +549,43 @@
     "nothingToCommit": "Nada que commitear. El árbol de trabajo está limpio."
   },
   "dashboard": {
+    "moves": {
+      "title": "Temas",
+      "count": "{count} esperan tu acción",
+      "none": "Nada te espera",
+      "more": "+{count} más",
+      "working": "Trabajando: {count}",
+      "sessions": "Sesiones: {count}",
+      "allMerged": "Todo fusionado",
+      "until": "Se reanuda el {date}",
+      "col": {
+        "you": "Tu turno",
+        "working": "Agentes trabajando",
+        "others": "En espera",
+        "resting": "En reposo"
+      },
+      "empty": {
+        "you": "Todo al día"
+      },
+      "reason": {
+        "error": "Error",
+        "plan": "Plan por aprobar",
+        "question": "Pregunta para ti",
+        "action": "Acción para ti",
+        "actionTitled": "Por hacer: {title}",
+        "permission": "Permiso: {tool}",
+        "input": "Espera tu respuesta",
+        "result": "Resultado por leer",
+        "due": "Ha llegado su fecha",
+        "dueTitled": "Ha llegado su fecha: {title}"
+      }
+    },
+    "views": {
+      "cockpit": "Cockpit",
+      "project": "Proyecto",
+      "projects": "Proyectos",
+      "noSessions": "Ninguna sesión de Claude abierta aquí: el tablero se llena cuando empiezan sesiones."
+    },
     "nestedRepos": {
       "title": "{count} repositorio(s) Git",
       "open": "Abrir {name} en la pestaña Git",
@@ -1067,6 +1109,8 @@
       "errorProvider": "{provider} devolvió un error: {message}"
     },
     "start": {
+      "topic": "Tema",
+      "ownTopic": "El suyo: {name}",
       "project": "Proyecto",
       "createBranch": "Cambiar a la rama",
       "moveTo": "Pasar a «{state}»",
@@ -2660,6 +2704,7 @@
     "saveErrorDetail": "No se pudieron guardar los proyectos: {message}"
   },
   "controlTower": {
+    "newTopic": "Nuevo tema",
     "acceptPlan": "Aceptar plan",
     "activeAgents": "sesiones activas",
     "activityDone": "Terminó su turno",
@@ -3340,7 +3385,40 @@
     "faces": "Caras",
     "loading": "Cargando modelo..."
   },
+  "topics": {
+    "noTopic": "Sin tema",
+    "noTopicTooltip": "Sesiones fuera de cualquier tema: clic para mostrarlas, suelta aquí una sesión para sacarla de su tema",
+    "newTitle": "Nuevo tema",
+    "newMessage": "Un tema agrupa las sesiones que trabajan en lo mismo. Desaparece cuando se cierra su última sesión.",
+    "namePlaceholder": "p. ej. Rediseño del checkout",
+    "nameLabel": "Nombre",
+    "renameTitle": "Renombrar tema",
+    "closeTitle": "Cerrar tema",
+    "closeMessage": "¿Cerrar todas las sesiones de «{name}» ({count})? El tema desaparece con ellas.",
+    "closeWorking": "Aún trabajando: {count}.",
+    "closeConfirm": "Cerrar todo"
+  },
   "tabs": {
+    "topicMoveTo": "Mover al tema «{name}»",
+    "topicAddTo": "Añadir al tema «{name}»",
+    "topicsHere": "Este proyecto",
+    "topicsElsewhere": "Otros proyectos",
+    "topicMoveToMenu": "Mover al tema",
+    "topicAddToMenu": "Añadir al tema",
+    "topicFilter": "Buscar un tema…",
+    "topicNew": "Nuevo tema a partir de esta pestaña…",
+    "topicRemove": "Quitar del tema «{name}»",
+    "topicGroupSessions": "Sesiones: {count}",
+    "topicGroupWaiting": "Esperando tu respuesta: {count}",
+    "topicGroupWorking": "Trabajando: {count}",
+    "topicGroupUnread": "Resultados por leer: {count}",
+    "topicGroupTooltip": "{name}: clic para mostrar sus sesiones, clic derecho para más",
+    "topicGroupColor": "Color",
+    "topicGroupNewSession": "Nueva sesión en el tema",
+    "topicGroupRename": "Renombrar tema…",
+    "topicGroupUngroup": "Desagrupar",
+    "topicGroupClose": "Cerrar tema",
+    "topicTooltip": "Tema: {name}",
     "rename": "Renombrar",
     "pin": "Fijar pestaña",
     "unpin": "Dejar de fijar pestaña",

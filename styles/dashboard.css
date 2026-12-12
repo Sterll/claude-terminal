@@ -4013,3 +4013,238 @@
 }
 
 .dash-overview .overview-section-icon svg { width: 14px; height: 14px; }
+
+/* ── Sessions board (MoveBoard.js): every Claude session by who acts next ── */
+.move-board {
+  margin: 0 0 18px;
+}
+
+.move-board-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.move-board-head h3 {
+  margin: 0;
+  font-size: var(--font-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.move-board-cols {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(180px, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .move-board-cols {
+    grid-template-columns: repeat(2, minmax(180px, 1fr));
+  }
+}
+
+.move-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+}
+
+.move-col[data-column="you"] { --move-col-color: var(--warning); }
+.move-col[data-column="working"] { --move-col-color: var(--info); }
+.move-col[data-column="others"] { --move-col-color: var(--text-muted); }
+.move-col[data-column="resting"] { --move-col-color: var(--success); }
+
+.move-col-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--font-xs);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--move-col-color);
+}
+
+.move-col-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--move-col-color);
+}
+
+.move-col-count {
+  color: var(--text-muted);
+}
+
+.move-col-empty {
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  padding: 2px 0 4px;
+}
+
+.move-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 9px 10px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.move-card:hover,
+.move-card:focus-visible {
+  border-color: var(--move-col-color);
+  outline: none;
+}
+
+.move-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.move-card-title {
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.move-card-projects {
+  margin-left: auto;
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.move-card-line,
+.move-card-more {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+}
+
+.move-reason {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 4px;
+  margin: 0 -4px;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.move-reason:hover {
+  background: var(--bg-hover);
+}
+
+.move-reason[data-tone="danger"] { --move-reason-color: var(--danger); }
+.move-reason[data-tone="accent"] { --move-reason-color: var(--warning); }
+.move-reason[data-tone="success"] { --move-reason-color: var(--success); }
+.move-reason[data-tone="muted"] { --move-reason-color: var(--text-muted); }
+
+.move-reason-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--move-reason-color);
+}
+
+/* The reason is read first: the tab name gives way, down to nothing. */
+.move-reason-text {
+  flex: 0 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.move-reason-tab {
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.move-reason-tab::before {
+  content: '· ';
+}
+
+.move-reason-age {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.move-working-dots {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--info);
+}
+
+.move-card-close {
+  align-self: flex-start;
+  padding: 2px 8px;
+  background: none;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-2xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.move-card-close:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+/* ── The Cockpit ─────────────────────────────────────────────────────────────
+   What is going on now: the sessions in columns by who has the move
+   (DashboardService.renderCockpitView). */
+.cockpit-view {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-bottom: 24px;
+}
+
+.cockpit-board-empty {
+  padding: 12px 14px;
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}

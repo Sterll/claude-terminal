@@ -316,7 +316,8 @@ contextBridge.exposeInMainWorld('electron_api', {
     setLaunchAtStartup: (enabled) => ipcRenderer.invoke('set-launch-at-startup', enabled),
     installUpdate: () => ipcRenderer.send('update-install'),
     clipboardRead: () => ipcRenderer.invoke('clipboard-read'),
-    clipboardWrite: (text) => ipcRenderer.invoke('clipboard-write', text)
+    clipboardWrite: (text) => ipcRenderer.invoke('clipboard-write', text),
+    setBadgeCount: (count) => ipcRenderer.send('app-set-badge-count', count)
   },
 
   // ==================== NOTIFICATIONS ====================

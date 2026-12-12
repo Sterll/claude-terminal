@@ -80,6 +80,7 @@
     "late": "tiba saat aplikasi ditutup"
   },
   "common": {
+    "nothingMatches": "Tidak ada yang cocok",
     "close": "Tutup",
     "cancel": "Batal",
     "confirm": "Konfirmasi",
@@ -197,6 +198,10 @@
     "openExternalTerminal": "Buka di terminal eksternal"
   },
   "terminals": {
+    "newSessionInTopic": "Sesi Claude baru di “{name}”",
+    "newSessionOutsideTopics": "Sesi Claude baru di luar topik",
+    "newTerminalInTopic": "Terminal di “{name}”",
+    "newTerminalOutsideTopics": "Terminal di luar topik",
     "noTerminals": "Tidak ada terminal untuk proyek ini",
     "createHint": "Klik \"Claude\" untuk membuatnya",
     "selectProject": "Pilih proyek lalu klik \"Claude Code\"",
@@ -544,6 +549,43 @@
     "nothingToCommit": "Tidak ada yang di-commit. Working tree bersih."
   },
   "dashboard": {
+    "moves": {
+      "title": "Topik",
+      "count": "{count} menunggu tindakanmu",
+      "none": "Tidak ada yang menunggumu",
+      "more": "+{count} lagi",
+      "working": "Bekerja: {count}",
+      "sessions": "Sesi: {count}",
+      "allMerged": "Semua sudah di-merge",
+      "until": "Lanjut {date}",
+      "col": {
+        "you": "Giliranmu",
+        "working": "Agen bekerja",
+        "others": "Menunggu",
+        "resting": "Istirahat"
+      },
+      "empty": {
+        "you": "Semua beres"
+      },
+      "reason": {
+        "error": "Galat",
+        "plan": "Rencana perlu disetujui",
+        "question": "Pertanyaan untukmu",
+        "action": "Tindakan untukmu",
+        "actionTitled": "Perlu dikerjakan: {title}",
+        "permission": "Izin: {tool}",
+        "input": "Menunggu jawabanmu",
+        "result": "Hasil untuk dibaca",
+        "due": "Tanggalnya sudah tiba",
+        "dueTitled": "Tanggalnya sudah tiba: {title}"
+      }
+    },
+    "views": {
+      "cockpit": "Cockpit",
+      "project": "Proyek",
+      "projects": "Semua proyek",
+      "noSessions": "Belum ada sesi Claude yang terbuka di sini: papan terisi saat sesi dimulai."
+    },
     "nestedRepos": {
       "title": "{count} repositori Git",
       "open": "Buka {name} di tab Git",
@@ -1070,6 +1112,8 @@
       "errorProvider": "{provider} mengembalikan galat: {message}"
     },
     "start": {
+      "topic": "Topik",
+      "ownTopic": "Miliknya sendiri: {name}",
       "project": "Proyek",
       "createBranch": "Pindah ke branch",
       "moveTo": "Pindahkan ke “{state}”",
@@ -2663,6 +2707,7 @@
     "saveErrorDetail": "Tidak dapat menyimpan proyek: {message}"
   },
   "controlTower": {
+    "newTopic": "Topik baru",
     "acceptPlan": "Terima rencana",
     "activeAgents": "sesi aktif",
     "activityDone": "Selesai menjawab",
@@ -3343,7 +3388,40 @@
     "faces": "Sisi",
     "loading": "Memuat model..."
   },
+  "topics": {
+    "noTopic": "Tanpa topik",
+    "noTopicTooltip": "Sesi di luar topik mana pun: klik untuk menampilkannya, jatuhkan sesi di sini untuk mengeluarkannya dari topiknya",
+    "newTitle": "Topik baru",
+    "newMessage": "Topik mengelompokkan sesi yang mengerjakan satu hal. Topik berakhir saat sesi terakhirnya ditutup.",
+    "namePlaceholder": "mis. Desain ulang checkout",
+    "nameLabel": "Nama",
+    "renameTitle": "Ganti nama topik",
+    "closeTitle": "Tutup topik",
+    "closeMessage": "Tutup semua sesi di “{name}” ({count})? Topik berakhir bersama sesi-sesi itu.",
+    "closeWorking": "Masih bekerja: {count}.",
+    "closeConfirm": "Tutup semua"
+  },
   "tabs": {
+    "topicMoveTo": "Pindahkan ke topik “{name}”",
+    "topicAddTo": "Tambahkan ke topik “{name}”",
+    "topicsHere": "Proyek ini",
+    "topicsElsewhere": "Proyek lain",
+    "topicMoveToMenu": "Pindahkan ke topik",
+    "topicAddToMenu": "Tambahkan ke topik",
+    "topicFilter": "Cari topik…",
+    "topicNew": "Topik baru dari tab ini…",
+    "topicRemove": "Keluarkan dari topik “{name}”",
+    "topicGroupSessions": "Sesi: {count}",
+    "topicGroupWaiting": "Menunggu jawaban Anda: {count}",
+    "topicGroupWorking": "Sedang bekerja: {count}",
+    "topicGroupUnread": "Hasil untuk dibaca: {count}",
+    "topicGroupTooltip": "{name}: klik untuk menampilkan sesinya, klik kanan untuk opsi lain",
+    "topicGroupColor": "Warna",
+    "topicGroupNewSession": "Sesi baru di topik",
+    "topicGroupRename": "Ganti nama topik…",
+    "topicGroupUngroup": "Pisahkan grup",
+    "topicGroupClose": "Tutup topik",
+    "topicTooltip": "Topik: {name}",
     "rename": "Ganti nama",
     "pin": "Sematkan Tab",
     "unpin": "Lepas Sematan Tab",

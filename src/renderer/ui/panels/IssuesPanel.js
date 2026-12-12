@@ -25,6 +25,7 @@ const { getSetting, setSetting } = require('../../state/settings.state');
 const view = require('./issues/issueView');
 const { issueAsText } = require('../../services/mention-sources/issue.source');
 const { branchFor } = require('../../services/TicketSessions');
+const { ticketTopic } = require('../components/terminal/topics');
 
 const POLL_MS = 60_000;
 const SEARCH_DEBOUNCE_MS = 250;
@@ -680,6 +681,9 @@ function openStart(anchor) {
   }
   const ordered = projects.slice().sort((a, b) => (b.id === openedProjectId) - (a.id === openedProjectId));
   const started = startedStateFor(issue);
+  // Its own topic, as before, or one already open, to work beside it.
+  const own = ticketTopic(state.connection.id, issue);
+  const topics = (deps.getTopics?.() || []).filter((tp) => tp.id !== own?.id);
   const canMove = canWrite('state') && started && !['started', 'done', 'canceled'].includes(issue.state.category);
   const el = document.createElement('div');
   el.className = 'issues-menu issues-start';
@@ -690,6 +694,13 @@ function openStart(anchor) {
       <span>${escapeHtml(t('tickets.start.project'))}</span>
       <select class="issues-start-project">${ordered.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || p.path)}</option>`).join('')}</select>
     </label>
+    ${topics.length ? `<label class="issues-start-field">
+      <span>${escapeHtml(t('tickets.start.topic'))}</span>
+      <select class="issues-start-topic">
+        <option value="">${escapeHtml(t('tickets.start.ownTopic', { name: own?.name || issue.key }))}</option>
+        ${topics.map((tp) => `<option value="${escapeHtml(tp.id)}">${escapeHtml(tp.name)}</option>`).join('')}
+      </select>
+    </label>` : ''}
     <label class="issues-start-check"><input type="checkbox" class="issues-start-worktree" checked>
       <span>${escapeHtml(t('tickets.start.worktree'))} <code>${escapeHtml(branchFor(issue))}</code></span></label>
     ${issue.branchName ? `<label class="issues-start-check issues-start-branch-row" hidden><input type="checkbox" class="issues-start-branch" checked>
@@ -731,6 +742,7 @@ async function confirmStart() {
   const wantWorktree = !!el.querySelector('.issues-start-worktree')?.checked;
   const wantBranch = !wantWorktree && !!el.querySelector('.issues-start-branch')?.checked;
   const wantMove = !!el.querySelector('.issues-start-move')?.checked;
+  const topicId = el.querySelector('.issues-start-topic')?.value || '';
   closeStart();
   if (!project) return;
 
@@ -755,9 +767,13 @@ async function confirmStart() {
       forDraft = { ...issue, ...moved }; // the draft says where the ticket is now
     }
   }
+  const chosen = topicId ? (deps.getTopics?.() || []).find((tp) => tp.id === topicId) : null;
   deps.startSession(project, {
     draftPrompt: `${t('tickets.start.draftIntro', { key: issue.key })}\n\n${issueAsText(forDraft)}`,
     initialTickets: [{ ref: issue.ref, connectionId: state.connection.id, title: issue.title }],
+    // Named after the ticket and keyed on it: a second session started from
+    // the same ticket joins the first one's topic. Or the topic chosen.
+    topic: chosen ? { id: chosen.id, name: chosen.name, ...(chosen.color ? { color: chosen.color } : {}) } : ticketTopic(state.connection.id, issue),
     worktree: wantWorktree ? { ref: issue.ref, connectionId: state.connection.id, issue: forDraft } : null,
   });
 }

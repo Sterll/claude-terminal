@@ -413,6 +413,14 @@ function registerDialogHandlers() {
     app.quit();
   });
 
+  // The dashboard's sessions board count on the dock icon (macOS) or launcher
+  // (Linux, Unity). Windows has no number on a taskbar icon: setBadgeCount
+  // answers false there and nothing shows, which is the intended no-op.
+  ipcMain.on('app-set-badge-count', (event, count) => {
+    const n = Number.isInteger(count) && count > 0 ? Math.min(count, 999) : 0;
+    try { app.setBadgeCount(n); } catch (e) { /* unsupported desktop */ }
+  });
+
   // Dynamic window title
   ipcMain.on('set-window-title', (event, title) => {
     if (mainWindow) {

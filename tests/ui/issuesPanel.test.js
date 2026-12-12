@@ -413,7 +413,7 @@ describe('starting a session from a ticket', () => {
     { id: 'p-acme', name: 'acme-app', path: '/repo/acme' },
   ];
 
-  async function startSetup({ branchName = null, branches = { local: [], remote: [] }, worktree = false } = {}) {
+  async function startSetup({ branchName = null, branches = { local: [], remote: [] }, worktree = false, topics = null } = {}) {
     await setup();
     panel._reset();
     api.git = {
@@ -431,6 +431,7 @@ describe('starting a session from a ticket', () => {
     }
     deps.getProjects = () => ({ projects: PROJECTS, openedProjectId: 'p-acme' });
     deps.startSession = jest.fn();
+    deps.getTopics = topics ? () => topics : undefined;
     panel.init(deps);
     await panel.loadPanel(root);
     root.querySelector('.issue-row[data-key="#2"]').click();
@@ -472,6 +473,8 @@ describe('starting a session from a ticket', () => {
     expect(opts.draftPrompt).toContain('# #2: Document the adapter contract');
     expect(opts.draftPrompt).toContain('Repository: acme/site');
     expect(opts.draftPrompt).not.toContain('Team:'); // the repository is not called a team
+    // Keyed on the ticket, so a second session from it joins the same topic.
+    expect(opts.topic).toEqual({ id: expect.stringMatching(/^ticket:fake-.*:#2$/), name: '#2 Document the adapter contract' });
     expect(opts.worktree).toBeNull();
     expect(root.querySelector('.issues-start')).toBeNull();
   });
@@ -489,6 +492,19 @@ describe('starting a session from a ticket', () => {
     const [project, opts] = deps.startSession.mock.calls[0];
     expect(project.id).toBe('p-acme');
     expect(opts.worktree).toEqual({ ref: 'fake:#2', connectionId: expect.stringMatching(/^fake-/), issue: expect.objectContaining({ key: '#2' }) });
+  });
+
+  test('the topic: its own, or one already open', async () => {
+    await startSetup({ worktree: true });
+    expect(root.querySelector('.issues-start-topic')).toBeNull(); // no topic open: nothing to pick
+    root.querySelector('.issues-start .btn-secondary')?.click();
+    await startSetup({ worktree: true, topics: [{ id: 'tp1', name: 'Checkout', color: 'green' }, { id: 'tp2', name: 'Docs' }] });
+    const select = root.querySelector('.issues-start-topic');
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Its own: #2 Document the adapter contract', 'Checkout', 'Docs']);
+    select.value = 'tp1';
+    root.querySelector('[data-action="start-confirm"]').click();
+    await flush();
+    expect(deps.startSession.mock.calls[0][1].topic).toEqual({ id: 'tp1', name: 'Checkout', color: 'green' });
   });
 
   test('unticking the worktree brings back checking the branch out here', async () => {

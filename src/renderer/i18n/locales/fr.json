@@ -80,6 +80,7 @@
     "late": "arrivée pendant que l’app était fermée"
   },
   "common": {
+    "nothingMatches": "Aucun résultat",
     "close": "Fermer",
     "cancel": "Annuler",
     "confirm": "Confirmer",
@@ -197,6 +198,10 @@
     "openExternalTerminal": "Ouvrir dans un terminal externe"
   },
   "terminals": {
+    "newSessionInTopic": "Nouvelle session Claude dans « {name} »",
+    "newSessionOutsideTopics": "Nouvelle session Claude hors topic",
+    "newTerminalInTopic": "Terminal dans « {name} »",
+    "newTerminalOutsideTopics": "Terminal hors topic",
     "noTerminals": "Aucun terminal pour ce projet",
     "createHint": "Cliquez sur \"Claude\" pour en créer un",
     "selectProject": "Sélectionnez un projet et cliquez sur \"Claude Code\"",
@@ -639,6 +644,43 @@
     "nothingToCommit": "Rien à commiter. L'arbre de travail est propre."
   },
   "dashboard": {
+    "moves": {
+      "title": "Topics",
+      "count": "{count} attendent ton action",
+      "none": "Rien ne t’attend",
+      "more": "+{count} autres",
+      "working": "Au travail : {count}",
+      "sessions": "Sessions : {count}",
+      "allMerged": "Tout est mergé",
+      "until": "Reprend le {date}",
+      "col": {
+        "you": "À toi",
+        "working": "Agents au travail",
+        "others": "En attente",
+        "resting": "Au repos"
+      },
+      "empty": {
+        "you": "Rien à faire"
+      },
+      "reason": {
+        "error": "Erreur",
+        "plan": "Plan à valider",
+        "question": "Question pour toi",
+        "action": "Action à faire",
+        "actionTitled": "À faire : {title}",
+        "permission": "Permission : {tool}",
+        "input": "Attend ta réponse",
+        "result": "Résultat à lire",
+        "due": "Date atteinte",
+        "dueTitled": "Date atteinte : {title}"
+      }
+    },
+    "views": {
+      "cockpit": "Cockpit",
+      "project": "Projet",
+      "projects": "Projets",
+      "noSessions": "Aucune session Claude ouverte ici : le tableau se remplit quand des sessions démarrent."
+    },
     "nestedRepos": {
       "title": "{count} dépôt(s) Git",
       "open": "Ouvrir {name} dans l'onglet Git",
@@ -1165,6 +1207,8 @@
       "errorProvider": "{provider} a renvoyé une erreur : {message}"
     },
     "start": {
+      "topic": "Topic",
+      "ownTopic": "Le sien : {name}",
       "project": "Projet",
       "createBranch": "Basculer sur la branche",
       "moveTo": "Passer à « {state} »",
@@ -2663,6 +2707,7 @@
     "saveErrorDetail": "Impossible de sauvegarder les projets : {message}"
   },
   "controlTower": {
+    "newTopic": "Nouveau topic",
     "acceptPlan": "Accepter le plan",
     "activeAgents": "sessions actives",
     "activityDone": "A fini son tour",
@@ -3343,7 +3388,40 @@
     "faces": "Faces",
     "loading": "Chargement du modèle..."
   },
+  "topics": {
+    "noTopic": "Sans topic",
+    "noTopicTooltip": "Les sessions hors de tout topic : cliquer pour les afficher, déposer une session ici pour la sortir de son topic",
+    "newTitle": "Nouveau topic",
+    "newMessage": "Un topic regroupe les sessions qui travaillent sur une même chose. Il disparaît quand sa dernière session se ferme.",
+    "namePlaceholder": "ex. Refonte du checkout",
+    "nameLabel": "Nom",
+    "renameTitle": "Renommer le topic",
+    "closeTitle": "Fermer le topic",
+    "closeMessage": "Fermer toutes les sessions de « {name} » ({count}) ? Le topic disparaît avec elles.",
+    "closeWorking": "Encore au travail : {count}.",
+    "closeConfirm": "Tout fermer"
+  },
   "tabs": {
+    "topicMoveTo": "Déplacer vers le topic « {name} »",
+    "topicAddTo": "Ajouter au topic « {name} »",
+    "topicsHere": "Ce projet",
+    "topicsElsewhere": "Autres projets",
+    "topicMoveToMenu": "Déplacer vers le topic",
+    "topicAddToMenu": "Ajouter au topic",
+    "topicFilter": "Chercher un topic…",
+    "topicNew": "Nouveau topic à partir de cet onglet…",
+    "topicRemove": "Retirer du topic « {name} »",
+    "topicGroupSessions": "Sessions : {count}",
+    "topicGroupWaiting": "En attente de votre réponse : {count}",
+    "topicGroupWorking": "Au travail : {count}",
+    "topicGroupUnread": "Résultats à lire : {count}",
+    "topicGroupTooltip": "{name} : cliquer pour afficher ses sessions, clic droit pour plus",
+    "topicGroupColor": "Couleur",
+    "topicGroupNewSession": "Nouvelle session dans le topic",
+    "topicGroupRename": "Renommer le topic…",
+    "topicGroupUngroup": "Dissocier",
+    "topicGroupClose": "Fermer le topic",
+    "topicTooltip": "Topic : {name}",
     "rename": "Renommer",
     "pin": "Épingler l'onglet",
     "unpin": "Désépingler l'onglet",

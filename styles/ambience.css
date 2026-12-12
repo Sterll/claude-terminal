@@ -101,6 +101,7 @@ body.ct-ambient .sidebar {
 }
 
 body.ct-ambient .project-bar,
+body.ct-ambient .topic-bar,
 body.ct-ambient .terminals-tabs-row {
   background: color-mix(in srgb, var(--ct-bg) max(6%, calc(var(--glass-pct, 62%) - 18%)), transparent);
 }
@@ -271,11 +272,13 @@ body.ct-zen .titlebar-time {
   display: none !important;
 }
 
+body.ct-zen .topic-bar,
 body.ct-zen .terminals-tabs-row {
   opacity: 0.35;
   transition: opacity 0.2s ease;
 }
 
+body.ct-zen .topic-bar:hover,
 body.ct-zen .terminals-tabs-row:hover {
   opacity: 1;
 }
@@ -1132,7 +1135,7 @@ body.ct-ambient .chat-msg-content :is(strong, b) { color: #ffffff; }
    without blurring it, so the scene runs unbroken under the whole UI;
    readability comes from the scrim and the opaque text blocks. Floating
    popovers and modals keep their blur: they sit above, not within. */
-body.ct-ambient :is(.titlebar, .sidebar, .tab-content.active, .chat-side, .chat-input-wrapper, .chat-tabbar, .project-bar, .terminals-tabs-row) {
+body.ct-ambient :is(.titlebar, .sidebar, .tab-content.active, .chat-side, .chat-input-wrapper, .chat-tabbar, .project-bar, .topic-bar, .terminals-tabs-row) {
   backdrop-filter: none;
 }
 
