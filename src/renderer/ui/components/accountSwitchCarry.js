@@ -53,7 +53,12 @@ function carryWorthOffering(tokens) {
 }
 
 /**
- * The choice, as a fieldset of two radios.
+ * The choice, as two selectable cards.
+ *
+ * Still a fieldset of radios underneath, so the keyboard and screen readers
+ * get a real radio group; only the look is drawn by hand. The full history
+ * carries its cost as a chip, since that number is the whole argument for the
+ * other card and used to sit mid-sentence in a long grey paragraph.
  *
  * @param {Object} opts
  * @param {number} opts.tokens - context that would be re-read
@@ -62,11 +67,14 @@ function carryWorthOffering(tokens) {
  */
 function carryChoiceHtml({ tokens, selected = carryPreference() }) {
   const size = formatTokenCount(tokens);
-  const option = (value, label, hint) => `
+  const option = (value, label, hint, cost = '') => `
     <label class="account-carry-option">
       <input type="radio" name="account-carry" value="${value}"${selected === value ? ' checked' : ''}>
       <span class="account-carry-text">
-        <span class="account-carry-label">${escapeHtml(label)}</span>
+        <span class="account-carry-head">
+          <span class="account-carry-label">${escapeHtml(label)}</span>
+          ${cost ? `<span class="account-carry-cost">${escapeHtml(cost)}</span>` : ''}
+        </span>
         <span class="account-carry-hint">${escapeHtml(hint)}</span>
       </span>
     </label>`;
@@ -74,7 +82,7 @@ function carryChoiceHtml({ tokens, selected = carryPreference() }) {
     <fieldset class="account-carry">
       <legend class="account-carry-title">${escapeHtml(t('accounts.carryTitle'))}</legend>
       ${option('summary', t('accounts.carrySummary'), t('accounts.carrySummaryHint'))}
-      ${option('full', t('accounts.carryFull'), t('accounts.carryFullHint', { tokens: size }))}
+      ${option('full', t('accounts.carryFull'), t('accounts.carryFullHint'), t('accounts.carryFullCost', { tokens: size }))}
     </fieldset>`;
 }
 
