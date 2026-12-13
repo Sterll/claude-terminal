@@ -32,6 +32,8 @@ const {
   waitForAnyTabStatus: waitForAny,
   appendTerminalOutput,
   appendChatMessage,
+  chatTextOf,
+  logChatMessage,
 } = require('../../src/renderer/state/terminals.state');
 
 function resetState() {
@@ -720,6 +722,34 @@ describe('appendChatMessage', () => {
     appendChatMessage(td, { role: 'assistant', content: 'b' });
     expect(td.outputBuffer[0].cursor).toBe(1);
     expect(td.chatMessages[0].cursor).toBe(2);
+  });
+
+  test('keeps the newest 500, cursors still increasing', () => {
+    const td = {};
+    for (let i = 1; i <= 505; i++) appendChatMessage(td, { role: 'assistant', content: `m${i}` });
+    expect(td.chatMessages).toHaveLength(500);
+    expect(td.chatMessages[0]).toMatchObject({ content: 'm6', cursor: 6 });
+    expect(td.chatMessages.at(-1)).toMatchObject({ content: 'm505', cursor: 505 });
+  });
+});
+
+describe('logChatMessage', () => {
+  test('logs on the tab by its id, trimmed, and sets lastMessageRole; empty text is not a message', () => {
+    addTerminal(7, { mode: 'chat', tabId: 'tab-7' });
+    logChatMessage(7, { role: 'user', content: '  Open the PR  ' });
+    logChatMessage(7, { role: 'assistant', content: '   ' });
+    logChatMessage(7, { role: 'assistant', content: 'PR #12 is open.', tokensUsed: 900 });
+    logChatMessage(99, { role: 'user', content: 'nobody' });
+    const td = getTerminal(7);
+    expect(td.chatMessages.map((m) => [m.role, m.content, m.tokensUsed])).toEqual([['user', 'Open the PR', undefined], ['assistant', 'PR #12 is open.', 900]]);
+    expect(td.lastMessageRole).toBe('assistant');
+  });
+
+  test('an SDK frame\'s text: its text blocks, nothing for a tool call', () => {
+    expect(chatTextOf({ message: { content: [{ type: 'text', text: 'a' }, { type: 'tool_use', name: 'Bash' }, { type: 'text', text: 'b' }] } })).toBe('a\nb');
+    expect(chatTextOf({ message: { content: [{ type: 'tool_use', name: 'Bash' }] } })).toBe('');
+    expect(chatTextOf({ message: { content: ' plain ' } })).toBe('plain');
+    expect(chatTextOf(null)).toBe('');
   });
 });
 

@@ -563,6 +563,9 @@ function appendTerminalOutput(td, chunk, maxBytes = 500 * 1024) {
   }
 }
 
+/** How many chat messages a tab keeps for `tab_read_output`, the newest. */
+const CHAT_LOG_MAX = 500;
+
 /**
  * Append a structured chat message to the in-memory log of a terminal.
  * @param {Object} td Terminal entry data.
@@ -580,6 +583,33 @@ function appendChatMessage(td, msg) {
     content: typeof msg.content === 'string' ? msg.content : String(msg.content ?? ''),
     ...(typeof msg.tokensUsed === 'number' ? { tokensUsed: msg.tokensUsed } : {}),
   });
+  if (td.chatMessages.length > CHAT_LOG_MAX) td.chatMessages.splice(0, td.chatMessages.length - CHAT_LOG_MAX);
+}
+
+/** The text an SDK message frame holds: its text blocks, joined; '' when it has none. */
+function chatTextOf(message) {
+  const content = message?.message?.content;
+  if (typeof content === 'string') return content.trim();
+  if (!Array.isArray(content)) return '';
+  return content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n').trim();
+}
+
+/**
+ * What a chat tab said or was told, logged for `tab_read_output` and for
+ * `tab_status`'s `lastMessageRole`. Both read the tab and nothing filled
+ * them: an agent reading another chat tab got `messages: []` whatever had
+ * been said in it, and had to look for the work elsewhere (git, the pull
+ * request). ChatView calls this with what is sent, what the main thread
+ * answers, and a restored tab's history. Empty text is not a message.
+ * @param {any} id the tab's terminal id
+ * @param {{ role: 'user'|'assistant', content: string, tokensUsed?: number }} msg
+ */
+function logChatMessage(id, msg) {
+  const td = id != null ? getTerminal(id) : null;
+  const content = typeof msg?.content === 'string' ? msg.content.trim() : '';
+  if (!td || !content) return;
+  appendChatMessage(td, { ...msg, content });
+  td.lastMessageRole = msg.role || 'assistant';
 }
 
 /**
@@ -666,4 +696,6 @@ module.exports = {
   waitForAnyTabStatus,
   appendTerminalOutput,
   appendChatMessage,
+  chatTextOf,
+  logChatMessage,
 };

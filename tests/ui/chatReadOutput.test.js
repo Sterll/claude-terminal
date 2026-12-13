@@ -1,0 +1,111 @@
+/**
+ * What `tab_read_output` returns for a chat tab: its messages, logged where
+ * ChatView sends and receives them (state/terminals.state.js logChatMessage).
+ * The buffer it reads was never filled, so an agent reading another chat
+ * tab got `messages: []` whatever had been said there. The chat view and the
+ * tabs' state are real; the bridge is faked.
+ */
+
+jest.mock('../../src/renderer/services/TerminalSessionService', () => ({
+  saveTerminalSessions: jest.fn(),
+  loadTerminalSessions: jest.fn(),
+  isChatServiceHandle: (id) => typeof id === 'string' && id.startsWith('chat-'),
+}));
+jest.mock('../../src/renderer/ui/components/Modal', () => ({
+  showConfirm: () => Promise.resolve(false),
+  showPrompt: () => Promise.resolve(null),
+  showModal: () => {},
+  closeModal: () => {},
+}));
+
+Object.defineProperty(global, 'crypto', { value: { randomUUID: require('node:crypto').randomUUID }, configurable: true });
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = function () {};
+
+const project = { id: 'p1', name: 'acme', path: '/code/acme' };
+
+function makeApi(listeners, calls, history) {
+  return new Proxy({}, { get: (_t, ns) => new Proxy({}, {
+    get: (_t, method) => (...args) => {
+      if (typeof method === 'string' && method.startsWith('on')) {
+        listeners[method] = args[0];
+        return () => {};
+      }
+      calls.push({ ns, method, args });
+      if (ns === 'chat' && method === 'loadHistory') return Promise.resolve({ success: true, messages: history });
+      return Promise.resolve({ success: true, messages: [] });
+    },
+  }) });
+}
+
+describe('a chat tab read by another agent', () => {
+  let view, wrapper, state, calls, listeners;
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    try { view?.destroy(); } catch (_) { /* teardown is best effort */ }
+    view = null;
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  async function mount({ history = [], options = {} } = {}) {
+    jest.resetModules();
+    calls = [];
+    listeners = {};
+    window.electron_api = makeApi(listeners, calls, history);
+    document.body.innerHTML = '';
+    state = require('../../src/renderer/state/terminals.state');
+    state.addTerminal('t1', { project, mode: 'chat', name: 'ENG-12 Export', tabId: 'tab-12' }, { activate: false });
+    wrapper = document.createElement('div');
+    wrapper.className = 'terminal-wrapper chat-wrapper';
+    document.body.appendChild(wrapper);
+    view = require('../../src/renderer/ui/components/ChatView')
+      .createChatView(wrapper, project, { terminalId: 't1', background: true, ...options });
+    await jest.advanceTimersByTimeAsync(150);
+  }
+
+  const log = () => (state.getTerminal('t1').chatMessages || []).map((m) => [m.role, m.content]);
+  const sessionId = () => calls.find((c) => c.ns === 'chat' && c.method === 'start').args[0].sessionId;
+  const frame = (message) => listeners.onMessage({ sessionId: sessionId(), message });
+
+  test('what it is told and what its main thread answers, once each, in order', async () => {
+    await mount();
+    view.sendMessage('Open the pull request for the export.', [], [], { background: true });
+    await jest.advanceTimersByTimeAsync(0);
+    frame({ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'On it.' }] } });
+    frame({ type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'gh pr create' } }] } });
+    // The same frame delivered again is not a second message.
+    frame({ type: 'assistant', message: { id: 'm2', content: [{ type: 'text', text: 'PR #12 is open, CI green.' }] } });
+    frame({ type: 'assistant', message: { id: 'm2', content: [{ type: 'text', text: 'PR #12 is open, CI green.' }] } });
+    // A subagent's words are its card's, not the tab's.
+    frame({ type: 'assistant', parent_tool_use_id: 'task-1', message: { id: 'm3', content: [{ type: 'text', text: 'subagent thinking' }] } });
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(log()).toEqual([
+      ['user', 'Open the pull request for the export.'],
+      ['assistant', 'On it.'],
+      ['assistant', 'PR #12 is open, CI green.'],
+    ]);
+    expect(state.getTerminal('t1').lastMessageRole).toBe('assistant');
+    // The cursors let a reader stream it.
+    const cursors = state.getTerminal('t1').chatMessages.map((m) => m.cursor);
+    expect(cursors).toEqual([...cursors].sort((a, b) => a - b));
+  });
+
+  test('a restored tab: its conversation so far, from the transcript, before anything new', async () => {
+    await mount({
+      options: { resumeSessionId: 'cli-12' },
+      history: [
+        { role: 'user', text: 'Open the pull request for the export.' },
+        { role: 'assistant', type: 'tool_use', toolName: 'Bash' },
+        { role: 'assistant', type: 'text', text: 'PR #12 is open, CI green.' },
+        { role: 'notice', icon: 'command', text: '/compact' },
+      ],
+    });
+    await jest.advanceTimersByTimeAsync(50);
+    expect(log()).toEqual([
+      ['user', 'Open the pull request for the export.'],
+      ['assistant', 'PR #12 is open, CI green.'],
+    ]);
+  });
+});
