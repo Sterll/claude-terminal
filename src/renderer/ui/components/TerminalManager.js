@@ -71,6 +71,12 @@ const { waitTitle, cronTitle } = sessionWait;
 const NO_TOPIC = '__no-topic__';
 /** How many conversations keep the topic they were in (session-topics.json). */
 const SESSION_TOPICS_MAX = 1000;
+/**
+ * What closes a pilot even while sessions it runs are open (closeTerminal):
+ * not a decision, a fact. Its process exited, it did not resume, or its
+ * project was removed. Anything else, the user and agents alike, waits.
+ */
+const PILOT_CLOSES_ANYWAY = new Set(['exit', 'resume-failed', 'project-removed']);
 const ContextPromptService = require('../../services/ContextPromptService');
 const { registerOsc52Handler } = require('./terminal/osc52');
 const { attachProgramStatus, attentionOf, attentionSource } = require('./terminal/programStatus');
@@ -253,11 +259,12 @@ class TerminalManager extends BaseComponent {
     // comes due or is lifted through the tabs' state (State notifies once per
     // frame). So does a topic's chip, which says what its sessions are doing;
     // and a session that starts waiting on the user, or has a result to read,
-    // moves up its topic's row.
+    // moves up its topic's row, past which the sticky pilot is measured again.
     terminalsState.subscribe(() => {
       this._markWaits();
       this._repaintTopicChips();
       this._sortTopicRows();
+      this._strip.refresh();
     });
     this._callbacks = {
       onNotification: null,
@@ -1613,13 +1620,18 @@ class TerminalManager extends BaseComponent {
 
   /**
    * Each tab's dated wait, from the tabs' state (State notifies once per
-   * frame): a wait set, come due or lifted repaints its tab. Only touches a
-   * tab whose mark changed.
+   * frame): a wait set, come due or lifted repaints its tab. So do a pilot's
+   * reports (services/PilotReports.js): a pilot holding reports its sessions
+   * sent up blinks like a tab waiting on a question until the user deals
+   * with each. Only touches a tab whose mark changed.
    */
   _markWaits() {
     const { terminals } = terminalsState.get();
     for (const tab of document.querySelectorAll('#terminals-tabs .terminal-tab')) {
-      this._markWait(tab, terminals.get(this._resolveTabId(tab.dataset.id)));
+      const td = terminals.get(this._resolveTabId(tab.dataset.id));
+      this._markWait(tab, td);
+      const reports = tabTopics.openReports(td).length > 0;
+      if (tab.classList.contains('has-reports') !== reports) tab.classList.toggle('has-reports', reports);
     }
   }
 
@@ -1737,7 +1749,10 @@ class TerminalManager extends BaseComponent {
     }
     if (prev?.id === next?.id && prev?.name === next?.name && prev?.color === next?.color) return false;
 
-    updateTerminal(id, { topic: next });
+    // A role is in a topic: a tab that changes topic, or leaves it, drops it,
+    // and stops piloting the way Stop piloting does (_dropPilot).
+    if (prev?.id === next?.id || !termData.topicRole) updateTerminal(id, { topic: next });
+    else this._dropPilot(id, prev?.name, { topic: next });
     if (!next && prev) this._rememberSessionTopic(getTerminal(id));
     // A pinned tab out of its topic goes back to the zone of pinned tabs
     // outside any; one joining a topic from that zone goes to its topic's
@@ -1766,9 +1781,9 @@ class TerminalManager extends BaseComponent {
    * Every tab element stays in #terminals-tabs, where the code that orders,
    * saves, filters and splits tabs reads it: a tab of another group is only
    * hidden (`out-of-group`). A topic's tabs are still pulled together behind
-   * the first one, then its row sorted (_sortTopicRows), so the bar's order
-   * is the topics'. Cheap enough to run after anything that adds, removes,
-   * moves or hides a tab, or changes the active one's group.
+   * the first one, then its row sorted (_sortTopicRows), its pilot first, so
+   * the bar's order is the topics'. Cheap enough to run after anything that
+   * adds, removes, moves or hides a tab, or changes the active one's group.
    */
   _refreshTopicGroups() {
     const bar = document.getElementById('terminals-tabs');
@@ -1819,6 +1834,7 @@ class TerminalManager extends BaseComponent {
       tab.classList.remove('in-topic', 'out-of-group');
       delete tab.dataset.topicColor;
       const topic = topicOf(tab);
+      this._markPilot(tab, !!topic && getTerminal(this._resolveTabId(tab.dataset.id))?.topicRole === 'pilot');
       if (topic) {
         tab.classList.add('in-topic');
         tab.dataset.topicColor = topic.color || '';
@@ -1826,15 +1842,18 @@ class TerminalManager extends BaseComponent {
       if (hasTopics && !pinnedOutside(tab, topic) && (topic?.id || NO_TOPIC) !== openKey) tab.classList.add('out-of-group');
     }
     this._renderTopicBar(hasTopics ? groups : null, openKey);
+    // The open row's pilot, if any, is the one the strip scrolls under.
+    this._strip.refresh();
   }
 
   /**
    * Order each topic's row by what it needs from the user, as its chip reads
-   * it (topics.js topicRowRank): the tabs the user pinned there, then the
-   * sessions waiting on the user (a question, a plan, a permission, an action
-   * only they can do, an error: the blinking mark), then those with a result
-   * nobody has read (the ring), then the rest. So an open topic starts with
-   * what needs the user.
+   * it (topics.js topicRowRank): its pilot, then the tabs the user pinned
+   * there (a pin never goes ahead of the pilot), then the sessions waiting on
+   * the user (a question, a plan, a permission, an action only they can do,
+   * an error: the blinking mark), then those with a result nobody has read
+   * (the ring), then the rest. So an open topic starts with what needs the
+   * user.
    *
    * Each tier keeps the order it was in: a session that starts waiting goes
    * to the front, one the user has answered or read falls back behind those
@@ -1864,8 +1883,9 @@ class TerminalManager extends BaseComponent {
     }
     const reorders = [];
     for (const members of byTopic.values()) {
-      // A stable sort: the pinned tabs first, then each tier in bar order.
-      const rankOf = (m) => (m.pinned ? -1 : tabTopics.topicRowRank(m.td));
+      // A stable sort: the pilot ahead of every tier, then the pinned tabs,
+      // then each tier in bar order.
+      const rankOf = (m) => (m.td?.topicRole === 'pilot' ? -2 : m.pinned ? -1 : tabTopics.topicRowRank(m.td));
       const want = members.map((m, i) => ({ m, i, rank: rankOf(m) }))
         .sort((a, b) => a.rank - b.rank || a.i - b.i)
         .map(x => x.m);
@@ -2044,9 +2064,9 @@ class TerminalManager extends BaseComponent {
 
   /**
    * Open a topic from its chip: its row comes up in the sessions bar, on the
-   * session of it the user was last on, else its first one. The open topic
-   * is simply the active tab's, so there is no fold to keep: picking a
-   * session outside any topic puts the row away.
+   * session of it the user was last on, else its pilot, else its first one.
+   * The open topic is simply the active tab's, so there is no fold to keep:
+   * picking a session outside any topic puts the row away.
    * @returns {boolean} whether the topic exists
    */
   openTopic(topicId) {
@@ -2060,7 +2080,9 @@ class TerminalManager extends BaseComponent {
     const candidates = topic.tabIds.filter(shown);
     const pool = candidates.length ? candidates : topic.tabIds;
     const remembered = this._topicLastTab?.get(topicId);
-    this.setActiveTerminal(pool.find(tabId => String(tabId) === String(remembered)) ?? pool[0]);
+    this.setActiveTerminal(pool.find(tabId => String(tabId) === String(remembered))
+      ?? pool.find(tabId => getTerminal(tabId)?.topicRole === 'pilot')
+      ?? pool[0]);
     return true;
   }
 
@@ -2137,6 +2159,156 @@ class TerminalManager extends BaseComponent {
       const topic = topicsById.get(label.dataset.topicId);
       if (topic) this._paintTopicChip(label, topic);
     }
+  }
+
+  // ── A topic's pilot ──
+  // One chat session per topic may pilot it (terminal/topics.js canPilot):
+  // the session that plans the topic and opens sessions for its parts, which
+  // report back to it (services/PilotReports.js). It leads its row, keeps
+  // the topic's name, and stays open while the sessions it runs are.
+  //
+  // Opt-in, never automatic: a topic has a pilot only when the user ticks it
+  // in the new topic dialog or picks "Make this the topic's pilot" in a tab's
+  // menu, and "Stop piloting" takes it back. Most topics only group tabs, and
+  // a pilot made on its own was a first tab that would no longer close. The
+  // one path that pilots without asking is a resumed conversation that
+  // piloted its topic before (_restoreSessionTopic): the user opted in then.
+
+  /**
+   * Mark a tab as its topic's pilot: bold, set apart from the sessions it runs
+   * (terminal.css), and said to assistive tech.
+   */
+  _markPilot(tab, on) {
+    if (tab.classList.contains('topic-pilot') === on) return;
+    tab.classList.toggle('topic-pilot', on);
+    if (on) tab.setAttribute('aria-description', t('topics.pilot'));
+    else tab.removeAttribute('aria-description');
+  }
+
+  /**
+   * Make a tab its topic's pilot. One per topic: the previous pilot stops
+   * piloting (_dropPilot), under the name it has.
+   *
+   * The pilot goes by its topic's name. A custom name, so the AI naming of its
+   * next turn does not take it back. A name that was not custom already is
+   * marked as locked by piloting (`pilotNameLock`), so that stopping gives it
+   * back to the AI naming, and a name the user chose stays theirs. Not on
+   * restore: the saved tab comes back under the name it was saved with, and
+   * restorePilot puts its lock back.
+   * @returns {boolean} whether it is the pilot now
+   */
+  setTopicPilot(id, { restore = false } = {}) {
+    const td = getTerminal(id);
+    const topic = tabTopics.normalizeTopic(td?.topic);
+    // Only a Claude session in the chat pilots (topics.js canPilot): a plain
+    // terminal runs nothing, and the sessions' reports only reach a chat.
+    if (!topic || !tabTopics.canPilot(td)) return false;
+    for (const tabId of this.listTopics().find(tp => tp.id === topic.id)?.tabIds || []) {
+      if (String(tabId) !== String(id) && getTerminal(tabId)?.topicRole === 'pilot') this._dropPilot(tabId, topic.name);
+    }
+    const lock = !restore && td.topicRole !== 'pilot' && !td.nameCustom;
+    updateTerminal(id, { topicRole: 'pilot', ...(lock ? { pilotNameLock: true } : {}) });
+    if (!restore) this.updateTerminalTabName(id, topic.name, { custom: true });
+    this._refreshTopicGroups();
+    if (!restore) require('../../services/TerminalSessionService').saveTerminalSessions();
+    return true;
+  }
+
+  /**
+   * The user's "Stop piloting": the tab becomes a session of its topic like
+   * the others. Its name goes back to the AI naming if piloting locked it,
+   * its mode toggle comes back (terminal.css reads `.topic-pilot`), and it
+   * closes like any tab, since only a pilot waits for its topic's sessions.
+   * @returns {boolean} whether it was the pilot
+   */
+  stopPiloting(id) {
+    const td = getTerminal(id);
+    if (td?.topicRole !== 'pilot') return false;
+    this._dropPilot(id, tabTopics.normalizeTopic(td.topic)?.name);
+    this._refreshTopicGroups();
+    require('../../services/TerminalSessionService').saveTerminalSessions();
+    return true;
+  }
+
+  /**
+   * A tab stops piloting, whichever way: Stop piloting, another tab made the
+   * pilot, or the tab leaving its topic.
+   *
+   * - The name lock piloting put on it goes, while it still bears the topic's
+   *   name: the AI naming may name it again. A name the user chose, before it
+   *   piloted or since, keeps its lock.
+   * - Its reports stay on its cards, where the user meets them. Moving them
+   *   to a new pilot would hand them to a conversation that never heard of
+   *   them, and dropping them would lose what the topic's sessions said. A
+   *   held one (decided already, waiting for the pilot's prompt to be
+   *   answered) becomes a card to act on again: sent on its own, it would
+   *   start a turn of a session that no longer pilots anything, after the
+   *   user had moved on. So nothing reaches this conversation without a click.
+   * @param {string|number} id
+   * @param {string|undefined} topicName the name of the topic it piloted
+   * @param {Object} [extra] more to write in the same update (setTabTopic's topic)
+   */
+  _dropPilot(id, topicName, extra = {}) {
+    const td = getTerminal(id);
+    if (!td) return;
+    const unlock = !!td.pilotNameLock && !!td.nameCustom && !!topicName && td.name === topicName;
+    const reports = Array.isArray(td.pilotReports) ? td.pilotReports : null;
+    const unheld = reports?.some(r => r?.held) ? reports.map(r => (r?.held ? { ...r, held: false } : r)) : null;
+    updateTerminal(id, {
+      ...extra,
+      topicRole: null,
+      pilotNameLock: null,
+      ...(unlock ? { nameCustom: false } : {}),
+      ...(unheld ? { pilotReports: unheld } : {}),
+    });
+    // The sessions list keeps the name, as an auto one the next turn may replace.
+    if (unlock && td.claudeSessionId) this._setSessionAutoName(td.claudeSessionId, td.name);
+  }
+
+  /**
+   * Put back what a saved tab held as its topic's pilot: the role, and the
+   * reports still waiting on its card (services/PilotReports.js).
+   * @param {string|number} id the restored tab
+   * @param {{ topic?: Object, topicRole?: string, pilotReports?: Array }} saved its saved entry
+   */
+  restorePilot(id, saved) {
+    if (!saved || !getTerminal(id)) return;
+    if (saved.topic && saved.topicRole === 'pilot' && this.setTopicPilot(id, { restore: true }) && saved.pilotNameLock) {
+      updateTerminal(id, { pilotNameLock: true });
+    }
+    if (Array.isArray(saved.pilotReports) && saved.pilotReports.length) updateTerminal(id, { pilotReports: saved.pilotReports });
+  }
+
+  /** A topic's pilot tab id, or null. */
+  pilotOf(topicId) {
+    const topic = this.listTopics().find(tp => tp.id === topicId);
+    return topic?.tabIds.find(tabId => getTerminal(tabId)?.topicRole === 'pilot') ?? null;
+  }
+
+  /** The sessions a pilot still runs, which keep it open (topics.js pilotChildren). */
+  pilotChildrenOf(id) {
+    return tabTopics.pilotChildren(terminalsState.get().terminals, id);
+  }
+
+  /**
+   * Tell the user why a pilot stays open, with the one way to close it now:
+   * its whole topic, which closes the sessions it runs first (closeTopic).
+   * @param {string|number} id - the pilot
+   * @param {number} count - its sessions still open, or those of them a
+   *   project close would leave behind
+   */
+  sayPilotStaysOpen(id, count) {
+    const td = getTerminal(id);
+    const topicId = tabTopics.normalizeTopic(td?.topic)?.id;
+    const name = document.querySelector(`.terminal-tab[data-id="${id}"] .tab-name`)?.textContent?.trim() || td?.name || '';
+    try {
+      require('./Toast').showToast({
+        type: 'warning',
+        title: t('topics.pilotStaysOpenTitle', { name }),
+        message: t('topics.pilotStaysOpen', { count }),
+        ...(topicId ? { action: t('topics.closeTitle'), onAction: () => this.confirmCloseTopic(topicId) } : {}),
+      });
+    } catch (_) { /* no toast container yet */ }
   }
 
   // ── Dragging a whole group by its chip ──
@@ -2275,12 +2447,19 @@ class TerminalManager extends BaseComponent {
     return true;
   }
 
-  /** Rename a topic on every tab that carries it. Its colour stays. */
+  /**
+   * Rename a topic on every tab that carries it. Its colour stays. Its pilot,
+   * which goes by the topic's name, follows, unless the user has named it
+   * otherwise since.
+   */
   renameTopic(topicId, name) {
     const topic = this.listTopics().find(tp => tp.id === topicId);
     const next = tabTopics.normalizeTopic({ id: topicId, name, color: topic?.color });
     if (!topic || !next) return false;
+    const pilot = topic.tabIds.find(tabId => getTerminal(tabId)?.topicRole === 'pilot');
+    const pilotFollows = pilot !== undefined && getTerminal(pilot).name === topic.name;
     for (const tabId of topic.tabIds) this.setTabTopic(tabId, next);
+    if (pilotFollows) this.updateTerminalTabName(pilot, next.name, { custom: true });
     return true;
   }
 
@@ -2313,10 +2492,14 @@ class TerminalManager extends BaseComponent {
     // tab of another project would switch the view to that project, now empty:
     // the others go in the background, and the active one, if it is in the
     // topic, last and normally, so its neighbour takes over as usual.
+    // The pilot goes last of all: it stays open while a session it runs is.
     const activeId = getActiveTerminal();
     const isActive = (tabId) => String(tabId) === String(activeId);
-    for (const tabId of topic.tabIds) if (!isActive(tabId)) this.closeTerminal(tabId, { background: true, closedBy });
-    if (topic.tabIds.some(isActive)) this.closeTerminal(activeId, { closedBy });
+    const pilot = topic.tabIds.find(tabId => getTerminal(tabId)?.topicRole === 'pilot');
+    const others = topic.tabIds.filter(tabId => tabId !== pilot);
+    for (const tabId of others) if (!isActive(tabId)) this.closeTerminal(tabId, { background: true, closedBy });
+    if (others.some(isActive)) this.closeTerminal(activeId, { closedBy });
+    if (pilot !== undefined) this.closeTerminal(pilot, { background: !isActive(pilot), closedBy });
     return topic.tabIds.length;
   }
 
@@ -2358,7 +2541,10 @@ class TerminalManager extends BaseComponent {
 
   /**
    * Ask for a name and a colour (the first one no open topic uses, offered),
-   * then start a topic holding this tab.
+   * then start a topic holding this tab. A chat session the topic is made
+   * from may pilot it, when the user ticks it in the dialog (unticked by
+   * default): it then becomes its pilot and takes its name. Unticked, the
+   * topic only groups tabs and the tab keeps its name and closes as before.
    * @returns {Promise<Object|null>} the topic, or null when dismissed
    */
   async _newTopicFromTab(id) {
@@ -2367,9 +2553,11 @@ class TerminalManager extends BaseComponent {
     const picked = await showNewTopicDialog({
       name: termData.name || '',
       color: tabTopics.pickColor(this._topicsBesides(id)),
+      canPilot: tabTopics.canPilot(termData),
     });
     const topic = picked ? tabTopics.newTopic(picked.name, picked.color) : null;
     if (!topic || !this.setTabTopic(id, topic)) return null;
+    if (picked.pilot === true) this.setTopicPilot(id);
     return tabTopics.normalizeTopic(getTerminal(id)?.topic);
   }
 
@@ -2496,6 +2684,8 @@ class TerminalManager extends BaseComponent {
       onMove: (topic) => self.setTabTopic(id, topic),
       onNew: () => self._newTopicFromTab(id),
       onRemove: () => self.setTabTopic(id, null),
+      onPilot: () => self.setTopicPilot(id),
+      onStopPilot: () => self.stopPiloting(id),
       inProject: (topic) => topic.tabIds.some(tabId => projectOf(getTerminal(tabId)) === projectOf(termData)),
     });
 
@@ -2531,7 +2721,7 @@ class TerminalManager extends BaseComponent {
           icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
           disabled: closableOthers.length === 0,
           onClick: () => {
-            closableOthers.forEach(tab => self.closeTerminal(tab.dataset.id, { closedBy: 'user' }));
+            self.closeTabs(closableOthers.map(tab => tab.dataset.id), { closedBy: 'user' });
           }
         },
         {
@@ -2539,7 +2729,7 @@ class TerminalManager extends BaseComponent {
           icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
           disabled: closableLeft.length === 0,
           onClick: () => {
-            closableLeft.forEach(tab => self.closeTerminal(tab.dataset.id, { closedBy: 'user' }));
+            self.closeTabs(closableLeft.map(tab => tab.dataset.id), { closedBy: 'user' });
           }
         },
         {
@@ -2547,7 +2737,7 @@ class TerminalManager extends BaseComponent {
           icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
           disabled: closableRight.length === 0,
           onClick: () => {
-            closableRight.forEach(tab => self.closeTerminal(tab.dataset.id, { closedBy: 'user' }));
+            self.closeTabs(closableRight.map(tab => tab.dataset.id), { closedBy: 'user' });
           }
         },
         { separator: true },
@@ -2556,7 +2746,7 @@ class TerminalManager extends BaseComponent {
           icon: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
           disabled: closableAll.length === 0,
           onClick: () => {
-            closableAll.forEach(tab => self.closeTerminal(tab.dataset.id, { closedBy: 'user' }));
+            self.closeTabs(closableAll.map(tab => tab.dataset.id), { closedBy: 'user' });
           }
         }
       ]
@@ -2692,6 +2882,12 @@ class TerminalManager extends BaseComponent {
    * @param {Function} close - Performs the real close once confirmed
    */
   async _confirmCloseTab(id, close) {
+    // Said before asking: confirming a close that is then refused asks for nothing.
+    const children = this.pilotChildrenOf(id);
+    if (children.length) {
+      this.sayPilotStaysOpen(id, children.length);
+      return;
+    }
     if (getSetting('confirmCloseTab') === false) {
       close();
       return;
@@ -2739,9 +2935,21 @@ class TerminalManager extends BaseComponent {
    *   closed it, kept in the tab's trace so `tab_status` and the waits can say
    *   it instead of `Tab not found`. Only the user's own gestures pass 'user';
    *   left out, the close is recorded as 'unknown'.
+   * @returns {boolean} false when the tab stays open: a pilot whose sessions
+   *   are still open (pilotChildrenOf), whoever asked. The user is told why.
    */
   closeTerminal(id, { background = false, closedBy = 'unknown' } = {}) {
     const termData = getTerminal(id);
+    // A pilot outlives the sessions it runs, which would otherwise report to
+    // no one. What ends a tab whatever anyone wants still ends it: its process
+    // exited, it did not resume, its project is gone.
+    if (!PILOT_CLOSES_ANYWAY.has(closedBy)) {
+      const children = this.pilotChildrenOf(id);
+      if (children.length) {
+        if (closedBy === 'user') this.sayPilotStaysOpen(id, children.length);
+        return false;
+      }
+    }
     // Its topic outlives the tab: resuming the conversation puts it back there.
     this._rememberSessionTopic(termData);
     const wasActive = String(getActiveTerminal()) === String(id);
@@ -2751,7 +2959,7 @@ class TerminalManager extends BaseComponent {
 
     if (termData && termData.type && this._typeConsoleIds.has(`${termData.type}-${closedProjectIndex}`)) {
       this._closeTypeConsole(id, closedProjectIndex, termData.type, { closedBy });
-      return;
+      return true;
     }
 
     clearOutputSilenceTimer(id);
@@ -2831,9 +3039,9 @@ class TerminalManager extends BaseComponent {
     if (splitNext != null) sameProjectTerminalId = splitNext;
 
     // Out of a split view, the tab on screen closing hands over inside its
-    // group: its topic's tab last used, else the tab beside it (topics.js
-    // successorInGroup). The project's last used tab, which may sit in another
-    // topic, only once nothing of the group is left.
+    // group: its topic's tab last used, else its pilot, else the tab beside it
+    // (topics.js successorInGroup). The project's last used tab, which may sit
+    // in another topic, only once nothing of the group is left.
     const inGroup = splitNext == null && closingGroup ? tabTopics.successorInGroup(closingGroup) : null;
     const nextId = inGroup ?? sameProjectTerminalId;
 
@@ -2857,15 +3065,27 @@ class TerminalManager extends BaseComponent {
     }
 
     if (this._callbacks.onRenderProjects) this._callbacks.onRenderProjects();
+    return true;
+  }
+
+  /**
+   * Close several tabs at once, the pilots last: a pilot whose sessions close
+   * in the same batch closes too, one whose sessions stay open stays open.
+   * @param {Array<string|number>} ids
+   * @param {{ background?: boolean, closedBy?: string }} [opts] - as closeTerminal
+   */
+  closeTabs(ids, opts) {
+    const isPilot = (tabId) => getTerminal(this._resolveTabId(tabId) ?? tabId)?.topicRole === 'pilot';
+    for (const tabId of [...ids.filter(x => !isPilot(x)), ...ids.filter(isPilot)]) this.closeTerminal(tabId, opts);
   }
 
   /**
    * The group of a tab about to close, read while it is still in the bar, for
-   * successorInGroup: the group's other tabs shown, the ones beside it, the
-   * project's activation history. Null without a topics bar (no topic
-   * anywhere: the project's last used tab is the group's) and for a pinned
-   * tab outside any topic, which sits in no group.
-   * @returns {{ candidates: Array, history: Array, after: *, before: * }|null}
+   * successorInGroup: the group's other tabs shown, the ones beside it, its
+   * pilot, the project's activation history. Null without a topics bar (no
+   * topic anywhere: the project's last used tab is the group's) and for a
+   * pinned tab outside any topic, which sits in no group.
+   * @returns {{ candidates: Array, history: Array, pilot: *, after: *, before: * }|null}
    */
   _closingGroup(id, termData) {
     if (!document.body.classList.contains('has-topic-bar')) return null;
@@ -2879,9 +3099,11 @@ class TerminalManager extends BaseComponent {
     const inGroup = (tab) => tab !== el && tab.style.display !== 'none' && !this._pinnedOutsideTopics(tab)
       && keyOf(getTerminal(this._resolveTabId(tab.dataset.id))) === key;
     const idOf = (tab) => (tab ? this._resolveTabId(tab.dataset.id) : null);
+    const candidates = tabs.filter(inGroup).map(idOf);
     return {
-      candidates: tabs.filter(inGroup).map(idOf),
+      candidates,
       history: this._tabActivationHistory.get(termData?.project?.id) || [],
+      pilot: key === NO_TOPIC ? null : (candidates.find(c => getTerminal(c)?.topicRole === 'pilot') ?? null),
       after: idOf(tabs.slice(at + 1).find(inGroup)),
       before: idOf(tabs.slice(0, at).reverse().find(inGroup)),
     };
@@ -4129,7 +4351,10 @@ class TerminalManager extends BaseComponent {
     if (!topics) return;
     const topic = tabTopics.normalizeTopic(termData.topic);
     if (topic) {
-      topics[sessionId] = { topic, at: Date.now() };
+      // A pilot's role, and whether its name lock is piloting's, so a resume
+      // can give both back (_restoreSessionTopic).
+      const pilot = termData.topicRole === 'pilot' ? { role: 'pilot', ...(termData.pilotNameLock ? { nameLock: true } : {}) } : {};
+      topics[sessionId] = { topic, ...pilot, at: Date.now() };
       // Bounded: the oldest go first.
       const ids = Object.keys(topics);
       if (ids.length > SESSION_TOPICS_MAX) {
@@ -4165,7 +4390,8 @@ class TerminalManager extends BaseComponent {
 
   /**
    * A resumed conversation goes back to its topic: the topic as it stands now
-   * if still open (renamed or recoloured since), else as it was.
+   * if still open (renamed or recoloured since), else as it was, and its pilot
+   * again when the topic has none.
    */
   async _restoreSessionTopic(id, sessionId) {
     const entry = (await this._loadSessionTopics())?.[sessionId];
@@ -4173,7 +4399,12 @@ class TerminalManager extends BaseComponent {
     if (!topic || !getTerminal(id) || getTerminal(id).topic) return false;
     const live = this.listTopics().find(tp => tp.id === topic.id);
     const { tabIds: _tabIds, ...current } = live || {};
-    return this.setTabTopic(id, live ? current : topic);
+    if (!this.setTabTopic(id, live ? current : topic)) return false;
+    // Opted in before: the user made this conversation the pilot then.
+    if (entry.role === 'pilot' && this.pilotOf(topic.id) == null && this.setTopicPilot(id) && entry.nameLock) {
+      updateTerminal(id, { pilotNameLock: true });
+    }
+    return true;
   }
 
   async _loadSessionNames() {
@@ -4211,6 +4442,19 @@ class TerminalManager extends BaseComponent {
     if (!raw) return { name: '', custom: false };
     if (typeof raw === 'string') return { name: raw, custom: false };
     return { name: raw.name || '', custom: !!raw.custom };
+  }
+
+  /**
+   * File a conversation's name as an auto one, even over a custom one: the
+   * lock a pilot's name had came from piloting, not from the user
+   * (_dropPilot), and the sessions list must not keep it locked either.
+   */
+  async _setSessionAutoName(sessionId, name) {
+    const names = await this._loadSessionNames();
+    if (name) names[sessionId] = { name, custom: false };
+    else delete names[sessionId];
+    this._namesCache = names;
+    await this._saveSessionNames();
   }
 
   async _setSessionCustomName(sessionId, name, { custom = true } = {}) {
@@ -4699,6 +4943,8 @@ class TerminalManager extends BaseComponent {
       if (id == null) continue;
       restored++;
       if (tab.topic) this.setTabTopic(id, tab.topic, { restore: true });
+      // Its role in the topic, and the reports waiting on its card.
+      this.restorePilot(id, tab);
       // After the topic: a pinned tab in one stays in its place there.
       if (tab.pinned) {
         try { this.setTabPinned(id, true); } catch (e) { /* ignore */ }
@@ -5851,6 +6097,13 @@ class TerminalManager extends BaseComponent {
   async switchTerminalMode(id) {
     const termData = getTerminal(id);
     if (!termData || termData.isBasic) return;
+    // A pilot stays a chat: the reports of the sessions it runs and its guards
+    // only reach it there. Its toggle is hidden (terminal.css); this covers
+    // every other way in.
+    if (termData.topicRole === 'pilot' && termData.mode === 'chat') {
+      try { require('./Toast').showToast({ type: 'warning', message: t('topics.pilotStaysChat') }); } catch (_) { /* no toast container yet */ }
+      return;
+    }
     // Re-entrancy guard: the chat->terminal leg awaits a PTY spawn, and a second
     // click during that window would tear down the half-built tab.
     if (this._modeSwitching.has(id)) return;
@@ -6277,7 +6530,10 @@ class TerminalManager extends BaseComponent {
     const found = getTerminalByTabId(tabId);
     if (!found) return { ok: false, error: `Tab not found: ${tabId}` };
     try {
-      this.closeTerminal(found.id, { background, closedBy });
+      if (this.closeTerminal(found.id, { background, closedBy }) === false) {
+        const count = this.pilotChildrenOf(found.id).length;
+        return { ok: false, error: `Not closed: this tab is its topic's pilot and ${count} session(s) it runs are still open. A pilot closes after the sessions of its topic; close those first, or leave it open.` };
+      }
       return { ok: true, tabId };
     } catch (e) {
       return { ok: false, error: e.message };
@@ -6508,6 +6764,13 @@ module.exports = {
   recolorTopic: (topicId, color) => _getInstance().recolorTopic(topicId, color),
   newTopicFromTab: (id) => _getInstance()._newTopicFromTab(id),
   closeTopic: (topicId, opts) => _getInstance().closeTopic(topicId, opts),
+  closeTabs: (ids, opts) => _getInstance().closeTabs(ids, opts),
+  setTopicPilot: (id, opts) => _getInstance().setTopicPilot(id, opts),
+  stopPiloting: (id) => _getInstance().stopPiloting(id),
+  restorePilot: (id, saved) => _getInstance().restorePilot(id, saved),
+  pilotOf: (topicId) => _getInstance().pilotOf(topicId),
+  pilotChildrenOf: (id) => _getInstance().pilotChildrenOf(id),
+  sayPilotStaysOpen: (id, count) => _getInstance().sayPilotStaysOpen(id, count),
   confirmCloseTopic: (topicId) => _getInstance().confirmCloseTopic(topicId),
   promptRenameTopic: (topicId) => _getInstance().promptRenameTopic(topicId),
   ungroupTopic: (topicId) => _getInstance().ungroupTopic(topicId),

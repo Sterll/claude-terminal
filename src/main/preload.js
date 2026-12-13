@@ -570,6 +570,11 @@ contextBridge.exposeInMainWorld('electron_api', {
     onInitializing: createListener('chat-initializing'),
     onPermissionRequest: createListener('chat-permission-request'),
     onPermissionResolved: createListener('chat-permission-resolved'),
+    // A topic's pilot (services/PilotReports.js): main asks whether a tab has
+    // one to report to, and hands over what a session reported.
+    onPilotChildQuery: createListener('chat-pilot-child-query'),
+    answerPilotChild: (params) => ipcRenderer.invoke('chat-pilot-child-answer', params),
+    onPilotReport: createListener('chat-pilot-report'),
     onForkRejected: createListener('chat-fork-rejected'),
     generateTabName: (params) => ipcRenderer.invoke('chat-generate-tab-name', params),
     loadHistory: (params) => ipcRenderer.invoke('chat-load-history', params),

@@ -51,7 +51,9 @@
     "resumes": "Elle reprend au prochain message qu’elle reçoit, de cette session ou de toi.",
     "since": "depuis {time}",
     "open": "Voir",
-    "openTitle": "Aller à {name}"
+    "openTitle": "Aller à {name}",
+    "question": "Attend la réponse de {name}",
+    "questionNoName": "Attend la réponse de son pilote"
   },
   "sessionWait": {
     "until": "En attente jusqu’au {date}",
@@ -690,7 +692,8 @@
         "input": "Attend ta réponse",
         "result": "Résultat à lire",
         "due": "Date atteinte",
-        "dueTitled": "Date atteinte : {title}"
+        "dueTitled": "Date atteinte : {title}",
+        "report": "Remontée à traiter"
       }
     },
     "views": {
@@ -3474,7 +3477,13 @@
     "closeTitle": "Fermer le topic",
     "closeMessage": "Fermer toutes les sessions de « {name} » ({count}) ? Le topic disparaît avec elles.",
     "closeWorking": "Encore au travail : {count}.",
-    "closeConfirm": "Tout fermer"
+    "closeConfirm": "Tout fermer",
+    "pilot": "Session pilote : elle planifie le topic et confie ses parties aux autres sessions",
+    "pilotOption": "Ce topic a une session pilote",
+    "pilotOptionHint": "Cette session planifie le topic et reçoit ce que ses autres sessions remontent. Elle prend le nom du topic, reste en chat et se ferme après elles.",
+    "pilotStaysOpenTitle": "« {name} » reste ouverte",
+    "pilotStaysOpen": "Une session pilote se ferme après les sessions qu'elle dirige. Encore ouvertes : {count}. Ferme-les d'abord, ou ferme tout le topic.",
+    "pilotStaysChat": "Une session pilote reste en chat : les remontées des sessions qu'elle dirige n'arrivent que là."
   },
   "tabs": {
     "topicMoveTo": "Déplacer vers le topic « {name} »",
@@ -3528,9 +3537,12 @@
         "permission": "Permission : {tool}",
         "input": "Attend ta réponse",
         "due": "Date atteinte",
-        "dueTitled": "Date atteinte : {title}"
+        "dueTitled": "Date atteinte : {title}",
+        "report": "Remontée à traiter"
       }
-    }
+    },
+    "topicMakePilot": "En faire la pilote du topic",
+    "topicStopPilot": "Ne plus piloter"
   },
   "telemetry": {
     "noticeTitle": "La télémétrie anonyme est activée",
@@ -6057,6 +6069,47 @@
     "to": "À",
     "notSent": "Non envoyé",
     "otherSession": "une autre session",
-    "otherTab": "un autre onglet"
+    "otherTab": "un autre onglet",
+    "fromPilot": "Pilote"
+  },
+  "pilotReports": {
+    "toast": {
+      "report": "{session} a remonté quelque chose à la pilote",
+      "done": "{session} a atterri : {pilot} prend la suite",
+      "ready": "{session} est prête : {pilot} prend la suite",
+      "question": "{session} a une question pour toi : {pilot} te la pose"
+    },
+    "show": "Voir",
+    "relayed": {
+      "done": "Livré",
+      "ready": "Prêt",
+      "question": "Question",
+      "report": "Travail trouvé",
+      "group": "{count} remontées"
+    },
+    "head": {
+      "report": "Remonté par {session}, hors de son propre travail. Que fait la pilote ?",
+      "done": "{session} dit que son travail a atterri. Que doit faire la pilote ensuite ?",
+      "ready": "{session} dit que sa part est prête, pas encore livrée, et attend la pilote. Que doit faire la pilote ensuite ?",
+      "question": "{session} attend ta décision. Claude ici te la demande, puis lui transmet ta réponse"
+    },
+    "from": {
+      "report": "hors de son propre travail",
+      "done": "terminée",
+      "ready": "prête, attend la pilote",
+      "question": "te pose une question"
+    },
+    "more": "Voir plus",
+    "less": "Voir moins",
+    "held": "Pas encore transmis à Claude : il attend d'abord ta réponse",
+    "heldGroup": "{count} remontées attendent ta réponse à Claude",
+    "answerIt": "Y répondre",
+    "dismissAll": "Tout ignorer",
+    "others": "+{count} autres",
+    "sendToPilot": "Demander à Claude ici",
+    "nextStep": "Lancer la suite",
+    "dismiss": "Ignorer",
+    "failed": "Impossible : {error}",
+    "gone": "Cette remontée n'existe plus"
   }
 }

@@ -38,6 +38,7 @@ const { isCardFrame: isSubagentCardFrame, opensCard: opensOrphanCard, describeOr
 const { createContextSuggestions } = require('./chat/contextSuggestions');
 const { createFollowupChips } = require('./chat/followupChips');
 const { createWaitBanner } = require('./chat/waitBanner');
+const { createPilotReports } = require('./chat/pilotReports');
 const { makeHold } = require('./terminal/sessionHold');
 const { createGitTab, ciStatusText } = require('./chat/gitTab');
 const { createElapsedTimer } = require('./chat/elapsedTimer');
@@ -52,7 +53,8 @@ const { createTicketsTab } = require('./chat/ticketsTab');
 const { createTicketsWiring } = require('./chat/ticketsWiring');
 const { formatTokenCount, contextSummaryText, contextSummaryHtml, contextUsageRows } = require('./chat/contextUsage');
 const { createContextHandoff, normalizeHandoffThreshold, autoCompactWindowFor, buildHandoffSeed, parseHandoffSeed, parseHandoffRequest } = require('./chat/contextHandoff');
-const { parseMessages, promptText, messagesHtml } = require('./chat/sessionMessages');
+const { parseMessages, promptText: messagePromptText, messagesHtml } = require('./chat/sessionMessages');
+const { parseReports, promptText: reportPromptText, reportsHtml } = require('./chat/relayedReports');
 const { carryWorthOffering } = require('./accountSwitchCarry');
 const { createIdleHibernation, hibernateDelayMs } = require('./chat/idleHibernation');
 const { createWarmCompaction, planSend: planIdleSend, idleFor, isMainApiCall, isIdleCompactCommand, bypassesGuard, IDLE_COMPACT_COMMAND } = require('./chat/idleCompact');
@@ -98,6 +100,28 @@ const ArtifactService = require('../../services/ArtifactService');
 
 function renderMarkdown(text) {
   return MarkdownRenderer.render(text);
+}
+
+/**
+ * A user message another session wrote, drawn apart from the user's prompts:
+ * a session's message (chat/sessionMessages.js), open under who sent it, or
+ * the reports a topic's sessions sent their pilot (chat/relayedReports.js),
+ * folded. Null for anything the user typed.
+ * @param {string} text
+ * @returns {string|null}
+ */
+function relayedHtml(text) {
+  if (!text) return null;
+  const deps = { escapeHtml, renderMarkdown, t };
+  const messages = parseMessages(text);
+  if (messages) return messagesHtml(messages, deps);
+  const reports = parseReports(text);
+  return reports ? reportsHtml(reports, deps) : null;
+}
+
+/** What a user message asked, for naming its tab: without the frame another session's text comes in. */
+function promptText(text) {
+  return reportPromptText(messagePromptText(text));
 }
 
 function unescapeHtml(html) {
@@ -437,6 +461,8 @@ class ChatView extends BaseComponent {
       <div class="chat-input-area">
         <div class="chat-mention-dropdown" style="display:none"></div>
         <div class="chat-slash-dropdown" style="display:none"></div>
+        <!-- On a topic's pilot: what its sessions reported (chat/pilotReports.js). -->
+        <div class="chat-pilot-reports" hidden></div>
         <!-- This conversation's dated wait (chat/waitBanner.js). -->
         <div class="chat-wait-banner" hidden></div>
         <div class="chat-followup-suggestions" style="display:none"></div>
@@ -2013,6 +2039,35 @@ class ChatView extends BaseComponent {
   const followupChips = createFollowupChips(api, followupSuggestionsEl, inputAdapter, project, () => projectMentions.mayRead(project));
   // On hold until a date: until when, and Resume once it has come.
   const waitBanner = createWaitBanner({ hostEl: chatView.querySelector('.chat-wait-banner'), getTerminalId: () => terminalId });
+  // On a topic's pilot: what its sessions reported (services/PilotReports.js).
+  const pilotReports = createPilotReports({
+    hostEl: chatView.querySelector('.chat-pilot-reports'),
+    getTerminalId: () => terminalId,
+    revealPrompt: revealPendingCard,
+  });
+
+  /**
+   * The open prompt (a question, a plan, a permission) of this conversation,
+   * scrolled into view and flashed: what the held reports' "Answer it" leads
+   * to. The pruner may hold it out of the DOM when it is far enough up.
+   * @returns {boolean} whether it was found
+   */
+  function revealPendingCard(requestId) {
+    const id = CSS.escape(requestId);
+    const selector = `.chat-perm-card[data-request-id="${id}"], .chat-plan-card[data-request-id="${id}"], .chat-question-card[data-request-id="${id}"]`;
+    let card = messagesEl.querySelector(selector);
+    if (!card && (transcriptPruner?.prunedCount || transcriptPruner?.prunedBelowCount)) {
+      transcriptPruner.mountAll();
+      card = messagesEl.querySelector(selector);
+    }
+    if (!card) return false;
+    card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    card.classList.remove('chat-reveal-flash');
+    void card.offsetWidth;
+    card.classList.add('chat-reveal-flash');
+    card.addEventListener('animationend', () => card.classList.remove('chat-reveal-flash'), { once: true });
+    return true;
+  }
 
   // ── Turn elapsed time (the footer's wall clock) ──
   const elapsedTimer = createElapsedTimer(statusElapsedEl);
@@ -3985,7 +4040,7 @@ class ChatView extends BaseComponent {
     // another session sent goes as written, in the frame that says who it is from.
     let enhancedText = text;
     let wasEnhanced = false;
-    if (text && getSetting('enhancePrompts') && !text.startsWith('/') && !parseMessages(text)) {
+    if (text && getSetting('enhancePrompts') && !text.startsWith('/') && !parseMessages(text) && !parseReports(text)) {
       try {
         const enhanceNotice = appendSystemNotice(t('settings.enhancingPrompt') || 'Enhancing prompt...', 'command');
         const res = await api.chat.enhancePrompt({ text });
@@ -4790,11 +4845,11 @@ class ChatView extends BaseComponent {
       html += `<div class="chat-msg-original" style="display:none"><div class="chat-msg-original-label">${escapeHtml(t('settings.originalPrompt') || 'Original prompt')}</div><div class="chat-msg-content">${renderMarkdown(originalText)}</div></div>`;
     }
     // What another session sent this one, drawn apart from the user's prompts
-    // (chat/sessionMessages.js), open under who sent it.
-    const fromSession = text ? parseMessages(text) : null;
+    // (relayedHtml): a message, or a report to its pilot.
+    const fromSession = relayedHtml(text);
     if (fromSession) {
       el.classList.add('relayed');
-      html += messagesHtml(fromSession, { escapeHtml, renderMarkdown, t });
+      html += fromSession;
     } else if (text) {
       html += `<div class="chat-msg-content">${renderMarkdown(text)}</div>`;
     }
@@ -10417,10 +10472,10 @@ class ChatView extends BaseComponent {
             }).join('')}</div>`;
           }
           const shownText = handoff ? handoff.text : msg.text;
-          const fromSession = shownText ? parseMessages(shownText) : null;
+          const fromSession = relayedHtml(shownText);
           if (fromSession) {
             el.classList.add('relayed');
-            userHtml += messagesHtml(fromSession, { escapeHtml, renderMarkdown, t });
+            userHtml += fromSession;
           } else if (shownText) {
             userHtml += `<div class="chat-msg-content">${renderMarkdown(shownText)}</div>`;
           }
@@ -10680,6 +10735,7 @@ class ChatView extends BaseComponent {
       warmCompaction?.destroy();
       abandonIdleCompaction();
       waitBanner.destroy();
+      pilotReports.destroy();
       if (sessionId) api.chat.close({ sessionId });
       remoteChat.destroy();
       // Persist whatever the debounce was still holding, before the view goes.

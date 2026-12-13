@@ -19,6 +19,12 @@
  * hook (Claude in a terminal tab) is still another session, only unnamed. A
  * slash command and a terminal tab get the text as it was written.
  *
+ * When the sender pilots the receiver's topic (the session that plans it,
+ * terminal/topics.js), the frame says so, `sender="pilot"` before the rest:
+ * the session reading it takes it as its topic's plan speaking, not as one
+ * more session's request, and the chat labels it the same way. Every other
+ * message carries no `sender` at all.
+ *
  * The chat draws it apart from the user's prompts, live and on replay: a
  * tinted frame with a rule on the left, an arrow coming in, who sent it, the
  * text open under it, and a chevron to fold it. In the session that sent it,
@@ -60,11 +66,13 @@ const attr = (v) => neutralise(String(v || '').replace(/"/g, '\'').replace(/\s+/
 
 /**
  * A session's text, as the receiving session reads it.
- * @param {{ text: string, from?: string, tab?: string }} message
+ * @param {{ text: string, from?: string, tab?: string, pilot?: boolean }} message
+ *   pilot: the sender pilots the receiver's topic
  * @returns {string}
  */
-function formatMessage({ text, from = '', tab = '' }) {
+function formatMessage({ text, from = '', tab = '', pilot = false }) {
   const attrs = [];
+  if (pilot) attrs.push('sender="pilot"');
   if (from) attrs.push(`from="${attr(from)}"`);
   if (tab) attrs.push(`tab="${attr(tab)}"`);
   return [`<${TAG}${attrs.length ? ` ${attrs.join(' ')}` : ''}>`, neutralise(String(text ?? '').trim()), `</${TAG}>`].join('\n');
@@ -81,16 +89,17 @@ function attrsOf(s) {
 
 /**
  * The messages a user message is made of, or null when it is anything else
- * (or holds something more around them, drawn as written).
+ * (or holds something more around them, drawn as written). `pilot` only on
+ * a message from the receiver's pilot.
  * @param {string} text
- * @returns {Array<{ from: string, tab: string, body: string }>|null}
+ * @returns {Array<{ from: string, tab: string, body: string, pilot?: true }>|null}
  */
 function parseMessages(text) {
   if (typeof text !== 'string' || !text.trim()) return null;
   const messages = [];
   const rest = text.replace(BLOCK, (_, attrs, body) => {
     const at = attrsOf(attrs);
-    messages.push({ from: at.from || '', tab: at.tab || '', body: unneutralise(body.trim()) });
+    messages.push({ from: at.from || '', tab: at.tab || '', body: unneutralise(body.trim()), ...(at.sender === 'pilot' ? { pilot: true } : {}) });
     return '';
   });
   return messages.length && !rest.trim() ? messages : null;
@@ -110,7 +119,7 @@ const SLASH_COMMAND = /^\/[a-z][\w:-]*(?:\s|$)/i;
  * naming anyone, the user included, and it would arrive from them. Inside
  * the new frame, the old one is only text (see `neutralise`).
  * @param {string} text
- * @param {{ from?: string, tab?: string }} [who]
+ * @param {{ from?: string, tab?: string, pilot?: boolean }} [who]
  * @returns {string}
  */
 function framed(text, who = {}) {
@@ -120,17 +129,28 @@ function framed(text, who = {}) {
 }
 
 /**
+ * Whether the tab `from` pilots the topic the tab `to` is in: its topic's
+ * pilot (`topicRole`, terminal/topics.js), writing to a tab of that topic.
+ * @param {{ data?: Object }|null} from
+ * @param {{ data?: Object }|null} to
+ */
+function pilotsTopicOf(from, to) {
+  const topicId = to?.data?.topic?.id;
+  return !!topicId && from?.data?.topicRole === 'pilot' && from.data.topic?.id === topicId;
+}
+
+/**
  * What a session sends a tab over MCP, as that tab receives it: framed for a
  * chat tab, as typed for a terminal.
  * @param {string} content what the agent wrote
- * @param {{ to?: { data?: { mode?: string } }|null, from?: { data?: { name?: string } }|null, fromTabId?: string|null }} tabs
+ * @param {{ to?: { data?: { mode?: string, topic?: Object } }|null, from?: { data?: { name?: string, topic?: Object, topicRole?: string } }|null, fromTabId?: string|null }} tabs
  *   the receiving tab, and the sending one when the call was stamped and it is still open
  * @returns {string}
  */
 function messageForTab(content, { to = null, from = null, fromTabId = null } = {}) {
   const text = String(content ?? '');
   if (to?.data?.mode !== 'chat') return text;
-  return framed(text, { from: from?.data?.name || '', tab: from && fromTabId ? fromTabId : '' });
+  return framed(text, { from: from?.data?.name || '', tab: from && fromTabId ? fromTabId : '', pilot: pilotsTopicOf(from, to) });
 }
 
 /**
@@ -153,14 +173,15 @@ const CHEVRON = svg('<path d="m15 18-6-6 6-6"/>', 'chat-relayed-chevron');
 const OUTGOING_ICON = svg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>', 'chat-relayed-icon');
 
 /**
- * Each message open under a line saying who sent it. `<details>` keeps its
- * state in an attribute, so the transcript pruner rebuilding the entry from
- * its outerHTML keeps it open or shut.
+ * Each message open under a line saying who sent it, and whether that is
+ * the session's pilot. `<details>` keeps its state in an attribute, so the
+ * transcript pruner rebuilding the entry from its outerHTML keeps it open or
+ * shut.
  */
 function messagesHtml(messages, { escapeHtml, renderMarkdown, t }) {
-  return messages.map((m) => '<details class="chat-relayed-report" data-kind="message" open><summary>'
+  return messages.map((m) => `<details class="chat-relayed-report" data-kind="message"${m.pilot ? ' data-sender="pilot"' : ''} open><summary>`
     + INCOMING_ICON
-    + `<span class="chat-relayed-kind">${escapeHtml(t('sessionMessages.from'))}</span>`
+    + `<span class="chat-relayed-kind">${escapeHtml(t(m.pilot ? 'sessionMessages.fromPilot' : 'sessionMessages.from'))}</span>`
     + `<span class="chat-relayed-from">${escapeHtml(m.from || t('sessionMessages.otherSession'))}</span>`
     + CHEVRON
     + `</summary><div class="chat-msg-content">${renderMarkdown(m.body)}</div></details>`).join('');

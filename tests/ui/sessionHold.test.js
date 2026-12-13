@@ -56,6 +56,15 @@ describe('the hold itself', () => {
     expect(H.makeHold(null)).toBeNull();
   });
 
+  test('a session waiting for its pilot\'s answer says so; any other kind is a plain hold', () => {
+    const asked = H.makeHold({ kind: 'question', reason: 'Split the export?', by: 'tab-pilot', byName: 'Checkout plan' }, 9);
+    expect(asked).toEqual({ kind: 'question', reason: 'Split the export?', by: 'tab-pilot', bySession: null, byName: 'Checkout plan', at: 9 });
+    expect(H.makeHold({ kind: 'nonsense', reason: 'x' }, 1)).not.toHaveProperty('kind');
+    expect(H.holdHead(asked)).toBe("Waiting for Checkout plan's answer");
+    expect(H.holdHead({ ...asked, byName: '' }, '')).toBe("Waiting for its pilot's answer");
+    expect(H.holdTitle(asked, 'Checkout plan').split('\n')).toEqual(["Waiting for Checkout plan's answer", 'Split the export?', RESUMES]);
+  });
+
   test("from a tab_send: the sender's conversation and name read now, nothing without a reason", () => {
     const terminals = new Map([[1, { tabId: 'tab-review', claudeSessionId: 'cli-review', name: 'Checkout review' }]]);
     expect(H.holdFrom({ reason: ' A review reads its worktree ', by: 'tab-review' }, terminals, 3))
@@ -214,6 +223,12 @@ describe('the banner of a held session (chat/waitBanner.js)', () => {
     expect(button.title).toBe('Go to Checkout review');
     button.click();
     expect(TM.setActiveTerminal).toHaveBeenCalledWith(1);
+  });
+
+  test('a question sent to the pilot: the banner says whose answer it waits for', () => {
+    seed({ onHold: { kind: 'question', reason: 'Split the export?', by: 'tab-review', byName: 'Checkout review', at: Date.now() } });
+    expect(host.querySelector('.chat-wait-head').textContent).toMatch(/^Waiting for Checkout review's answer/);
+    expect(host.querySelector('.chat-wait-reason').textContent).toBe('Split the export?');
   });
 
   test('without a reason, it says what ends the wait', () => {

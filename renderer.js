@@ -622,6 +622,8 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
 
   // Conversations on hold until a date: on their tabs, and back when it comes.
   require('./src/renderer/services/SessionWaits').init({ notify: showNotification });
+  // What a topic's sessions report to its pilot, and main's questions about who reports to whom.
+  require('./src/renderer/services/PilotReports').init();
 
   // The sessions board's count on the Dashboard tab and the dock, from boot.
   require('./src/renderer/ui/components/MoveBoard').startMoveBadges();
@@ -666,6 +668,8 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
             try { TerminalManager.setTabPinned(restoredId, true); } catch (e) { /* ignore */ }
           }
           if (tab.topic && restoredId != null) TerminalManager.setTabTopic(restoredId, tab.topic, { restore: true });
+          // Its role in the topic, and the reports waiting on its card (services/PilotReports.js).
+          if (restoredId != null) TerminalManager.restorePilot(restoredId, tab);
           // Put on hold by another session: still so until a message reaches it.
           if (tab.onHold && restoredId != null) TerminalManager.restoreHold(restoredId, tab.onHold);
         }
@@ -1723,7 +1727,9 @@ if (api.mcpTerminal) {
         return;
       }
       console.log(`[MCP Terminal] Closing terminal ${targetId}`);
-      TerminalManager.closeTerminal(targetId, { background: true, closedBy: 'mcp-terminal' });
+      if (TerminalManager.closeTerminal(targetId, { background: true, closedBy: 'mcp-terminal' }) === false) {
+        console.warn(`[MCP Terminal] ${targetId} not closed: a pilot whose sessions are still open`);
+      }
     } catch (e) {
       console.error('[MCP Terminal] Close error:', e);
     }
@@ -1782,7 +1788,8 @@ if (api.mcpTab) {
       // with who sent it (chat/sessionMessages.js), like every later one.
       const brief = mode === 'chat' && data.prompt
         ? sessionMessageFor(data.prompt, {
-          to: { data: { mode } },
+          // The topic it joins: a brief from that topic's pilot says so.
+          to: { data: { mode, topic } },
           from: data.callerTabId ? TerminalManager.getTabByTabId(data.callerTabId) : null,
           fromTabId: data.callerTabId,
         })
@@ -3668,6 +3675,17 @@ function openTerminalIdsForProject(project) {
 async function closeProjectFromBar(project, { skipConfirm = false } = {}) {
   const openTerminalIds = openTerminalIdsForProject(project);
 
+  // A pilot here running sessions in another project stays open, so the
+  // project would close with a tab still in it: said before asking anything.
+  const closing = new Set(openTerminalIds.map(String));
+  for (const id of openTerminalIds) {
+    const elsewhere = TerminalManager.pilotChildrenOf(id).filter(child => !closing.has(String(child)));
+    if (elsewhere.length) {
+      TerminalManager.sayPilotStaysOpen(id, elsewhere.length);
+      return;
+    }
+  }
+
   if (!skipConfirm) {
     // The dialog is modal: a × click on another project tab while it is up
     // would stack a second overlay that Escape/Enter answers at the same time.
@@ -3690,7 +3708,8 @@ async function closeProjectFromBar(project, { skipConfirm = false } = {}) {
     if (!confirmed) return;
   }
 
-  openTerminalIds.forEach(id => TerminalManager.closeTerminal(id, { closedBy: 'project-closed' }));
+  // Pilots last: each closes once the sessions it runs here have.
+  TerminalManager.closeTabs(openTerminalIds, { closedBy: 'project-closed' });
 
   const nextIndex = closeProjectTab(project.id);
   TerminalManager.filterByProject(nextIndex);
