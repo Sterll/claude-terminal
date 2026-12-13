@@ -69,7 +69,7 @@ function buildCompactReport(report, { t, escapeHtml, icon }) {
       <div class="chat-compact-hook-head">
         <span class="chat-compact-hook-event">${escapeHtml(h.event)}</span>
         <span class="chat-compact-hook-status">${escapeHtml(t(h.ok ? 'chat.compactHookOk' : 'chat.compactHookFailed'))}</span>
-        <code class="chat-compact-hook-command" title="${escapeHtml(h.command)}">${escapeHtml(h.command)}</code>
+        <code class="chat-compact-hook-command">${escapeHtml(h.command)}</code>
       </div>
       ${h.output ? `<pre class="chat-compact-hook-output">${escapeHtml(h.output)}</pre>` : ''}
     </li>`).join('');
@@ -81,6 +81,11 @@ function buildCompactReport(report, { t, escapeHtml, icon }) {
     + `<summary class="chat-system-notice-text">${escapeHtml(summary)}</summary>`
     + `<ul class="chat-compact-hooks-list">${items}</ul>`
     + `</details>`;
+  // The tooltip is set as a property, never through markup: a command is free
+  // text and must not depend on how the caller's escapeHtml treats quotes
+  el.querySelectorAll('.chat-compact-hook-command').forEach((node, i) => {
+    node.title = report.hooks[i].command;
+  });
   return el;
 }
 

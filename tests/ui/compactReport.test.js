@@ -102,4 +102,14 @@ describe('buildCompactReport', () => {
     expect(el.querySelector('b')).toBeNull();
     expect(el.querySelector('.chat-compact-hook-output').textContent).toBe('<b>x</b>');
   });
+
+  test('a quote in the command stays in the tooltip, never opens an attribute', () => {
+    const cmd = 'echo " onmouseover="x';
+    const noQuoteEscape = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    for (const esc of [escapeHtml, noQuoteEscape]) {
+      const el = buildCompactReport(parseCompactReport(`Compacted PreCompact [${cmd}] failed: boom`), { t, escapeHtml: esc, icon: '' });
+      expect(el.querySelector('.chat-compact-hook-command').title).toBe(cmd);
+      expect(el.querySelector('[onmouseover]')).toBeNull();
+    }
+  });
 });
