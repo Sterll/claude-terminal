@@ -159,6 +159,58 @@ function closedWaitText(result) {
   return `${describeClosedTab(result)}\n\n${JSON.stringify(result, null, 2)}`;
 }
 
+// -- Waiting on the user ------------------------------------------------------
+
+/** What a chat waits on when the user, not an agent, has to answer: 'question', 'action' or null. */
+function userWaitKind(tab) {
+  const tool = tab?.details?.pendingPermission?.tool || '';
+  if (tool === 'AskUserQuestion') return 'question';
+  if (/(^|__)request_user_action$/.test(tool)) return 'action';
+  return null;
+}
+
+/**
+ * The sentence for a chat session that waits on the user: its own question
+ * (AskUserQuestion) or something it asked them to do (request_user_action).
+ * The user answers it in that tab, where the app already marks the tab as
+ * waiting on them. A session driving others polled them with tab_status,
+ * found such questions, put them to the user again in its own tab, then
+ * relayed the answers: the user answered each of them twice, once in each tab. It is said
+ * here because this is where the agent finds the question and decides what to
+ * do with it. Null when the tab waits on nothing of the kind.
+ */
+function userWaitSentence(tab) {
+  const kind = userWaitKind(tab);
+  if (!kind) return null;
+  const who = tab.title ? `Tab ${JSON.stringify(String(tab.title))}` : `Tab ${tab.tabId}`;
+  if (kind === 'question') {
+    return `${who} waits on the user's answer to its own question (AskUserQuestion). The user answers it in that tab, where the app already shows it waits on them: do not ask them this question yourself and do not relay it, or they answer it twice. Carry on with what does not depend on it, or tab_wait the tab for the outcome.`;
+  }
+  return `${who} waits on the user to do something it asked of them in that tab (request_user_action). They do it there, where the app already shows it waits on them: do not ask them again yourself and do not relay it. Carry on with what does not depend on it, or tab_wait the tab for the outcome.`;
+}
+
+/**
+ * The same sentence for a tab a wait just found awaiting permission. The wait
+ * answers from the app's live state, and tabs.json follows it within half a
+ * second: give the snapshot that long to show what the tab waits on.
+ */
+async function userWaitSentenceFor(tabId, { waitMs = 1000, intervalMs = RESPONSE_POLL_INTERVAL_MS } = {}) {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const tab = findTab(loadTabs(), tabId);
+    if (tab?.details?.pendingPermission || !tab || Date.now() >= deadline) return tab ? userWaitSentence(tab) : null;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
+/** A wait's answer, with the user-wait sentence first when it stopped on one. */
+async function waitText(resp) {
+  const text = waitResultText(resp);
+  if (resp.status !== 'awaiting_permission') return text;
+  const sentence = await userWaitSentenceFor(resp.tabId);
+  return sentence ? `${sentence}\n\n${text}` : text;
+}
+
 function waitResultText(resp) {
   return resp.status === 'closed' ? closedWaitText(resp) : JSON.stringify(resp, null, 2);
 }
@@ -247,7 +299,7 @@ const tools = [
   },
   {
     name: 'tab_status',
-    description: 'Return the detailed status for a tab identified by its stable tabId. Includes mode-specific details (lastCommand/isPromptReady for terminals, tokensUsed/pendingPermission for chats). A tab closed in the last 10 minutes answers with status "closed", who closed it and when.',
+    description: 'Return the detailed status for a tab identified by its stable tabId. Includes mode-specific details (lastCommand/isPromptReady for terminals, tokensUsed/pendingPermission for chats). A chat whose pendingPermission is its own question (AskUserQuestion) or something it asked the user to do (request_user_action) waits on the user, who answers it in that tab: do not put it to them again yourself or relay it, or they answer twice. A tab closed in the last 10 minutes answers with status "closed", who closed it and when.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -355,6 +407,8 @@ function formatTabLine(t) {
   if (t.title && t.title !== t.projectName) parts.push(`  title:   ${t.title}`);
   if (t.lastActivityAt) parts.push(`  active:  ${t.lastActivityAt}`);
   if (t.details?.held) parts.push(`  on hold: ${t.details.held.reason || 'until its next message'}`);
+  const userWait = userWaitKind(t);
+  if (userWait) parts.push(`  waits on: the user ${userWait === 'question' ? 'to answer its question' : 'to do what it asked'}, in that tab (theirs to answer there: do not ask them again)`);
   return parts.join('\n');
 }
 
@@ -388,7 +442,9 @@ async function handle(name, args) {
 
 ${JSON.stringify(status, null, 2)}`);
       }
-      return ok(JSON.stringify(tab, null, 2));
+      const json = JSON.stringify(tab, null, 2);
+      const sentence = userWaitSentence(tab);
+      return ok(sentence ? `${sentence}\n\n${json}` : json);
     }
 
     if (name === 'tab_send') {
@@ -453,7 +509,7 @@ ${JSON.stringify(status, null, 2)}`);
       // Give the renderer a few seconds of headroom beyond the wait window.
       const resp = await awaitResponse(requestId, { timeoutMs: timeoutMs + 5000 });
       if (!resp.ok) return fail(`tab_wait failed: ${resp.error || 'unknown error'}`);
-      return ok(waitResultText(resp));
+      return ok(await waitText(resp));
     }
 
     if (name === 'tab_wait_any') {
@@ -475,7 +531,7 @@ ${JSON.stringify(status, null, 2)}`);
       });
       const resp = await awaitResponse(requestId, { timeoutMs: timeoutMs + 5000 });
       if (!resp.ok) return fail(`tab_wait_any failed: ${resp.error || 'unknown error'}`);
-      return ok(waitResultText(resp));
+      return ok(await waitText(resp));
     }
 
     if (name === 'tab_read_output') {
