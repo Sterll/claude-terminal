@@ -5,8 +5,8 @@
  *
  * Waiting means the blinking mark a topic's chip shows (topics.js
  * topicRowRank 0): a question, a plan, a permission, an action only the user
- * can do, a CLI tab asking, a dated wait whose date has come, or a turn that
- * failed. A result nobody has read is not a wait: nothing is stuck on it.
+ * can do, reports a pilot holds, a CLI tab asking, a dated wait whose date
+ * has come, or a turn that failed. A result nobody has read is not a wait: nothing is stuck on it.
  *
  * A session waiting outside the tabs on screen had no way to reach the user
  * but its project's badge and its topic's chip. This counts every session of
@@ -32,7 +32,7 @@
 
 'use strict';
 
-const { normalizeTopic, topicRowRank } = require('./topics');
+const { normalizeTopic, topicRowRank, openReports } = require('./topics');
 const { isUserActionTool } = require('../../../../shared/user-action');
 const { formatDuration } = require('../../../utils/format');
 
@@ -51,7 +51,7 @@ function keyOf(terminals, id) {
  * read it (topics.js topicRowRank 0), or null when it does not wait.
  * `since` is when the wait began, when the tab knows it.
  * @param {Object} td a tab's entry in the terminals state
- * @returns {{ reason: 'error'|'plan'|'question'|'action'|'permission'|'input'|'due', tool?: string|null, title?: string|null, since: number|null }|null}
+ * @returns {{ reason: 'error'|'plan'|'question'|'report'|'action'|'permission'|'input'|'due', tool?: string|null, title?: string|null, since: number|null }|null}
  */
 function waitOf(td) {
   if (topicRowRank(td) !== 0) return null;
@@ -64,6 +64,9 @@ function waitOf(td) {
           : 'permission';
     return { reason, tool: perm.tool || null, since: perm.since || null };
   }
+  // A pilot holding its sessions' reports (services/PilotReports.js).
+  const reports = openReports(td);
+  if (reports.length) return { reason: 'report', since: Math.min(...reports.map((r) => r.at || Date.now())) };
   // A CLI tab says it waits (a permission dialog, a question) without saying which.
   if (td.attention === 'input' || !td.wait) return { reason: 'input', since: null };
   return { reason: 'due', title: td.wait.reason || null, since: Date.parse(td.wait.at) || null };

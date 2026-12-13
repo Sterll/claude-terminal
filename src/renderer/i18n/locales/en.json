@@ -51,7 +51,9 @@
     "resumes": "It resumes on the next message it gets, from that session or from you.",
     "since": "since {time}",
     "open": "Show",
-    "openTitle": "Go to {name}"
+    "openTitle": "Go to {name}",
+    "question": "Waiting for {name}'s answer",
+    "questionNoName": "Waiting for its pilot's answer"
   },
   "sessionWait": {
     "until": "Waits until {date}",
@@ -595,7 +597,8 @@
         "input": "Waiting for your answer",
         "result": "Result to read",
         "due": "Its date has come",
-        "dueTitled": "Its date has come: {title}"
+        "dueTitled": "Its date has come: {title}",
+        "report": "Report to handle"
       }
     },
     "views": {
@@ -3474,7 +3477,12 @@
     "closeTitle": "Close topic",
     "closeMessage": "Close every session in “{name}” ({count})? The topic ends with them.",
     "closeWorking": "Still working: {count}.",
-    "closeConfirm": "Close all"
+    "closeConfirm": "Close all",
+    "pilot": "Pilot session: it plans the topic and hands its parts to the other sessions",
+    "pilotTakesName": "This session becomes the topic's pilot and takes its name.",
+    "pilotStaysOpenTitle": "“{name}” stays open",
+    "pilotStaysOpen": "A pilot closes after the sessions it runs. Still open: {count}. Close them first, or close the whole topic.",
+    "pilotStaysChat": "A pilot session stays a chat: the reports of the sessions it runs only reach it there."
   },
   "tabs": {
     "topicMoveTo": "Move to topic “{name}”",
@@ -3528,9 +3536,11 @@
         "permission": "Permission: {tool}",
         "input": "Waiting for your answer",
         "due": "Its date has come",
-        "dueTitled": "Its date has come: {title}"
+        "dueTitled": "Its date has come: {title}",
+        "report": "Report to handle"
       }
-    }
+    },
+    "topicMakePilot": "Make this the topic's pilot"
   },
   "telemetry": {
     "noticeTitle": "Anonymous telemetry is on",
@@ -6057,6 +6067,47 @@
     "to": "To",
     "notSent": "Not sent",
     "otherSession": "another session",
-    "otherTab": "another tab"
+    "otherTab": "another tab",
+    "fromPilot": "Pilot"
+  },
+  "pilotReports": {
+    "toast": {
+      "report": "{session} sent something to the pilot",
+      "done": "{session} landed: {pilot} takes the next step",
+      "ready": "{session} is ready: {pilot} takes it from there",
+      "question": "{session} has a question for you: {pilot} asks it"
+    },
+    "show": "Show",
+    "relayed": {
+      "done": "Landed",
+      "ready": "Ready",
+      "question": "Question",
+      "report": "Found work",
+      "group": "{count} reports"
+    },
+    "head": {
+      "report": "From {session}, outside its own work. What should the pilot do with it?",
+      "done": "{session} says its work landed. What should the pilot do next?",
+      "ready": "{session} says its part is ready, not landed yet, and waits on the pilot. What should the pilot do next?",
+      "question": "{session} waits on your decision. Claude here asks you, then sends it your answer"
+    },
+    "from": {
+      "report": "outside its own work",
+      "done": "finished",
+      "ready": "ready, waits on the pilot",
+      "question": "asks you a question"
+    },
+    "more": "Show more",
+    "less": "Show less",
+    "held": "Not sent to Claude yet: it is waiting for your answer first",
+    "heldGroup": "{count} reports are waiting for your answer to Claude",
+    "answerIt": "Answer it",
+    "dismissAll": "Ignore all",
+    "others": "+{count} more",
+    "sendToPilot": "Ask Claude here",
+    "nextStep": "Start the next step",
+    "dismiss": "Ignore",
+    "failed": "Could not do it: {error}",
+    "gone": "This report is no longer there"
   }
 }

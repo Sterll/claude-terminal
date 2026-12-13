@@ -19,7 +19,9 @@
  *     question, a "tell me when it's done") is sent back once to ask it with
  *     the right tool. The model decides whether it was waiting at all; the
  *     test below only picks the turns worth asking, and the second stop of a
- *     turn always goes through, so a session cannot loop on it.
+ *     turn always goes through, so a session cannot loop on it. Nor is a
+ *     session sent back while it waits on its topic's pilot for the user's
+ *     answer (PilotGuard): its question already reached the user, there.
  *
  * A failure here never holds a session up: the hook then lets it through.
  */
@@ -138,10 +140,11 @@ function createUserWaitGuard({ log = (...a) => console.warn(...a) } = {}) {
     }
   }
 
-  async function stop(input) {
+  async function stop(input, waitsElsewhere) {
     try {
       if (input?.stop_hook_active) return {};
       if (!waitsOnUser(input?.last_assistant_message)) return {};
+      if (waitsElsewhere?.()) return {};
       return { decision: 'block', reason: BLOCK_REASON };
     } catch (e) {
       log('[UserWaitGuard] Stop failed, letting the turn end:', e?.message || e);
@@ -149,11 +152,15 @@ function createUserWaitGuard({ log = (...a) => console.warn(...a) } = {}) {
     }
   }
 
-  /** The SDK hooks of one tab's session. */
-  function hooks() {
+  /**
+   * The SDK hooks of one tab's session.
+   * @param {{ waitsElsewhere?: () => boolean }} [opts] whether the session's
+   *   wait on the user already goes through someone else (its pilot)
+   */
+  function hooks({ waitsElsewhere = null } = {}) {
     return {
       PreToolUse: [{ matcher: 'mcp__.*', hooks: [pre] }],
-      Stop: [{ hooks: [stop] }],
+      Stop: [{ hooks: [(input) => stop(input, waitsElsewhere)] }],
     };
   }
 

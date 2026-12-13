@@ -941,10 +941,10 @@
    hourglass in place of the dot. A conversation with jobs scheduled
    (shared/session-cron.js) and no wait: a clock, in the accent. Two marks
    because they are two things: a job acts on its own at its time, a wait sits
-   idle until someone resumes it. A turn running, background work, a question
-   or an error still say more, so each keeps its own mark. */
-.terminal-tab.waits-until:not(.status-working):not(.background-running):not(.attention-input):not(.attention-error) .status-dot,
-.terminal-tab.has-crons:not(.waits-until):not(.status-working):not(.background-running):not(.attention-input):not(.attention-error):not(.unseen-result) .status-dot {
+   idle until someone resumes it. A turn running, background work, a question,
+   an error or a pilot's reports still say more, so each keeps its own mark. */
+.terminal-tab.waits-until:not(.status-working):not(.background-running):not(.attention-input):not(.attention-error):not(.has-reports) .status-dot,
+.terminal-tab.has-crons:not(.waits-until):not(.status-working):not(.background-running):not(.attention-input):not(.attention-error):not(.has-reports):not(.unseen-result) .status-dot {
   width: 10px;
   height: 10px;
   border-radius: 0;
@@ -952,13 +952,13 @@
   animation: none;
 }
 
-.terminal-tab.waits-until:not(.status-working):not(.background-running):not(.attention-input):not(.attention-error) .status-dot {
+.terminal-tab.waits-until:not(.status-working):not(.background-running):not(.attention-input):not(.attention-error):not(.has-reports) .status-dot {
   background: var(--text-secondary);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 2.5h14M5 21.5h14'/%3E%3Cpath d='M7 2.5v3.7a2 2 0 0 0 .6 1.4L12 12l4.4-4.4a2 2 0 0 0 .6-1.4V2.5'/%3E%3Cpath d='M7 21.5v-3.7a2 2 0 0 1 .6-1.4L12 12l4.4 4.4a2 2 0 0 1 .6 1.4v3.7'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 2.5h14M5 21.5h14'/%3E%3Cpath d='M7 2.5v3.7a2 2 0 0 0 .6 1.4L12 12l4.4-4.4a2 2 0 0 0 .6-1.4V2.5'/%3E%3Cpath d='M7 21.5v-3.7a2 2 0 0 1 .6-1.4L12 12l4.4 4.4a2 2 0 0 1 .6 1.4v3.7'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
-.terminal-tab.has-crons:not(.waits-until):not(.status-working):not(.background-running):not(.attention-input):not(.attention-error):not(.unseen-result) .status-dot {
+.terminal-tab.has-crons:not(.waits-until):not(.status-working):not(.background-running):not(.attention-input):not(.attention-error):not(.has-reports):not(.unseen-result) .status-dot {
   background: var(--accent);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 6.5V12l3.5 2.2'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 6.5V12l3.5 2.2'/%3E%3C/svg%3E") center / contain no-repeat;
@@ -981,10 +981,11 @@
   animation: attention-ring 1.6s ease-out infinite;
 }
 
-/* Put on hold by another session (terminal/sessionHold.js): a grey pause mark,
-   the dated wait's colour since both wait on someone other than the user. Not
-   the clock: a hold has no date and ends when a message reaches the session. */
-.terminal-tab.on-hold:not(.status-working):not(.background-running):not(.attention-input):not(.attention-error) .status-dot {
+/* Put on hold by another session, or waiting for its pilot's answer
+   (terminal/sessionHold.js): a grey pause mark, the dated wait's colour since
+   both wait on someone other than the user. Not the clock: a hold has no date
+   and ends when a message reaches the session. */
+.terminal-tab.on-hold:not(.status-working):not(.background-running):not(.attention-input):not(.attention-error):not(.has-reports) .status-dot {
   width: 10px;
   height: 10px;
   border-radius: 0;
@@ -993,6 +994,23 @@
   background: var(--text-secondary);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Crect x='5' y='3.5' width='5' height='17' rx='1.4'/%3E%3Crect x='14' y='3.5' width='5' height='17' rx='1.4'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Crect x='5' y='3.5' width='5' height='17' rx='1.4'/%3E%3Crect x='14' y='3.5' width='5' height='17' rx='1.4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* A pilot with reports to deal with (chat/pilotReports.js): the mark of a tab
+   waiting on a question, until the user deals with each. */
+.terminal-tab.has-reports .status-dot {
+  position: relative;
+  background: var(--info);
+  animation: none;
+}
+
+.terminal-tab.has-reports .status-dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 2px solid var(--info);
+  border-radius: 50%;
+  animation: attention-ring 1.6s ease-out infinite;
 }
 
 /* Terminal Loading Overlay */
@@ -1071,6 +1089,11 @@
 
 .terminal-tab.pinned-tab .tab-close,
 .terminal-tab.pinned-tab .tab-mode-toggle {
+  display: none;
+}
+
+/* A pilot stays a chat (TerminalManager.switchTerminalMode) */
+.terminal-tab.topic-pilot.chat-mode .tab-mode-toggle {
   display: none;
 }
 
@@ -1425,6 +1448,93 @@ body.has-topic-bar:not(.ct-layout-focus) .terminals-tabs-row.no-topic-open {
   display: none;
 }
 
+/* A topic's pilot leads its row, first in the bar: its name in bold, then a
+   thin line in the topic's colour between it and the sessions it runs. */
+.terminal-tab.topic-pilot {
+  position: relative;
+  margin-right: 9px;
+}
+
+.terminal-tab.topic-pilot .tab-name {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.terminal-tab.topic-pilot::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: -6px;
+  bottom: 7px;
+  width: 1px;
+  background: color-mix(in srgb, var(--topic-color, var(--accent)) 50%, transparent);
+  pointer-events: none;
+}
+
+/* An open topic's pilot stays at the start of the sessions bar while the
+   sessions behind it scroll. They pass under it, so it is opaque: the row's
+   surface (--topic-fold), mixed onto the theme's solid surface because the
+   ambient themes make --bg-secondary translucent. A tab's states are
+   translucent overlays (ambience.css, and attention above), so they are laid
+   over that surface here rather than replacing it. Its line fills the gap up
+   to the next tab: its 9px margin plus the bar's 3px gap (ambience.css).
+   The focus layout shows every topic's tabs at once, so there it scrolls. */
+body.has-topic-bar:not(.ct-layout-focus) .terminal-tab.topic-pilot {
+  --pilot-fill: color-mix(in srgb, var(--topic-color, var(--accent)) 12%, var(--ct-surface));
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: linear-gradient(var(--pilot-state, transparent), var(--pilot-state, transparent)), var(--pilot-fill);
+}
+
+body.has-topic-bar:not(.ct-layout-focus) .terminal-tab.topic-pilot:hover {
+  --pilot-state: color-mix(in srgb, var(--ct-text) 7%, transparent);
+}
+
+body.has-topic-bar:not(.ct-layout-focus) .terminal-tab.topic-pilot.attention-input:not(.active) {
+  --pilot-state: rgba(var(--info-rgb), 0.1);
+}
+
+body.has-topic-bar:not(.ct-layout-focus) .terminal-tab.topic-pilot.attention-error:not(.active) {
+  --pilot-state: rgba(var(--danger-rgb), 0.08);
+}
+
+body.has-topic-bar:not(.ct-layout-focus) .terminal-tab.topic-pilot.active {
+  --pilot-state: color-mix(in srgb, var(--ct-text) 12%, transparent);
+}
+
+/* Its rounded corners, which a tab under it would show through: a shadow
+   paints only outside its rounded box and the clip keeps it inside the
+   square one, so this fills the corners and nothing else. 4px is the least
+   that reaches a 9px corner (9 * (sqrt 2 - 1) = 3.7px). */
+body.has-topic-bar:not(.ct-layout-focus) .terminal-tab.topic-pilot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 4px var(--pilot-fill);
+  clip-path: inset(0);
+  pointer-events: none;
+}
+
+body.has-topic-bar:not(.ct-layout-focus) .terminal-tab.topic-pilot::after {
+  top: 0;
+  right: -12px;
+  bottom: 0;
+  width: 12px;
+  background:
+    linear-gradient(color-mix(in srgb, var(--topic-color, var(--accent)) 50%, transparent), color-mix(in srgb, var(--topic-color, var(--accent)) 50%, transparent))
+    5px 7px / 1px calc(100% - 14px) no-repeat,
+    var(--pilot-fill);
+}
+
+/* The tabs pass under the pilot, the scrollbar does not: its track starts
+   past what the pilot covers (--tab-strip-start, set by terminal/tabStrip.js),
+   so the thumb runs beside a tab that never moves, over the part that does. */
+#terminals-tabs::-webkit-scrollbar-track {
+  margin-left: var(--tab-strip-start, 0px);
+}
+
 /* "Your turn" (terminal/yourTurn.js): at the end of the sessions row, every
    session waiting on the user wherever it is, then the way back. A split
    button, the jump and a caret listing them. A flex item of the row, outside
@@ -1694,6 +1804,13 @@ body.ct-layout-focus #terminals-tabs .terminal-tab.out-of-group {
 .topic-dialog-swatch:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.topic-dialog-pilot {
+  margin: 0;
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  color: var(--text-secondary);
 }
 
 /* ── Split view (terminal/splitLayout.js) ──

@@ -178,8 +178,15 @@ function _snapshotSessions() {
       pinned: td.pinned || false,
       // The topic lives on its tabs and nowhere else (terminal/topics.js).
       ...(td.topic ? { topic: td.topic } : {}),
-      // Put on hold by another session: still so after a restart, until a
-      // message reaches it (terminal/sessionHold.js).
+      // Its role in the topic: its pilot (terminal/topics.js).
+      ...(td.topic && td.topicRole === 'pilot' ? { topicRole: 'pilot' } : {}),
+      // Reports its topic's sessions sent up and nobody has dealt with yet,
+      // held ones included: those have not reached the pilot's conversation
+      // (services/PilotReports.js).
+      ...(Array.isArray(td.pilotReports) && td.pilotReports.length ? { pilotReports: td.pilotReports } : {}),
+      // Put on hold by another session, or waiting for its pilot's answer:
+      // still so after a restart, until a message reaches it
+      // (terminal/sessionHold.js).
       ...(td.onHold ? { onHold: td.onHold } : {}),
       // A remote tab's ssh session key: its tmux session reattaches under it.
       ...(td.remoteSessionKey ? { remoteSessionKey: td.remoteSessionKey } : {}),

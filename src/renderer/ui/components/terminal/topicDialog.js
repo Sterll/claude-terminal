@@ -5,6 +5,10 @@
  * tab group editor. The colour offered is the one the caller passes, which is
  * the first one no open topic uses (topics.js pickColor), so accepting the
  * defaults keeps the topics apart on the bar.
+ *
+ * When the tab the topic is made from can pilot it (topics.js canPilot), the
+ * dialog says what happens to that tab: it becomes the pilot and takes the
+ * topic's name. TerminalManager._newTopicFromTab does both.
  */
 
 const { createModal, showModal, closeModal } = require('../Modal');
@@ -21,9 +25,10 @@ function colorName(color) {
  * @param {Object} [options]
  * @param {string} [options.name] - the name offered
  * @param {string} [options.color] - the colour offered, a topics.js COLORS key
+ * @param {boolean} [options.pilot] - whether the tab becomes the pilot
  * @returns {Promise<{ name: string, color: string }|null>} null when dismissed
  */
-function showNewTopicDialog({ name = '', color } = {}) {
+function showNewTopicDialog({ name = '', color, pilot = false } = {}) {
   return new Promise((resolve) => {
     let picked = COLORS.includes(color) ? color : COLORS[0];
     let settled = false;
@@ -52,6 +57,7 @@ function showNewTopicDialog({ name = '', color } = {}) {
           <label id="topic-new-color-label">${escapeHtml(t('tabs.topicGroupColor'))}</label>
           <div class="topic-dialog-swatches" role="group" aria-labelledby="topic-new-color-label">${swatches}</div>
         </div>
+        ${pilot ? `<p class="topic-dialog-pilot">${escapeHtml(t('topics.pilotTakesName'))}</p>` : ''}
       `,
       buttons: [
         { label: t('common.cancel'), action: 'cancel', onClick: (m) => { closeModal(m); settle(null); } },

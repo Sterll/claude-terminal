@@ -81,3 +81,11 @@ test('cancelling, closing or Escape answers null', async () => {
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await expect(answer).resolves.toBeNull();
 });
+
+test('it says the session becomes the pilot and takes the name, only when it does', () => {
+  showNewTopicDialog({ name: 'x', color: 'blue', pilot: true });
+  expect(dialog().querySelector('.topic-dialog-pilot').textContent).toBe("This session becomes the topic's pilot and takes its name.");
+  document.body.innerHTML = '';
+  showNewTopicDialog({ name: 'x', color: 'blue' });
+  expect(dialog().querySelector('.topic-dialog-pilot')).toBeNull();
+});

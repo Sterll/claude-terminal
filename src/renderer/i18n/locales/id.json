@@ -51,7 +51,9 @@
     "resumes": "Sesi ini lanjut saat menerima pesan berikutnya, dari sesi itu atau darimu.",
     "since": "sejak {time}",
     "open": "Lihat",
-    "openTitle": "Buka {name}"
+    "openTitle": "Buka {name}",
+    "question": "Menunggu jawaban {name}",
+    "questionNoName": "Menunggu jawaban pilotnya"
   },
   "sessionWait": {
     "until": "Menunggu hingga {date}",
@@ -595,7 +597,8 @@
         "input": "Menunggu jawabanmu",
         "result": "Hasil untuk dibaca",
         "due": "Tanggalnya sudah tiba",
-        "dueTitled": "Tanggalnya sudah tiba: {title}"
+        "dueTitled": "Tanggalnya sudah tiba: {title}",
+        "report": "Laporan untuk ditangani"
       }
     },
     "views": {
@@ -3474,7 +3477,12 @@
     "closeTitle": "Tutup topik",
     "closeMessage": "Tutup semua sesi di “{name}” ({count})? Topik berakhir bersama sesi-sesi itu.",
     "closeWorking": "Masih bekerja: {count}.",
-    "closeConfirm": "Tutup semua"
+    "closeConfirm": "Tutup semua",
+    "pilot": "Sesi pilot: merencanakan topik dan membagikan bagian-bagiannya ke sesi lain",
+    "pilotTakesName": "Sesi ini menjadi pilot topik dan memakai namanya.",
+    "pilotStaysOpenTitle": "“{name}” tetap terbuka",
+    "pilotStaysOpen": "Sesi pilot ditutup setelah sesi-sesi yang dijalankannya. Masih terbuka: {count}. Tutup dulu sesi-sesi itu, atau tutup seluruh topik.",
+    "pilotStaysChat": "Sesi pilot tetap berupa chat: laporan dari sesi-sesi yang dijalankannya hanya sampai di sana."
   },
   "tabs": {
     "topicMoveTo": "Pindahkan ke topik “{name}”",
@@ -3528,9 +3536,11 @@
         "permission": "Izin: {tool}",
         "input": "Menunggu jawabanmu",
         "due": "Tanggalnya sudah tiba",
-        "dueTitled": "Tanggalnya sudah tiba: {title}"
+        "dueTitled": "Tanggalnya sudah tiba: {title}",
+        "report": "Laporan untuk ditangani"
       }
-    }
+    },
+    "topicMakePilot": "Jadikan pilot topik"
   },
   "telemetry": {
     "noticeTitle": "Telemetri anonim aktif",
@@ -6057,6 +6067,47 @@
     "to": "Ke",
     "notSent": "Tidak terkirim",
     "otherSession": "sesi lain",
-    "otherTab": "tab lain"
+    "otherTab": "tab lain",
+    "fromPilot": "Pilot"
+  },
+  "pilotReports": {
+    "toast": {
+      "report": "{session} mengirim sesuatu ke pilot",
+      "done": "{session} sudah mendarat: {pilot} mengambil langkah berikutnya",
+      "ready": "{session} siap: {pilot} melanjutkannya",
+      "question": "{session} punya pertanyaan untukmu: {pilot} yang menanyakannya"
+    },
+    "show": "Lihat",
+    "relayed": {
+      "done": "Selesai",
+      "ready": "Siap",
+      "question": "Pertanyaan",
+      "report": "Pekerjaan ditemukan",
+      "group": "{count} laporan"
+    },
+    "head": {
+      "report": "Dari {session}, di luar pekerjaannya sendiri. Apa yang dilakukan pilot dengan ini?",
+      "done": "{session} melaporkan pekerjaannya sudah mendarat. Apa yang harus dilakukan pilot selanjutnya?",
+      "ready": "{session} melaporkan bagiannya sudah siap, belum mendarat, dan menunggu pilot. Apa yang harus dilakukan pilot selanjutnya?",
+      "question": "{session} menunggu keputusanmu. Claude di sini menanyakannya, lalu mengirim jawabanmu ke sesi itu"
+    },
+    "from": {
+      "report": "di luar pekerjaannya sendiri",
+      "done": "selesai",
+      "ready": "siap, menunggu pilot",
+      "question": "mengajukan pertanyaan"
+    },
+    "more": "Lihat lebih",
+    "less": "Lihat lebih sedikit",
+    "held": "Belum dikirim ke Claude: Claude menunggu jawabanmu dulu",
+    "heldGroup": "{count} laporan menunggu jawabanmu untuk Claude",
+    "answerIt": "Jawab",
+    "dismissAll": "Abaikan semua",
+    "others": "+{count} lagi",
+    "sendToPilot": "Tanya Claude di sini",
+    "nextStep": "Mulai langkah berikutnya",
+    "dismiss": "Abaikan",
+    "failed": "Tidak bisa dilakukan: {error}",
+    "gone": "Laporan ini sudah tidak ada"
   }
 }

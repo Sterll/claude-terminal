@@ -51,7 +51,9 @@
     "resumes": "Se reanuda con el próximo mensaje que reciba, de esa sesión o tuyo.",
     "since": "desde {time}",
     "open": "Ver",
-    "openTitle": "Ir a {name}"
+    "openTitle": "Ir a {name}",
+    "question": "Espera la respuesta de {name}",
+    "questionNoName": "Espera la respuesta de su piloto"
   },
   "sessionWait": {
     "until": "En espera hasta el {date}",
@@ -595,7 +597,8 @@
         "input": "Espera tu respuesta",
         "result": "Resultado por leer",
         "due": "Ha llegado su fecha",
-        "dueTitled": "Ha llegado su fecha: {title}"
+        "dueTitled": "Ha llegado su fecha: {title}",
+        "report": "Informe por atender"
       }
     },
     "views": {
@@ -3471,7 +3474,12 @@
     "closeTitle": "Cerrar tema",
     "closeMessage": "¿Cerrar todas las sesiones de «{name}» ({count})? El tema desaparece con ellas.",
     "closeWorking": "Aún trabajando: {count}.",
-    "closeConfirm": "Cerrar todo"
+    "closeConfirm": "Cerrar todo",
+    "pilot": "Sesión piloto: planifica el tema y reparte sus partes entre las demás sesiones",
+    "pilotTakesName": "Esta sesión pasa a ser la piloto del tema y toma su nombre.",
+    "pilotStaysOpenTitle": "«{name}» sigue abierta",
+    "pilotStaysOpen": "Una sesión piloto se cierra después de las sesiones que dirige. Aún abiertas: {count}. Ciérralas primero, o cierra todo el tema.",
+    "pilotStaysChat": "Una sesión piloto sigue siendo un chat: los informes de las sesiones que dirige solo le llegan ahí."
   },
   "tabs": {
     "topicMoveTo": "Mover al tema «{name}»",
@@ -3525,9 +3533,11 @@
         "permission": "Permiso: {tool}",
         "input": "Espera tu respuesta",
         "due": "Ha llegado su fecha",
-        "dueTitled": "Ha llegado su fecha: {title}"
+        "dueTitled": "Ha llegado su fecha: {title}",
+        "report": "Informe por atender"
       }
-    }
+    },
+    "topicMakePilot": "Hacerla la piloto del tema"
   },
   "telemetry": {
     "noticeTitle": "La telemetría anónima está activada",
@@ -6057,6 +6067,47 @@
     "to": "Para",
     "notSent": "No enviado",
     "otherSession": "otra sesión",
-    "otherTab": "otra pestaña"
+    "otherTab": "otra pestaña",
+    "fromPilot": "Piloto"
+  },
+  "pilotReports": {
+    "toast": {
+      "report": "{session} envió algo al piloto",
+      "done": "{session} aterrizó: {pilot} toma el siguiente paso",
+      "ready": "{session} está lista: {pilot} toma el relevo",
+      "question": "{session} tiene una pregunta para ti: {pilot} te la hace"
+    },
+    "show": "Ver",
+    "relayed": {
+      "done": "Entregado",
+      "ready": "Listo",
+      "question": "Pregunta",
+      "report": "Trabajo encontrado",
+      "group": "{count} informes"
+    },
+    "head": {
+      "report": "De {session}, fuera de su propio trabajo. ¿Qué hace el piloto con esto?",
+      "done": "{session} dice que su trabajo aterrizó. ¿Qué debe hacer el piloto ahora?",
+      "ready": "{session} dice que su parte está lista, aún sin entregar, y espera al piloto. ¿Qué debe hacer el piloto ahora?",
+      "question": "{session} espera tu decisión. Claude aquí te la pregunta y luego le envía tu respuesta"
+    },
+    "from": {
+      "report": "fuera de su propio trabajo",
+      "done": "terminada",
+      "ready": "lista, espera al piloto",
+      "question": "te hace una pregunta"
+    },
+    "more": "Ver más",
+    "less": "Ver menos",
+    "held": "Aún no se ha enviado a Claude: primero espera tu respuesta",
+    "heldGroup": "{count} informes esperan tu respuesta a Claude",
+    "answerIt": "Responder",
+    "dismissAll": "Ignorar todos",
+    "others": "+{count} más",
+    "sendToPilot": "Preguntar a Claude aquí",
+    "nextStep": "Empezar el siguiente paso",
+    "dismiss": "Ignorar",
+    "failed": "No se pudo hacer: {error}",
+    "gone": "Este informe ya no existe"
   }
 }

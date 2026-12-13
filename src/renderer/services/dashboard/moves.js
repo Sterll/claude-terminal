@@ -6,8 +6,9 @@
  * the session alone. It sits in exactly one column, the first that applies:
  *
  *   you      a session waits on the user (an error, a plan, a question,
- *            something only they can do, a permission, a dated wait whose
- *            date has come, a result nobody has read), or
+ *            reports a pilot holds, something only they can do, a
+ *            permission, a dated wait whose date has come, a result nobody
+ *            has read), or
  *            one of its pull requests needs them or is ready to merge
  *   working  a session is running
  *   others   its pull requests wait on someone else (review, CI, a base), or
@@ -30,14 +31,14 @@
 
 'use strict';
 
-const { listTopics, normalizeTopic, sessionState } = require('../../ui/components/terminal/topics');
+const { listTopics, normalizeTopic, sessionState, openReports } = require('../../ui/components/terminal/topics');
 const { rowsOf } = require('../../ui/components/chat/sessionPrs');
 const { isUserActionTool } = require('../../../shared/user-action');
 
 const COLUMNS = ['you', 'working', 'others', 'resting'];
 
 /** Why a session waits on the user, most pressing first. */
-const SESSION_REASONS = ['error', 'plan', 'question', 'action', 'permission', 'input', 'due', 'result'];
+const SESSION_REASONS = ['error', 'plan', 'question', 'report', 'action', 'permission', 'input', 'due', 'result'];
 
 /** Why a pull request needs the user, most pressing first; `ready` is a merge. */
 const PR_REASONS = ['conflicts', 'ciFailed', 'changesRequested', 'behind', 'unpushed', 'unpublished', 'noPr', 'ready'];
@@ -62,7 +63,7 @@ const rank = (reason) => {
 /**
  * What one session asks of the user, or that it works or rests.
  * @param {Object} td a tab's entry in the terminals state
- * @returns {{ column: 'you'|'working'|'resting', reason?: string, tool?: string, title?: string, since?: number, until?: string }|null}
+ * @returns {{ column: 'you'|'working'|'resting', reason?: string, tool?: string, title?: string, since?: number, count?: number, until?: string }|null}
  *   null for a tab that is not a Claude session
  */
 function sessionMove(td) {
@@ -80,6 +81,10 @@ function sessionMove(td) {
             : 'permission';
       return { column: 'you', reason, tool: perm.tool || null, title: perm.title || null, since: perm.since || null };
     }
+    // A pilot's sessions sent it reports (services/PilotReports.js): each
+    // waits for the user to say what becomes of it.
+    const reports = openReports(td);
+    if (reports.length) return { column: 'you', reason: 'report', count: reports.length, since: Math.min(...reports.map((r) => r.at || Date.now())) };
     // A CLI tab says it waits (a permission dialog, a question) without saying which.
     if (td.attention === 'input') return { column: 'you', reason: 'input' };
     // What is left is a dated wait whose date has come.

@@ -51,7 +51,9 @@
     "resumes": "收到下一条消息（来自该会话或你）后继续。",
     "since": "自 {time} 起",
     "open": "查看",
-    "openTitle": "前往 {name}"
+    "openTitle": "前往 {name}",
+    "question": "等待 {name} 的答复",
+    "questionNoName": "等待其领航会话的答复"
   },
   "sessionWait": {
     "until": "等待至 {date}",
@@ -595,7 +597,8 @@
         "input": "等待你的回复",
         "result": "待查看的结果",
         "due": "日期已到",
-        "dueTitled": "日期已到：{title}"
+        "dueTitled": "日期已到：{title}",
+        "report": "待处理的汇报"
       }
     },
     "views": {
@@ -3474,7 +3477,12 @@
     "closeTitle": "关闭主题",
     "closeMessage": "关闭“{name}”中的全部会话（{count} 个）？主题将随之结束。",
     "closeWorking": "仍在工作：{count} 个。",
-    "closeConfirm": "全部关闭"
+    "closeConfirm": "全部关闭",
+    "pilot": "领航会话：规划主题，并把各部分交给其他会话",
+    "pilotTakesName": "此会话成为该主题的领航会话，并改用主题的名称。",
+    "pilotStaysOpenTitle": "“{name}”保持打开",
+    "pilotStaysOpen": "领航会话要在它带领的会话之后关闭。仍开着：{count} 个。请先关闭它们，或关闭整个主题。",
+    "pilotStaysChat": "领航会话始终是聊天：它带领的会话的汇报只会送到那里。"
   },
   "tabs": {
     "topicMoveTo": "移到主题“{name}”",
@@ -3528,9 +3536,11 @@
         "permission": "权限：{tool}",
         "input": "等待你的回复",
         "due": "日期已到",
-        "dueTitled": "日期已到：{title}"
+        "dueTitled": "日期已到：{title}",
+        "report": "待处理的汇报"
       }
-    }
+    },
+    "topicMakePilot": "设为主题的领航会话"
   },
   "telemetry": {
     "noticeTitle": "匿名遥测已启用",
@@ -6057,6 +6067,47 @@
     "to": "发给",
     "notSent": "未发送",
     "otherSession": "另一个会话",
-    "otherTab": "另一个标签页"
+    "otherTab": "另一个标签页",
+    "fromPilot": "领航会话"
+  },
+  "pilotReports": {
+    "toast": {
+      "report": "{session} 向领航会话发送了一项内容",
+      "done": "{session} 已落地：{pilot} 接手下一步",
+      "ready": "{session} 已就绪：由 {pilot} 接手",
+      "question": "{session} 有个问题要问你：由 {pilot} 来问"
+    },
+    "show": "查看",
+    "relayed": {
+      "done": "已上线",
+      "ready": "已就绪",
+      "question": "问题",
+      "report": "发现的工作",
+      "group": "{count} 条汇报"
+    },
+    "head": {
+      "report": "来自 {session}，超出其自身工作范围。领航会话要怎么处理？",
+      "done": "{session} 报告其工作已落地。领航会话接下来该做什么？",
+      "ready": "{session} 报告其部分已就绪但尚未落地，正在等待领航会话。领航会话接下来该做什么？",
+      "question": "{session} 在等你的决定。这里的 Claude 会问你，再把你的回答转给它"
+    },
+    "from": {
+      "report": "超出其自身工作范围",
+      "done": "已完成",
+      "ready": "已就绪，等待领航会话",
+      "question": "向你提问"
+    },
+    "more": "显示更多",
+    "less": "收起",
+    "held": "尚未发给 Claude：它要先等你回复",
+    "heldGroup": "{count} 条汇报在等你先回复 Claude",
+    "answerIt": "去回复",
+    "dismissAll": "全部忽略",
+    "others": "另外 {count} 条",
+    "sendToPilot": "在这里问 Claude",
+    "nextStep": "开始下一步",
+    "dismiss": "忽略",
+    "failed": "无法完成：{error}",
+    "gone": "此汇报已不存在"
   }
 }
