@@ -7,7 +7,7 @@
  * reports are faked; the hook is the one the SDK would call.
  */
 
-const { createPilotGuard, MATCHER, ASK_MATCHER } = require('../../src/main/services/PilotGuard');
+const { createPilotGuard, MATCHER, ASK_MATCHER, ACTION_MATCHER } = require('../../src/main/services/PilotGuard');
 const pilotTool = require('../../resources/mcp-servers/tools/pilot');
 
 const REPORT_TOOL = 'mcp__claude-terminal__pilot_report';
@@ -23,9 +23,11 @@ function setup({ child = CHILD, tabId = 't-12' } = {}) {
 }
 
 describe('the hooks', () => {
-  test('reach pilot_report and AskUserQuestion only: every other call is not theirs', async () => {
+  test('reach pilot_report, AskUserQuestion and request_user_action only: every other call is not theirs', async () => {
     const { hooks, pre, emitted, askChild } = setup();
-    expect(hooks.PreToolUse.map((m) => m.matcher)).toEqual([MATCHER, ASK_MATCHER]);
+    expect(hooks.PreToolUse.map((m) => m.matcher)).toEqual([MATCHER, ASK_MATCHER, ACTION_MATCHER]);
+    expect(new RegExp(ACTION_MATCHER).test('mcp__claude-terminal__request_user_action')).toBe(true);
+    expect(new RegExp(ACTION_MATCHER).test('mcp__claude-terminal__tab_send')).toBe(false);
     expect(new RegExp(MATCHER).test(REPORT_TOOL)).toBe(true);
     expect(new RegExp(MATCHER).test('mcp__claude-terminal__tab_send')).toBe(false);
     expect(hooks).not.toHaveProperty('PostToolUse');
@@ -191,5 +193,66 @@ describe('a question for the user, sent through the pilot', () => {
     const res = await askHook(hooks)(ASK);
     expect(askChild).toHaveBeenCalledWith('t-12', { topic: 'Mobile app' });
     expect(res.hookSpecificOutput.permissionDecision).toBe('deny');
+  });
+});
+
+describe('a part reported ready', () => {
+  const ACTION_TOOL = 'mcp__claude-terminal__request_user_action';
+  const READY = { title: 'PR 87 ready: approve this head', details: 'Not merged, as the brief says.', ready: true, prs: ['https://github.com/acme/web/pull/87'], proof: 'head 4f1c2a9, 15 checks green' };
+  const ACTION = { tool_name: ACTION_TOOL, tool_input: { title: 'Approve PR 87 on GitHub at head 4f1c2a9', instructions: 'Open the PR, then Approve.' } };
+  const ASK = { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Approve PR 87?', options: [{ label: 'Yes (Recommended)' }] }] } };
+  const hookOf = (hooks, matcher) => hooks.PreToolUse.find((m) => m.matcher === matcher).hooks[0];
+
+  afterEach(() => jest.restoreAllMocks());
+
+  test('waits on the pilot: asking the user for its next step is refused, by action or by question, until a message reaches it', async () => {
+    // The session reported its pull request ready, then asked the user to
+    // approve it in its own tab while the pilot asked the same in its tab.
+    const t0 = 1_800_000_000_000;
+    const now = jest.spyOn(Date, 'now').mockReturnValue(t0);
+    const { hooks, pre, guard } = setup();
+    const act = hookOf(hooks, ACTION_MATCHER);
+    // Nothing reported yet: the session asks the user as it always did.
+    expect(await act(ACTION)).toEqual({});
+
+    await pre(REPORT_TOOL, READY);
+    expect(guard.waitsOnPilot('t-12')).toBe(true);
+    now.mockReturnValue(t0 + 3 * 60_000);
+    const res = await act(ACTION);
+    expect(res.hookSpecificOutput.permissionDecision).toBe('deny');
+    const reason = res.hookSpecificOutput.permissionDecisionReason;
+    expect(reason).toContain(`you told your pilot (Checkout plan) 3 min ago that your part is ready: "${READY.title}"`);
+    expect(reason).toContain('the pilot asks the user for it and sends you a message');
+    expect(reason).toContain('end your turn and wait for the pilot\'s message');
+    expect((await hookOf(hooks, ASK_MATCHER)(ASK)).hookSpecificOutput.permissionDecisionReason).toBe(reason);
+
+    guard.messageReached('t-12');
+    expect(guard.waitsOnPilot('t-12')).toBe(false);
+    expect(await act(ACTION)).toEqual({});
+    expect(await hookOf(hooks, ASK_MATCHER)(ASK)).toEqual({});
+  });
+
+  test('a question sent up holds the session\'s actions as well', async () => {
+    const { hooks, pre } = setup();
+    await pre(REPORT_TOOL, { title: 'Ship the export change first?', details: 'Recommended: export first.', question: true });
+    const res = await hookOf(hooks, ACTION_MATCHER)(ACTION);
+    expect(res.hookSpecificOutput.permissionDecisionReason).toContain('you sent the user a question through your pilot (Checkout plan)');
+  });
+
+  test('a pilot that left will take no next step: the session asks for itself', async () => {
+    const { hooks, pre, guard, askChild } = setup();
+    await pre(REPORT_TOOL, READY);
+    askChild.mockResolvedValueOnce(null);
+    expect(await hookOf(hooks, ACTION_MATCHER)(ACTION)).toEqual({});
+    expect(guard.waitsOnPilot('t-12')).toBe(false);
+  });
+
+  test('the tool tells the session the pilot asks the user, not it', async () => {
+    const { pre } = setup();
+    const res = await pre(REPORT_TOOL, READY);
+    const reply = await pilotTool.handle('pilot_report', res.hookSpecificOutput.updatedInput);
+    expect(reply.content[0].text).toContain('asks the user for what it needs (a review, an approval)');
+    expect(reply.content[0].text).toContain('do not ask the user for it yourself');
+    expect(pilotTool.tools[0].description).toContain('the pilot asks the user for what comes next (a review, an approval) and answers with a message, so do not ask the user for it yourself');
   });
 });
