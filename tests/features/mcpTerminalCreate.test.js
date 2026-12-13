@@ -7,7 +7,9 @@
  * user to link. The tool now forwards `name`, `prompt` and `ticket` on the
  * tabs/triggers pipeline; renderer.js passes them to
  * TerminalManager.createTerminal, and the ticket key is resolved to a link by
- * features/mcpTabTicket.js. Covered here minus the processes: the tool
+ * features/mcpTabTicket.js. Called from a session in a topic, the new tab
+ * joins that topic (`topic` says otherwise; terminal/topics.js topicForSpawn,
+ * tested in tabTopics.test.js). Covered here minus the processes: the tool
  * against a real data dir, the lookup against a fake tracker bridge.
  */
 
@@ -80,6 +82,25 @@ describe('the MCP tool (resources/mcp-servers/tools/terminal.js)', () => {
     const trigger = await answerNextTrigger({ ok: true, tabId: 'tab-9', mode: 'chat', projectId: 'p1' });
     for (const key of ['name', 'prompt', 'ticket']) expect(trigger).not.toHaveProperty(key);
     expect(JSON.parse((await call).content[0].text)).not.toHaveProperty('ticket');
+  });
+
+  test('it offers a topic, and forwards one given', async () => {
+    const props = terminal.tools.find(t => t.name === 'terminal_create').inputSchema.properties;
+    expect(props.topic.description).toMatch(/"inherit"/);
+    const call = terminal.handle('terminal_create', { project: 'demo-app', mode: 'chat', topic: '  Release  ' });
+    expect(await answerNextTrigger({ ok: true, tabId: 'tab-9', mode: 'chat', projectId: 'p1', topic: 'Release' })).toMatchObject({ topic: 'Release' });
+    expect(JSON.parse((await call).content[0].text)).toMatchObject({ tabId: 'tab-9', topic: 'Release' });
+  });
+
+  test('it answers with the topic the tab joined, or none and why', async () => {
+    const call = terminal.handle('terminal_create', { project: 'demo-app', mode: 'chat', callerTabId: 'tab-lead' });
+    const trigger = await answerNextTrigger({ ok: true, tabId: 'tab-9', mode: 'chat', projectId: 'p1', topic: null, topicNote: 'Not in a topic: the calling session could not be told apart (only a chat session passes its topic on).' });
+    // The caller goes with it, so the app can file the tab in its topic.
+    expect(trigger).toMatchObject({ callerTabId: 'tab-lead' });
+    expect(trigger).not.toHaveProperty('topic');
+    const answer = JSON.parse((await call).content[0].text);
+    expect(answer.topic).toBeNull();
+    expect(answer.topicNote).toMatch(/could not be told apart/);
   });
 
   test('a terminal tab takes a name, but a first message or a ticket is refused before anything opens', async () => {

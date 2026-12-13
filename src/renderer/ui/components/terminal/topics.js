@@ -182,6 +182,32 @@ function listTopics(terminals) {
 }
 
 /**
+ * The topic of a session another session opens (the MCP `terminal_create`
+ * tool). By default the caller's own, so what a session spawns lands in its
+ * group; `none` for no topic; any other text names one, the open topic of
+ * that name (case aside) or a new one. The caller is known only for a chat
+ * session, whose call the app stamps on its way (main/services/SessionCallerStamp.js).
+ * @param {{ topic?: string, callerTabId?: string }} request
+ * @param {Map<string|number, Object>} terminals
+ * @returns {{ id: string, name: string, color?: string }|null}
+ */
+function topicForSpawn(request, terminals) {
+  const want = typeof request?.topic === 'string' ? request.topic.trim() : '';
+  const key = want.toLowerCase();
+  if (key === 'none') return null;
+  if (!want || key === 'inherit') {
+    const caller = request?.callerTabId;
+    if (!caller || !terminals) return null;
+    for (const td of terminals.values()) {
+      if (td?.tabId === caller) return normalizeTopic(td.topic);
+    }
+    return null;
+  }
+  const open = listTopics(terminals).find(tp => tp.name.toLowerCase() === key);
+  return open ? normalizeTopic(open) : newTopic(want);
+}
+
+/**
  * The topic entries of a tab's context menu: join or move to another topic,
  * start a new one from this tab, leave the current one.
  *
@@ -267,6 +293,7 @@ module.exports = {
   topicRowRank,
   topicActivity,
   listTopics,
+  topicForSpawn,
   topicMenuItems,
   successorInGroup,
 };

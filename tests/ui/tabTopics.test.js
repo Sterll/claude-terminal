@@ -96,6 +96,31 @@ describe('topics (pure)', () => {
     expect(topics.listTopics(new Map())).toEqual([]);
   });
 
+  describe('the topic of a session another one opens (terminal_create)', () => {
+    const EVALS = { id: 'tp-evals', name: 'Evals', color: 'green' };
+    const terminals = new Map([
+      [1, { tabId: 'tab-lead', mode: 'chat', topic: EVALS }],
+      [2, { tabId: 'tab-loose', mode: 'chat' }],
+      [3, { tabId: 'tab-r', mode: 'chat', topic: { id: 'tp-r', name: 'Review', color: 'red' } }],
+    ]);
+
+    test("by default the caller's own; none when the caller is in none, or unknown", () => {
+      expect(topics.topicForSpawn({ callerTabId: 'tab-lead' }, terminals)).toEqual(EVALS);
+      expect(topics.topicForSpawn({ callerTabId: 'tab-lead', topic: 'inherit' }, terminals)).toEqual(EVALS);
+      expect(topics.topicForSpawn({ callerTabId: 'tab-loose' }, terminals)).toBeNull();
+      expect(topics.topicForSpawn({}, terminals)).toBeNull();
+      expect(topics.topicForSpawn({ callerTabId: 'tab-gone' }, terminals)).toBeNull();
+    });
+
+    test('"none" keeps it out; a name joins the open topic of that name, or starts one', () => {
+      expect(topics.topicForSpawn({ callerTabId: 'tab-lead', topic: 'None' }, terminals)).toBeNull();
+      expect(topics.topicForSpawn({ callerTabId: 'tab-lead', topic: ' review ' }, terminals)).toEqual({ id: 'tp-r', name: 'Review', color: 'red' });
+      const fresh = topics.topicForSpawn({ topic: 'Migration' }, terminals);
+      expect(fresh).toMatchObject({ name: 'Migration' });
+      expect(fresh.id).toMatch(/^topic-/);
+    });
+  });
+
   test('a colour outside the palette is dropped, one inside is kept', () => {
     expect(topics.normalizeTopic({ id: 'a', name: 'A', color: 'pink' })).toEqual({ id: 'a', name: 'A', color: 'pink' });
     expect(topics.normalizeTopic({ id: 'a', name: 'A', color: '#ff0000' })).toEqual({ id: 'a', name: 'A' });

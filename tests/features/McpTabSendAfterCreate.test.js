@@ -34,6 +34,7 @@ const terminalTool = require('../../resources/mcp-servers/tools/terminal.js');
 const tabs = require('../../resources/mcp-servers/tools/tabs.js');
 const { deriveTabStatus } = require('../../src/renderer/state/terminals.state');
 const { messageForTab } = require('../../src/renderer/ui/components/chat/sessionMessages');
+const { topicForSpawn, normalizeTopic } = require('../../src/renderer/ui/components/terminal/topics');
 
 const RENDERER_SRC = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer.js'), 'utf8');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -103,7 +104,8 @@ function startApp() {
         const { mode } = options;
         await new Promise((r) => setTimeout(r, 10));
         const id = ++seq;
-        terminals.set(id, { tabId: `tab-${id}`, project, mode, name: project.name, status: 'ready', createdAt: Date.now() });
+        terminals.set(id, { tabId: `tab-${id}`, project, mode, name: project.name, status: 'ready', createdAt: Date.now(), ...(options.topic ? { topic: normalizeTopic(options.topic) } : {}) });
+        return id;
       },
       sendToTab(tabId, content, opts) {
         sent.push({ tabId, content, opts });
@@ -116,6 +118,7 @@ function startApp() {
       },
     },
     sessionMessageFor: messageForTab,
+    topicForSpawn,
     // What the caller is about to learn, and whether tabs.json already says it.
     _writeTabResponse: (requestId, payload) => {
       if (payload?.tabId && fs.existsSync(TABS_FILE)) {
@@ -321,5 +324,37 @@ describe('the brief terminal_create opens a chat session with', () => {
     // No prompt, no first message: nothing to frame.
     await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat' });
     expect(createdWith.at(-1)).not.toHaveProperty('initialPrompt');
+  }, 15000);
+});
+
+describe('the topic of the tab terminal_create opens', () => {
+  test("is the calling session's own, unless the call names another or none", async () => {
+    startApp();
+    terminals.get(1).topic = { id: 'tp-evals', name: 'Evals', color: 'green' };
+
+    const res = await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own' });
+    const answer = JSON.parse(res.content[0].text);
+    expect(answer.topic).toBe('Evals');
+    const [, opened] = [...terminals].find(([, td]) => td.tabId === answer.tabId);
+    expect(opened.topic).toEqual({ id: 'tp-evals', name: 'Evals', color: 'green' });
+
+    const out = JSON.parse((await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own', topic: 'none' })).content[0].text);
+    expect(out.topic).toBeNull();
+    expect(out).not.toHaveProperty('topicNote');
+
+    const named = JSON.parse((await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own', topic: 'Migration' })).content[0].text);
+    expect(named.topic).toBe('Migration');
+  }, 15000);
+
+  test('outside any topic, and says why when it could not tell the caller', async () => {
+    startApp();
+    const own = JSON.parse((await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own' })).content[0].text);
+    expect(own.topic).toBeNull();
+    expect(own).not.toHaveProperty('topicNote');
+    expect(createdWith.at(-1)).not.toHaveProperty('topic');
+
+    const unknown = JSON.parse((await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat' })).content[0].text);
+    expect(unknown.topic).toBeNull();
+    expect(unknown.topicNote).toMatch(/only a chat session passes its topic on/);
   }, 15000);
 });
