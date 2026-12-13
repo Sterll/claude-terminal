@@ -40,6 +40,15 @@ describe('t()', () => {
     expect(result).not.toContain('{count}');
   });
 
+  test('replaces every occurrence of a placeholder, in every locale', () => {
+    for (const lang of SUPPORTED_LANGUAGES) {
+      setLanguage(lang);
+      const result = t('chat.compactHooksOk', { total: 2 });
+      expect(result).toContain('2/2');
+      expect(result).not.toContain('{total}');
+    }
+  });
+
   test('leaves unmatched placeholders as-is', () => {
     setLanguage('en');
     // Use a key with interpolation but pass wrong param name
