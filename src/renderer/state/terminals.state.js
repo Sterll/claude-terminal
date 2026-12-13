@@ -563,6 +563,28 @@ function appendTerminalOutput(td, chunk, maxBytes = 500 * 1024) {
   }
 }
 
+/** How many chat messages a tab keeps for `tab_read_output`, the newest. */
+const CHAT_LOG_MAX = 500;
+
+/**
+ * How much of one message's text the log keeps. The 500 above counts
+ * entries, not bytes, so without this one pasted log or one long answer
+ * would sit in memory for the life of the tab, and come back whole in
+ * every `tab_read_output` that reaches it.
+ */
+const CHAT_ENTRY_MAX = 16 * 1024;
+
+/** A message's text as the log keeps it: whole up to CHAT_ENTRY_MAX, then cut with a marker saying so. */
+function capChatText(text) {
+  if (text.length <= CHAT_ENTRY_MAX) return text;
+  let end = CHAT_ENTRY_MAX;
+  // Never split a surrogate pair: half an emoji is not a character.
+  const code = text.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  return `${text.slice(0, end)}
+[truncated: ${text.length - end} more characters not kept]`;
+}
+
 /**
  * Append a structured chat message to the in-memory log of a terminal.
  * @param {Object} td Terminal entry data.
@@ -577,9 +599,76 @@ function appendChatMessage(td, msg) {
     cursor,
     ts: Date.now(),
     role: msg.role || 'assistant',
-    content: typeof msg.content === 'string' ? msg.content : String(msg.content ?? ''),
+    content: capChatText(typeof msg.content === 'string' ? msg.content : String(msg.content ?? '')),
     ...(typeof msg.tokensUsed === 'number' ? { tokensUsed: msg.tokensUsed } : {}),
   });
+  if (td.chatMessages.length > CHAT_LOG_MAX) td.chatMessages.splice(0, td.chatMessages.length - CHAT_LOG_MAX);
+}
+
+/** The text an SDK message frame holds: its text blocks, joined; '' when it has none. */
+function chatTextOf(message) {
+  const content = message?.message?.content;
+  if (typeof content === 'string') return content.trim();
+  if (!Array.isArray(content)) return '';
+  return content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n').trim();
+}
+
+/**
+ * What a chat tab said or was told, logged for `tab_read_output` and for
+ * `tab_status`'s `lastMessageRole`. Both read the tab and nothing filled
+ * them: an agent reading another chat tab got `messages: []` whatever had
+ * been said in it, and had to look for the work elsewhere (git, the pull
+ * request). ChatView calls this with what is sent, what the main thread
+ * answers, and a restored tab's history. Empty text is not a message.
+ * @param {any} id the tab's terminal id
+ * @param {{ role: 'user'|'assistant', content: string, tokensUsed?: number }} msg
+ */
+function logChatMessage(id, msg) {
+  const td = id != null ? getTerminal(id) : null;
+  const content = typeof msg?.content === 'string' ? msg.content.trim() : '';
+  if (!td || !content) return;
+  appendChatMessage(td, { ...msg, content });
+  td.lastMessageRole = msg.role || 'assistant';
+}
+
+/**
+ * A restored tab's conversation so far, put in its log ahead of anything
+ * the tab was told or answered since it opened. The history fetch answers
+ * after the tab is up, so a `tab_send` can land first; appending the
+ * history then would put the past after the present.
+ *
+ * The cursors are dealt again in the log's new order, so they keep
+ * increasing down the list (a reader streams by cursor). A reader that
+ * already read those newer entries, inside that short window, gets them
+ * once more after the history: a repeat, never a gap.
+ *
+ * The transcript may already hold the first of those newer messages, if the
+ * CLI wrote it before the history was read; that copy is dropped.
+ * @param {any} id the tab's terminal id
+ * @param {Array<{ role: 'user'|'assistant', content: string }>} msgs oldest first
+ */
+function seedChatMessages(id, msgs) {
+  const td = id != null ? getTerminal(id) : null;
+  if (!td || !Array.isArray(msgs)) return;
+  const history = msgs
+    .map(m => ({ role: m?.role, content: typeof m?.content === 'string' ? m.content.trim() : '' }))
+    .filter(m => m.content);
+  // Nothing to put ahead: the cursors a reader already holds stay valid.
+  if (!history.length) return;
+  const newer = Array.isArray(td.chatMessages) ? td.chatMessages : [];
+  td.chatMessages = [];
+  for (const m of history) appendChatMessage(td, m);
+  const last = td.chatMessages[td.chatMessages.length - 1];
+  const first = newer[0];
+  if (last && first && last.role === first.role && last.content === first.content) td.chatMessages.pop();
+  for (const entry of newer) {
+    const cursor = (td.outputCursor || 0) + 1;
+    td.outputCursor = cursor;
+    td.chatMessages.push({ ...entry, cursor });
+  }
+  if (td.chatMessages.length > CHAT_LOG_MAX) td.chatMessages.splice(0, td.chatMessages.length - CHAT_LOG_MAX);
+  const tail = td.chatMessages[td.chatMessages.length - 1];
+  if (tail) td.lastMessageRole = tail.role;
 }
 
 /**
@@ -666,4 +755,8 @@ module.exports = {
   waitForAnyTabStatus,
   appendTerminalOutput,
   appendChatMessage,
+  chatTextOf,
+  logChatMessage,
+  seedChatMessages,
+  CHAT_ENTRY_MAX,
 };
