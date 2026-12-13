@@ -110,7 +110,7 @@ const tools = [
   },
   {
     name: 'terminal_create',
-    description: 'Open a new terminal tab in Claude Terminal for a project. Returns the newly created tab\'s stable `tabId` that can be passed to tab_send / tab_status / tab_close. When `skipPermissions` is omitted, the user\'s global setting is used (same behavior as creating a tab from the UI). A chat tab can be named, started on a first message and linked to a ticket in the same call (`name`, `prompt`, `ticket`), so a session you open is recognisable in the tab bar and already at work.',
+    description: 'Open a new terminal tab in Claude Terminal for a project. Returns the newly created tab\'s stable `tabId` that can be passed to tab_send / tab_status / tab_close. When `skipPermissions` is omitted, the user\'s global setting is used (same behavior as creating a tab from the UI). Called from a session that belongs to a topic (a group of sessions in the tab bar), the new tab joins that topic unless `topic` says otherwise, so the sessions you open to split or relaunch your work stay grouped with you; the result says which topic it joined. A chat tab can be named, started on a first message and linked to a ticket in the same call (`name`, `prompt`, `ticket`), so a session you open is recognisable in the tab bar and already at work.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -119,6 +119,10 @@ const tools = [
         name: { type: 'string', description: 'Name of the new tab, kept as given (the first message does not rename it)' },
         prompt: { type: 'string', description: 'First message the new Claude session starts with (chat mode only)' },
         ticket: { type: 'string', description: 'Key of the ticket the new session works on (e.g. "ENG-312"), looked up in the connected ticket trackers and linked to the session, as its Tickets tab would (chat mode only). A key no tracker knows leaves the tab open without it, and the result says so.' },
+        topic: {
+          type: 'string',
+          description: 'Which topic the new tab joins: "inherit" (default) for the calling session\'s own, "none" for no topic, or a topic name to join the open topic of that name or start a new one',
+        },
         skipPermissions: {
           type: 'boolean',
           description: 'Bypass Claude permission prompts for this tab (chat mode only). If omitted, the global user setting is applied.',
@@ -229,8 +233,10 @@ async function handle(name, args) {
       if (typeof args.name === 'string' && args.name.trim()) triggerPayload.name = args.name.trim().slice(0, 80);
       if (prompt) triggerPayload.prompt = prompt;
       if (ticket) triggerPayload.ticket = ticket;
+      if (typeof args.topic === 'string' && args.topic.trim()) triggerPayload.topic = args.topic.trim().slice(0, 80);
       // The calling tab, stamped by the app's hook (SessionCallerStamp): the
-      // brief reaches the new session as that session's message, not the user's.
+      // brief reaches the new session as that session's message, not the user's,
+      // and the new tab joins the caller's topic.
       // A session in a terminal tab has no stamp hook and can pass any
       // callerTabId: it can pose as another session, never as the user.
       if (typeof args.callerTabId === 'string' && args.callerTabId) triggerPayload.callerTabId = args.callerTabId;
@@ -248,6 +254,8 @@ async function handle(name, args) {
           mode,
           projectName: p.name || path.basename(p.path || ''),
           ...(typeof resp.skipPermissions === 'boolean' ? { skipPermissions: resp.skipPermissions } : {}),
+          topic: resp.topic || null,
+          ...(resp.topicNote ? { topicNote: resp.topicNote } : {}),
           ...(resp.ticket ? { ticket: resp.ticket } : {}),
           ...(resp.ticketNote ? { ticketNote: resp.ticketNote } : {}),
         }, null, 2));
