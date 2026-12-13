@@ -96,6 +96,7 @@ function createClient({ secret }) {
         states: STATES,
         labels: LABELS,
         facets: [{ id: 'repository', label: 'Repository', multi: true, options: REPOS }],
+        containers: REPOS.map((r) => ({ id: r.value, name: r.label })),
       };
     },
 
@@ -146,6 +147,17 @@ function createClient({ secret }) {
       return toIssue(row, rows);
     },
 
+    async createIssue({ title, description = null, containerId = null }) {
+      authed();
+      // A repository, as GitHub asks for one: never a guess between two.
+      const repo = containerId || (REPOS.length === 1 ? REPOS[0].value : null);
+      if (!REPOS.some((r) => r.value === repo)) throw trackerError('PROVIDER', 'A repository is required');
+      const number = Math.max(...rows.map((r) => r.number)) + 1;
+      const row = { number, title, state: 'open', repo, labels: [], assignee: null, author: ME.id, body: description || '', comments: [], updatedAt: new Date().toISOString() };
+      rows.push(row);
+      return toIssue(row, rows);
+    },
+
     async addComment(key, body) {
       authed();
       const row = find(key);
@@ -163,7 +175,7 @@ module.exports = {
   id: 'fake',
   name: 'Fake Tracker',
   auth: { type: 'apiKey', helpUrl: 'https://example.com/settings/tokens' },
-  capabilities: { priority: false, labels: true, estimate: false, comments: true, write: ['state', 'comment'] },
+  capabilities: { priority: false, labels: true, estimate: false, comments: true, write: ['state', 'comment', 'create'] },
   createClient,
   refs: {
     // knownKeys is empty for this tracker: its references carry no prefix.

@@ -294,6 +294,7 @@ describe('sanitizeMetadata', () => {
       states: [{ id: 's1', name: 'Todo', category: 'todo', color: '#E2E2E2', position: 2, containerId: 't1' }],
       labels: [{ id: 'l1', name: 'bug', color: '#ef4444' }],
       facets: [{ id: 'cycle', label: 'Cycle', options: [{ value: 'c1', label: 'Cycle 42' }] }],
+      containers: [{ id: 't1', name: 'Engineering (ENG)' }],
     });
     expect(problems).toEqual([]);
     expect(metadata).toEqual({
@@ -302,7 +303,15 @@ describe('sanitizeMetadata', () => {
       states: [{ id: 's1', name: 'Todo', category: 'todo', color: '#e2e2e2', position: 2, containerId: 't1' }],
       labels: [{ id: 'l1', name: 'bug', color: '#ef4444' }],
       facets: [{ id: 'cycle', label: 'Cycle', multi: true, options: [{ value: 'c1', label: 'Cycle 42', color: null }] }],
+      containers: [{ id: 't1', name: 'Engineering (ENG)' }],
     });
+  });
+
+  test('where a new ticket can go: an id and a name each, or it is left out', () => {
+    const { metadata, problems } = sanitizeMetadata({ containers: [{ id: 'r1', name: 'acme/app' }, { id: '', name: 'x' }, { id: 'r2' }, 'junk'] });
+    expect(metadata.containers).toEqual([{ id: 'r1', name: 'acme/app' }]);
+    expect(problems).toHaveLength(3);
+    expect(sanitizeMetadata({}).metadata.containers).toEqual([]);
   });
 
   test('rejects key prefixes the reference pattern could never match', () => {

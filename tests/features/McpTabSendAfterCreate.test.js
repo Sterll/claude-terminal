@@ -357,4 +357,19 @@ describe('the topic of the tab terminal_create opens', () => {
     expect(unknown.topic).toBeNull();
     expect(unknown.topicNote).toMatch(/only a chat session passes its topic on/);
   }, 15000);
+  test("a brief from the topic's pilot says so; from another session of the topic, it does not", async () => {
+    startApp();
+    const evals = { id: 'tp-evals', name: 'Evals', color: 'green' };
+    Object.assign(terminals.get(1), { topic: evals, topicRole: 'pilot', name: 'Evals' });
+    await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own', prompt: 'Run the nightly evals' });
+    expect(createdWith.at(-1).initialPrompt).toBe('<session-message sender="pilot" from="Evals" tab="tab-own">\nRun the nightly evals\n</session-message>');
+
+    // Sent elsewhere, the same pilot is one more session.
+    await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own', topic: 'none', prompt: 'Look at the logs' });
+    expect(createdWith.at(-1).initialPrompt).toBe('<session-message from="Evals" tab="tab-own">\nLook at the logs\n</session-message>');
+
+    delete terminals.get(1).topicRole;
+    await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own', prompt: 'Run them again' });
+    expect(createdWith.at(-1).initialPrompt).toBe('<session-message from="Evals" tab="tab-own">\nRun them again\n</session-message>');
+  }, 15000);
 });

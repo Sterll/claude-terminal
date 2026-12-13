@@ -494,7 +494,9 @@ mark.chat-search-hit.current {
 
 /* What another session sent this one (chat/sessionMessages.js), drawn apart
    from the user's prompts, which are pills: no bubble, a rule on the left, a
-   faint tint and a line that says who it is from, the text open under it. */
+   faint tint and a line that says who it is from, the text open under it. A
+   report to a topic's pilot (chat/relayedReports.js) is the same frame in
+   the accent, folded to its line. */
 .chat-relayed-report {
   --relayed-color: var(--info);
   width: fit-content;
@@ -508,6 +510,17 @@ mark.chat-search-hit.current {
 
 .chat-relayed-report + .chat-relayed-report {
   margin-top: 4px;
+}
+
+.chat-relayed-report[data-kind="done"],
+.chat-relayed-report[data-kind="ready"],
+.chat-relayed-report[data-kind="report"],
+.chat-relayed-report[data-kind="group"] {
+  --relayed-color: var(--accent);
+}
+
+.chat-relayed-report[data-kind="question"] {
+  --relayed-color: var(--warning);
 }
 
 .chat-relayed-report[data-failed="true"] {
@@ -575,7 +588,7 @@ mark.chat-search-hit.current {
   transition: transform 0.15s ease;
 }
 
-.chat-relayed-report[open] .chat-relayed-chevron {
+.chat-relayed-report[open] > summary .chat-relayed-chevron {
   transform: rotate(-90deg);
 }
 
@@ -590,8 +603,8 @@ mark.chat-search-hit.current {
   text-overflow: ellipsis;
 }
 
-.chat-relayed-report[open] .chat-relayed-from,
-.chat-relayed-report[open] .chat-relayed-title {
+.chat-relayed-report[open] > summary .chat-relayed-from,
+.chat-relayed-report[open] > summary .chat-relayed-title {
   white-space: normal;
 }
 
@@ -614,6 +627,46 @@ mark.chat-search-hit.current {
 .chat-relayed-title {
   flex: 0 1 auto;
   color: var(--text-primary);
+}
+
+/* Several reports in one message: one line saying how many of each kind,
+   the reports under it once opened, without a frame of their own. */
+.chat-relayed-tallies {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.chat-relayed-tally {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+}
+
+.chat-relayed-tally b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.chat-relayed-tally[data-kind="question"] {
+  color: var(--warning);
+}
+
+.chat-relayed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-relayed-list > .chat-relayed-report {
+  max-width: 100%;
+  padding-left: 10px;
+  background: none;
+}
+
+.chat-relayed-list > .chat-relayed-report + .chat-relayed-report {
+  margin-top: 0;
 }
 
 /* The body is markdown, typed like the chat's, without the pill around it. */
@@ -5167,6 +5220,15 @@ hr.chat-plan-separator {
   color: var(--warning);
 }
 
+/* Brought into view from the held reports' "Answer it" (chat/pilotReports.js). */
+.chat-reveal-flash {
+  animation: chat-reveal-flash 0.9s ease 2;
+}
+
+@keyframes chat-reveal-flash {
+  50% { box-shadow: 0 0 0 2px var(--accent); }
+}
+
 .chat-perm-card.perm-attention .chat-perm-actions {
   animation: perm-pulse 1.5s ease-in-out 3;
 }
@@ -7288,6 +7350,17 @@ button.session-tickets-state:hover { background: var(--bg-hover); }
 }
 .session-tickets-icon:hover { background: var(--bg-hover); color: var(--text-primary); }
 .session-tickets-icon svg { width: 14px; height: 14px; }
+/* The ticket's own session (services/TicketSessions.js): open, or being opened. */
+.session-tickets-has-session { color: var(--accent); }
+.session-tickets-opening::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--border-color);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
 
 .session-tickets-muted { color: var(--text-muted); }
 .session-tickets-empty {
@@ -7406,6 +7479,306 @@ button.session-tickets-state:hover { background: var(--bg-hover); }
 .session-tickets-recap-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .session-tickets-recap-actions .btn-sm { flex: none; }
 .session-tickets-recap-actions .session-tickets-muted { margin-left: auto; font-size: var(--font-xs); }
+
+/* ── What a topic's sessions reported to their pilot (chat/pilotReports.js) ── */
+
+/* Above the pilot's composer, flush with it like the wait banner under it:
+   the cards stacked over the composer share one edge. */
+.chat-pilot-reports {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.chat-pilot-reports[hidden] {
+  display: none;
+}
+
+.pilot-report {
+  /* What it is says its colour: found work asks something of the user, a
+     finished session hands over the next step. */
+  --report-color: var(--warning);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid var(--border-color);
+  border-left: 3px solid var(--report-color);
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+  font-size: var(--font-sm);
+}
+
+.pilot-report[data-open="true"] {
+  padding-bottom: 10px;
+}
+
+.pilot-report[data-kind="done"] {
+  --report-color: var(--success);
+}
+
+.pilot-report[data-kind="question"] {
+  --report-color: var(--info);
+}
+
+/* Ready, not landed: it waits on the pilot. */
+.pilot-report[data-kind="ready"] {
+  --report-color: var(--accent);
+}
+
+/* The held reports on one line: they wait on the pilot's open prompt, which
+   is what the line leads to. Unfolded, their cards under it. */
+.pilot-report-group {
+  --report-color: var(--info);
+}
+
+.pilot-report-group > .pilot-report-line .pilot-report-head {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.pilot-report-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 32px;
+}
+
+/* The older cards to act on, folded above the newest. */
+.pilot-report-others {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+
+.pilot-report-others:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* Folded, the whole card: who reported, its title, what settles it, the
+   chevron. Unfolded, the card's header. */
+.pilot-report-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pilot-report-summary {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.pilot-report-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--report-color) 14%, transparent);
+  color: var(--report-color);
+}
+
+.pilot-report-head {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+
+.pilot-report-head strong {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.pilot-report-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pilot-report[data-open="true"] > .pilot-report-line .pilot-report-title {
+  white-space: normal;
+}
+
+/* What settles the report in one click, on the folded line. */
+.pilot-report-quick {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 70%;
+}
+
+.pilot-report-quick .pilot-report-held {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pilot-report-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.pilot-report-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.pilot-report-toggle svg {
+  transition: transform 0.15s ease;
+}
+
+.pilot-report-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+/* Unfolded: the report, then what to do with it, in one column kept to a
+   width a line of text can still be read at on a wide window. Aligned on the
+   title, past the icon (22px) and its gap (10px). Every row in it is set in
+   the small size, so the ch below are the details' own. */
+.pilot-report-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: calc(32px + 90ch + 8px);
+  padding-left: 32px;
+  font-size: var(--font-xs);
+}
+
+/* The whole of it, scrolling past a few lines. The height is a whole number
+   of lines, so the last one shown is never cut through the middle, and the
+   text keeps clear of its scrollbar. */
+.pilot-report-details {
+  max-height: calc(1.5em * 9);
+  overflow-y: auto;
+  padding-right: 8px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+/* A done or ready report's links and proof line. */
+.pilot-report-proof {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* Handed to Claude here, waiting for the open prompt to be answered. */
+.pilot-report-held {
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-style: italic;
+}
+
+/* The last row: the user's buttons, on the right. */
+.pilot-report-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-color);
+}
+
+.pilot-report-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.pilot-report-btn {
+  font-size: var(--font-xs);
+  padding: 4px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pilot-report-btn:hover {
+  background: var(--bg-hover);
+}
+
+.pilot-report-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg-primary);
+  font-weight: 600;
+}
+
+.pilot-report-btn.primary:hover {
+  background: var(--accent-hover);
+}
+
+.pilot-report-btn[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A ticket and a session being made for the report: the step it is at, in
+   place of the folded line's button, and beside the disabled ones unfolded. */
+.pilot-report-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+
+.pilot-report-spinner {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid rgba(var(--accent-rgb), 0.25);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: chat-spin 0.7s linear infinite;
+}
 
 /* ── A conversation on hold until a date (chat/waitBanner.js) ─────────────── */
 

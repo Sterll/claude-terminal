@@ -151,7 +151,7 @@ describe('describeTrackers', () => {
       id: 'fake',
       name: 'Fake Tracker',
       auth: { type: 'apiKey', helpUrl: 'https://example.com/settings/tokens' },
-      capabilities: { priority: false, labels: true, estimate: false, comments: true, write: ['state', 'comment'] },
+      capabilities: { priority: false, labels: true, estimate: false, comments: true, write: ['state', 'comment', 'create'] },
     });
     expect(JSON.parse(JSON.stringify(desc))).toEqual(desc);
   });
@@ -159,6 +159,6 @@ describe('describeTrackers', () => {
   test('is a copy: the renderer cannot mutate an adapter through it', () => {
     const [desc] = describeTrackers([fake]);
     desc.capabilities.write.push('priority');
-    expect(fake.capabilities.write).toEqual(['state', 'comment']);
+    expect(fake.capabilities.write).toEqual(['state', 'comment', 'create']);
   });
 });

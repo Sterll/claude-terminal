@@ -96,6 +96,14 @@ function registerIssueTrackerHandlers() {
     }
   });
 
+  ipcMain.handle('issue-trackers:create-issue', async (_event, connectionId, input) => {
+    try {
+      return { ok: true, issue: await issueTrackers.createIssue(connectionId, input) };
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle('issue-trackers:add-comment', async (_event, connectionId, key, body) => {
     try {
       return { ok: true, comment: await issueTrackers.addComment(connectionId, key, body) };

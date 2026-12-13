@@ -34,6 +34,9 @@
  * @property {(key: string) => Promise<object>} getIssue        issue + description, comments, children
  * @property {(key: string, patch: object) => Promise<object>} [updateIssue]  required when write has state/assignee/priority
  * @property {(key: string, body: string) => Promise<object>} [addComment]    required when write has comment
+ * @property {(input: { title: string, description: string|null, containerId: string|null }) => Promise<object>} [createIssue]
+ *           required when write has create; resolves to the new issue. With no containerId the
+ *           adapter picks the only container there is, or rejects: it never guesses between several
  *
  * @typedef {object} TrackerRefs         pure functions, no network
  * @property {(text: string, knownKeys: string[]) => string[]} fromText
@@ -112,8 +115,9 @@ function validateTracker(def) {
 function requiredClientMethods(def) {
   const write = def?.capabilities?.write || [];
   const methods = [...BASE_CLIENT_METHODS];
-  if (write.some((f) => f !== 'comment')) methods.push('updateIssue');
+  if (write.some((f) => ['state', 'assignee', 'priority'].includes(f))) methods.push('updateIssue');
   if (write.includes('comment')) methods.push('addComment');
+  if (write.includes('create')) methods.push('createIssue');
   return methods;
 }
 

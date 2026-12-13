@@ -51,7 +51,9 @@
     "resumes": "Ela retoma na próxima mensagem que receber, dessa sessão ou sua.",
     "since": "desde {time}",
     "open": "Ver",
-    "openTitle": "Ir para {name}"
+    "openTitle": "Ir para {name}",
+    "question": "Aguardando a resposta de {name}",
+    "questionNoName": "Aguardando a resposta do seu piloto"
   },
   "sessionWait": {
     "until": "Em espera até {date}",
@@ -595,7 +597,8 @@
         "input": "Esperando sua resposta",
         "result": "Resultado para ler",
         "due": "A data chegou",
-        "dueTitled": "A data chegou: {title}"
+        "dueTitled": "A data chegou: {title}",
+        "report": "Relato a tratar"
       }
     },
     "views": {
@@ -1143,7 +1146,8 @@
       "draftIntro": "Trabalhe no ticket {key}. Aqui está:",
       "branchFailed": "Não foi feito o checkout da branch",
       "noProject": "Adicione um projeto primeiro: uma sessão roda em um projeto.",
-      "worktree": "No seu próprio worktree, em"
+      "worktree": "No seu próprio worktree, em",
+      "pilotTopic": "{name} (com sua piloto)"
     }
   },
   "settings": {
@@ -2719,7 +2723,18 @@
       "filterPlaceholder": "Filtrar por chave ou título",
       "filterAll": "Todos",
       "filterNone": "Nenhum ticket corresponde ao filtro.",
-      "filterClear": "Limpar o filtro"
+      "filterClear": "Limpar o filtro",
+      "openSession": "Abrir uma sessão para este ticket, no seu próprio worktree",
+      "showSession": "Mostrar sua sessão",
+      "openAll": "Abrir {count} sessões",
+      "openAllHint": "Cada ticket vinculado sem sessão ganha a sua, no seu próprio worktree, iniciada na hora",
+      "openAllTitle": "Abrir {count} sessões?",
+      "openAllMessage": "Cada ticket ganha sua própria sessão, no seu próprio worktree git, no tópico desta sessão, e começa a trabalhar na hora.",
+      "openAllNewTopic": "Você dá nome ao tópico delas em seguida, e esta sessão passa a ser a piloto dele.",
+      "openAllPilot": "Esta sessão passa a ser a piloto do seu tópico.",
+      "openAllConfirm": "Abrir",
+      "opened": "Sessões abertas: {count}",
+      "openFailed": "Não foi possível abrir uma sessão para {keys}"
     },
     "tabTickets": "Tickets",
     "mentionTickets": "Tickets",
@@ -3474,7 +3489,13 @@
     "closeTitle": "Fechar tópico",
     "closeMessage": "Fechar todas as sessões de “{name}” ({count})? O tópico termina com elas.",
     "closeWorking": "Ainda trabalhando: {count}.",
-    "closeConfirm": "Fechar tudo"
+    "closeConfirm": "Fechar tudo",
+    "pilot": "Sessão piloto: planeja o tópico e entrega suas partes às outras sessões",
+    "pilotOption": "Este tópico tem uma sessão piloto",
+    "pilotOptionHint": "Esta sessão planeja o tópico e recebe o que as outras sessões relatam. Ela recebe o nome do tópico, continua sendo um chat e fecha depois delas.",
+    "pilotStaysOpenTitle": "“{name}” continua aberta",
+    "pilotStaysOpen": "Uma sessão piloto fecha depois das sessões que conduz. Ainda abertas: {count}. Feche-as primeiro, ou feche o tópico inteiro.",
+    "pilotStaysChat": "Uma sessão piloto continua sendo um chat: os relatos das sessões que conduz só chegam a ela ali."
   },
   "tabs": {
     "topicMoveTo": "Mover para o tópico “{name}”",
@@ -3528,9 +3549,12 @@
         "permission": "Permissão: {tool}",
         "input": "Esperando sua resposta",
         "due": "A data chegou",
-        "dueTitled": "A data chegou: {title}"
+        "dueTitled": "A data chegou: {title}",
+        "report": "Relato a tratar"
       }
-    }
+    },
+    "topicMakePilot": "Tornar a piloto do tópico",
+    "topicStopPilot": "Deixar de pilotar"
   },
   "telemetry": {
     "noticeTitle": "A telemetria anônima está ativada",
@@ -6050,13 +6074,72 @@
     "added": "Projetos adicionados: {count}"
   },
   "ticketSessions": {
-    "worktreeFailed": "Não foi possível abrir o worktree do ticket"
+    "worktreeFailed": "Não foi possível abrir o worktree do ticket",
+    "unreadable": "Não foi possível ler o ticket {key}",
+    "hasSession": "{key} já tem uma sessão: {name}",
+    "worktreeBusy": "Já há uma sessão trabalhando em {dir}: {name}"
   },
   "sessionMessages": {
     "from": "De",
     "to": "Para",
     "notSent": "Não enviado",
     "otherSession": "outra sessão",
-    "otherTab": "outra aba"
+    "otherTab": "outra aba",
+    "fromPilot": "Piloto"
+  },
+  "pilotReports": {
+    "toast": {
+      "report": "{session} enviou algo ao piloto",
+      "done": "{session} pousou: {pilot} assume o próximo passo",
+      "ready": "{session} está pronta: {pilot} assume daqui",
+      "question": "{session} tem uma pergunta para você: {pilot} a faz"
+    },
+    "show": "Ver",
+    "relayed": {
+      "done": "Entregue",
+      "ready": "Pronto",
+      "question": "Pergunta",
+      "report": "Trabalho encontrado",
+      "group": "{count} relatos"
+    },
+    "head": {
+      "report": "De {session}, fora do seu próprio trabalho. O que o piloto faz com isso?",
+      "done": "{session} diz que seu trabalho pousou. O que o piloto deve fazer agora?",
+      "ready": "{session} diz que sua parte está pronta, ainda não entregue, e aguarda o piloto. O que o piloto deve fazer agora?",
+      "question": "{session} aguarda sua decisão. O Claude aqui pergunta a você e depois envia sua resposta"
+    },
+    "from": {
+      "report": "fora do seu próprio trabalho",
+      "done": "concluída",
+      "ready": "pronta, aguarda o piloto",
+      "question": "faz uma pergunta"
+    },
+    "more": "Ver mais",
+    "less": "Ver menos",
+    "held": "Ainda não enviado ao Claude: ele espera primeiro a sua resposta",
+    "heldGroup": "{count} relatos aguardam a sua resposta ao Claude",
+    "answerIt": "Responder",
+    "dismissAll": "Ignorar todos",
+    "others": "+{count} mais",
+    "sendToPilot": "Perguntar ao Claude aqui",
+    "nextStep": "Iniciar o próximo passo",
+    "dismiss": "Ignorar",
+    "failed": "Não foi possível: {error}",
+    "gone": "Este relato não existe mais",
+    "openSession": "Novo ticket e sessão",
+    "opened": "{key} criado, sua sessão está começando",
+    "openedFiled": "A sessão de {key} está começando",
+    "openFiledSession": "Abrir a sessão de {key}",
+    "sessionFailed": "{key} foi criado, mas sua sessão não abriu",
+    "noTracker": "Nenhum rastreador de tickets está conectado",
+    "severalTrackers": "Vários rastreadores de tickets estão conectados, e esta sessão não tem ticket que diga qual",
+    "containerNeeded": "Escolha para onde vai o ticket pelo botão do cartão",
+    "pickContainer": "Novo ticket em",
+    "createFailed": "O rastreador não criou o ticket",
+    "step": {
+      "ticket": "Criando o ticket…",
+      "worktree": "Criando o worktree…",
+      "session": "Iniciando a sessão…"
+    }
   }
 }

@@ -39,8 +39,12 @@ const PRIORITY_LEVELS = Object.freeze([0, 1, 2, 3, 4]);
  */
 const PRIORITY_NAMES = Object.freeze(['No priority', 'Urgent', 'High', 'Medium', 'Low']);
 
-/** What an adapter may declare writable in `capabilities.write`. */
-const WRITE_FIELDS = Object.freeze(['state', 'assignee', 'priority', 'comment']);
+/**
+ * What an adapter may declare writable in `capabilities.write`. `create` is a
+ * new ticket rather than a field: a title, a description, the container
+ * (team, repository) it goes in.
+ */
+const WRITE_FIELDS = Object.freeze(['state', 'assignee', 'priority', 'comment', 'create']);
 
 /** The "my issues" shortcuts of a query. */
 const MINE_FILTERS = Object.freeze(['assigned', 'created', 'subscribed']);
@@ -465,7 +469,7 @@ function sanitizeIssueDetail(raw, provider) {
  */
 function sanitizeMetadata(raw) {
   const problems = [];
-  const metadata = { keys: [], people: [], states: [], labels: [], facets: [] };
+  const metadata = { keys: [], people: [], states: [], labels: [], facets: [], containers: [] };
   if (!isObject(raw)) return { metadata, problems: ['metadata is not an object'] };
 
   const list = (name) => {
@@ -522,6 +526,15 @@ function sanitizeMetadata(raw) {
       else problems.push(`facets.${f.id}: an option needs a value and a label`);
     }
     metadata.facets.push({ id: f.id, label: cleanString(f.label, LIMITS.name), multi: f.multi !== false, options });
+  }
+
+  // Where a new ticket can go (a Linear team, a GitHub repository): what a
+  // tracker that creates tickets offers to choose from.
+  for (const c of list('containers')) {
+    const id = isObject(c) ? cleanId(c.id) : null;
+    const name = isObject(c) ? cleanString(c.name, LIMITS.name) : null;
+    if (id && name) metadata.containers.push({ id, name });
+    else problems.push('containers: an entry needs an id and a name');
   }
 
   return { metadata, problems };

@@ -45,13 +45,13 @@ test('creating answers the name typed and the colour picked', async () => {
   expect(selected()).toEqual(['orange']);
   expect(swatch('green').getAttribute('aria-pressed')).toBe('false');
   createBtn().click();
-  await expect(answer).resolves.toEqual({ name: 'Checkout', color: 'orange' });
+  await expect(answer).resolves.toEqual({ name: 'Checkout', color: 'orange', pilot: false });
 });
 
 test('Enter in the name creates it', async () => {
   const answer = showNewTopicDialog({ name: 'Billing', color: 'red' });
   nameInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  await expect(answer).resolves.toEqual({ name: 'Billing', color: 'red' });
+  await expect(answer).resolves.toEqual({ name: 'Billing', color: 'red', pilot: false });
 });
 
 test('a topic needs a name: Create waits for one', async () => {
@@ -63,7 +63,7 @@ test('a topic needs a name: Create waits for one', async () => {
   type('Auth');
   expect(createBtn().disabled).toBe(false);
   createBtn().click();
-  await expect(answer).resolves.toEqual({ name: 'Auth', color: 'blue' });
+  await expect(answer).resolves.toEqual({ name: 'Auth', color: 'blue', pilot: false });
 });
 
 test('cancelling, closing or Escape answers null', async () => {
@@ -80,4 +80,35 @@ test('cancelling, closing or Escape answers null', async () => {
   answer = showNewTopicDialog({ name: 'x', color: 'blue' });
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await expect(answer).resolves.toBeNull();
+});
+
+describe('the pilot, opt-in', () => {
+  const pilotBox = () => dialog().querySelector('#topic-new-pilot');
+
+  test('offered unticked to a tab that can pilot, with what a pilot does said under it', async () => {
+    const answer = showNewTopicDialog({ name: 'Checkout', color: 'blue', canPilot: true });
+    expect(pilotBox().type).toBe('checkbox');
+    expect(pilotBox().checked).toBe(false);
+    expect(dialog().querySelector('.topic-dialog-pilot label').textContent.trim()).toBe('This topic has a pilot');
+    const hint = dialog().querySelector('#topic-new-pilot-hint');
+    expect(pilotBox().getAttribute('aria-describedby')).toBe('topic-new-pilot-hint');
+    expect(hint.textContent).toContain('plans the topic and receives what its other sessions report');
+    // Left as offered, the topic only groups tabs.
+    createBtn().click();
+    await expect(answer).resolves.toEqual({ name: 'Checkout', color: 'blue', pilot: false });
+  });
+
+  test('ticked, the answer asks for a pilot', async () => {
+    const answer = showNewTopicDialog({ name: 'Checkout', color: 'blue', canPilot: true });
+    pilotBox().click();
+    nameInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await expect(answer).resolves.toEqual({ name: 'Checkout', color: 'blue', pilot: true });
+  });
+
+  test('not offered to a tab that cannot pilot, nor by default; nothing says the tab becomes one', () => {
+    showNewTopicDialog({ name: 'x', color: 'blue' });
+    expect(dialog().querySelector('.topic-dialog-pilot')).toBeNull();
+    expect(pilotBox()).toBeNull();
+    expect(dialog().textContent).not.toContain('pilot');
+  });
 });
