@@ -65,7 +65,7 @@ const { createSideTickets } = require('./chat/sideTickets');
 const ATTACHMENT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>';
 
 const { getSetting, setSetting, isNotificationsEnabled, settingsState } = require('../../state/settings.state');
-const { updateTerminal, getTerminal, logChatMessage, chatTextOf } = require('../../state/terminals.state');
+const { updateTerminal, getTerminal, logChatMessage, chatTextOf, seedChatMessages } = require('../../state/terminals.state');
 const { isTextEntry } = require('../../utils/focusGuard');
 const { saveTerminalSessions } = require('../../services/TerminalSessionService');
 
@@ -10229,6 +10229,8 @@ class ChatView extends BaseComponent {
       });
     }
 
+    // Read now, before anything this view sends or receives is logged.
+    const logEmptyAtOpen = terminalId != null && !getTerminal(terminalId)?.chatMessages?.length;
     fetchHistory(historyLimit).then(result => {
       if (destroyed) return;
       if (welcomeEl) welcomeEl.remove();
@@ -10255,11 +10257,17 @@ class ChatView extends BaseComponent {
       }
       oldestUserUuid = firstUserUuid(msgs);
       // A restored tab's conversation so far, for an agent reading it: what
-      // was said before the restart is in the transcript, not in memory.
-      if (terminalId != null && !getTerminal(terminalId)?.chatMessages?.length) {
-        for (const m of msgs) {
-          if (m.role === 'user' || (m.role === 'assistant' && m.type === 'text')) logChatMessage(terminalId, { role: m.role, content: m.text });
-        }
+      // was said before the restart is in the transcript, not in memory. Only
+      // when the log held nothing as this view opened: entries already there
+      // came from an earlier view of the same tab, which seeded it. Anything
+      // logged since (a tab_send that beat this fetch) is newer, so the
+      // history goes in ahead of it. A user line holds every resolved mention
+      // in full (a whole @project, a whole @file); `typedText` is what was
+      // typed, the only part the live path logs.
+      if (terminalId != null && logEmptyAtOpen) {
+        seedChatMessages(terminalId, msgs
+          .filter(m => m.role === 'user' || (m.role === 'assistant' && m.type === 'text'))
+          .map(m => ({ role: m.role, content: m.role === 'user' && typeof m.typedText === 'string' ? m.typedText : m.text })));
       }
 
       if (msgs.length === 0) {

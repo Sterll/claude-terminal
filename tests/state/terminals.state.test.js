@@ -34,6 +34,8 @@ const {
   appendChatMessage,
   chatTextOf,
   logChatMessage,
+  seedChatMessages,
+  CHAT_ENTRY_MAX,
 } = require('../../src/renderer/state/terminals.state');
 
 function resetState() {
@@ -745,11 +747,69 @@ describe('logChatMessage', () => {
     expect(td.lastMessageRole).toBe('assistant');
   });
 
+  test('one entry keeps at most CHAT_ENTRY_MAX characters, then says how much it left out', () => {
+    addTerminal(8, { mode: 'chat', tabId: 'tab-8' });
+    logChatMessage(8, { role: 'user', content: 'a'.repeat(CHAT_ENTRY_MAX) });
+    logChatMessage(8, { role: 'assistant', content: 'b'.repeat(CHAT_ENTRY_MAX + 500) });
+    const [whole, cut] = getTerminal(8).chatMessages;
+    expect(whole.content).toBe('a'.repeat(CHAT_ENTRY_MAX));
+    expect(cut.content).toBe(`${'b'.repeat(CHAT_ENTRY_MAX)}\n[truncated: 500 more characters not kept]`);
+  });
+
+  test('a cut never splits a surrogate pair', () => {
+    const td = {};
+    appendChatMessage(td, { role: 'assistant', content: 'a'.repeat(CHAT_ENTRY_MAX - 1) + '\u{1F600}' + 'tail' });
+    const kept = td.chatMessages[0].content.split('\n[truncated')[0];
+    expect(kept).toBe('a'.repeat(CHAT_ENTRY_MAX - 1));
+  });
+
   test('an SDK frame\'s text: its text blocks, nothing for a tool call', () => {
     expect(chatTextOf({ message: { content: [{ type: 'text', text: 'a' }, { type: 'tool_use', name: 'Bash' }, { type: 'text', text: 'b' }] } })).toBe('a\nb');
     expect(chatTextOf({ message: { content: [{ type: 'tool_use', name: 'Bash' }] } })).toBe('');
     expect(chatTextOf({ message: { content: ' plain ' } })).toBe('plain');
     expect(chatTextOf(null)).toBe('');
+  });
+});
+
+describe('seedChatMessages', () => {
+  test('puts the history ahead of what was logged since, cursors dealt again in order', () => {
+    addTerminal(9, { mode: 'chat', tabId: 'tab-9' });
+    logChatMessage(9, { role: 'user', content: 'Any news?' });
+    seedChatMessages(9, [
+      { role: 'user', content: 'Open the PR' },
+      { role: 'assistant', content: '  ' },
+      { role: 'assistant', content: 'PR #12 is open.' },
+    ]);
+    const td = getTerminal(9);
+    expect(td.chatMessages.map((m) => [m.role, m.content])).toEqual([['user', 'Open the PR'], ['assistant', 'PR #12 is open.'], ['user', 'Any news?']]);
+    const cursors = td.chatMessages.map((m) => m.cursor);
+    expect(cursors).toEqual([...cursors].sort((a, b) => a - b));
+    expect(td.lastMessageRole).toBe('user');
+  });
+
+  test('a newer message the transcript already holds is not logged twice', () => {
+    addTerminal(10, { mode: 'chat', tabId: 'tab-10' });
+    logChatMessage(10, { role: 'user', content: 'Any news?' });
+    seedChatMessages(10, [{ role: 'assistant', content: 'PR #12 is open.' }, { role: 'user', content: 'Any news?' }]);
+    expect(getTerminal(10).chatMessages.map((m) => m.content)).toEqual(['PR #12 is open.', 'Any news?']);
+  });
+
+  test('keeps the newest 500 overall, the newer entries first to stay', () => {
+    addTerminal(11, { mode: 'chat', tabId: 'tab-11' });
+    logChatMessage(11, { role: 'user', content: 'live' });
+    seedChatMessages(11, Array.from({ length: 600 }, (_, i) => ({ role: 'assistant', content: `h${i}` })));
+    const td = getTerminal(11);
+    expect(td.chatMessages).toHaveLength(500);
+    expect(td.chatMessages[0].content).toBe('h101');
+    expect(td.chatMessages.at(-1).content).toBe('live');
+  });
+
+  test('an unknown tab or no history leaves everything as it was', () => {
+    addTerminal(12, { mode: 'chat', tabId: 'tab-12' });
+    logChatMessage(12, { role: 'user', content: 'live' });
+    seedChatMessages(12, []);
+    seedChatMessages(99, [{ role: 'user', content: 'nobody' }]);
+    expect(getTerminal(12).chatMessages.map((m) => [m.content, m.cursor])).toEqual([['live', 1]]);
   });
 });
 

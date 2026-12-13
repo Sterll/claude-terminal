@@ -31,7 +31,8 @@ function makeApi(listeners, calls, history) {
         return () => {};
       }
       calls.push({ ns, method, args });
-      if (ns === 'chat' && method === 'loadHistory') return Promise.resolve({ success: true, messages: history });
+      // `history` may be a promise, for a fetch that answers late.
+      if (ns === 'chat' && method === 'loadHistory') return Promise.resolve(history).then((messages) => ({ success: true, messages }));
       return Promise.resolve({ success: true, messages: [] });
     },
   }) });
@@ -107,5 +108,59 @@ describe('a chat tab read by another agent', () => {
       ['user', 'Open the pull request for the export.'],
       ['assistant', 'PR #12 is open, CI green.'],
     ]);
+  });
+
+  test('a restored prompt is what was typed, not the files its mentions put in', async () => {
+    const file = 'export const x = 1;\n'.repeat(2000);
+    await mount({
+      options: { resumeSessionId: 'cli-12' },
+      history: [
+        // How the history parser hands back a prompt sent with an @file.
+        { role: 'user', text: `[Context: @file src/export.js]\n${file}\nWhy is the export slow?`, typedText: 'Why is the export slow?' },
+        { role: 'assistant', type: 'text', text: 'The loop reads the file twice.' },
+      ],
+    });
+    await jest.advanceTimersByTimeAsync(50);
+    expect(log()).toEqual([
+      ['user', 'Why is the export slow?'],
+      ['assistant', 'The loop reads the file twice.'],
+    ]);
+  });
+
+  test('a message that beats the history fetch stays after the history', async () => {
+    let answer;
+    const history = new Promise((resolve) => { answer = resolve; });
+    await mount({ options: { resumeSessionId: 'cli-12' }, history });
+    view.sendMessage('Any news on the export?', [], [], { background: true });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(log()).toEqual([['user', 'Any news on the export?']]);
+
+    answer([
+      { role: 'user', text: 'Open the pull request for the export.' },
+      { role: 'assistant', type: 'text', text: 'PR #12 is open, CI green.' },
+    ]);
+    await jest.advanceTimersByTimeAsync(50);
+    expect(log()).toEqual([
+      ['user', 'Open the pull request for the export.'],
+      ['assistant', 'PR #12 is open, CI green.'],
+      ['user', 'Any news on the export?'],
+    ]);
+    const cursors = state.getTerminal('t1').chatMessages.map((m) => m.cursor);
+    expect(cursors).toEqual([...cursors].sort((a, b) => a - b));
+    expect(state.getTerminal('t1').lastMessageRole).toBe('user');
+  });
+
+  test('one huge prompt or answer is kept cut, with a marker, not whole', async () => {
+    await mount();
+    view.sendMessage('x'.repeat(200000), [], [], { background: true });
+    await jest.advanceTimersByTimeAsync(0);
+    frame({ type: 'assistant', message: { id: 'm9', content: [{ type: 'text', text: 'y'.repeat(200000) }] } });
+    await jest.advanceTimersByTimeAsync(0);
+    const entries = state.getTerminal('t1').chatMessages;
+    expect(entries.map((m) => m.role)).toEqual(['user', 'assistant']);
+    for (const entry of entries) {
+      expect(entry.content.length).toBeLessThan(state.CHAT_ENTRY_MAX + 100);
+      expect(entry.content).toMatch(/\[truncated: \d+ more characters not kept\]$/);
+    }
   });
 });
