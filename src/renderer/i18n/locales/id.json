@@ -1146,7 +1146,8 @@
       "draftIntro": "Kerjakan tiket {key}. Ini isinya:",
       "branchFailed": "Gagal pindah ke branch",
       "noProject": "Tambahkan proyek terlebih dahulu: sesi berjalan di dalam proyek.",
-      "worktree": "Di worktree-nya sendiri, pada"
+      "worktree": "Di worktree-nya sendiri, pada",
+      "pilotTopic": "{name} (dengan pilotnya)"
     }
   },
   "settings": {
@@ -2722,7 +2723,18 @@
       "filterPlaceholder": "Filter menurut kunci atau judul",
       "filterAll": "Semua",
       "filterNone": "Tidak ada tiket yang cocok dengan filter.",
-      "filterClear": "Hapus filter"
+      "filterClear": "Hapus filter",
+      "openSession": "Buka sesi untuk tiket ini, di worktree-nya sendiri",
+      "showSession": "Tampilkan sesinya",
+      "openAll": "Buka {count} sesi",
+      "openAllHint": "Setiap tiket tertaut tanpa sesi mendapat sesinya sendiri, di worktree-nya sendiri, langsung dimulai",
+      "openAllTitle": "Buka {count} sesi?",
+      "openAllMessage": "Setiap tiket mendapat sesinya sendiri, di worktree git-nya sendiri, di topik sesi ini, dan langsung mulai bekerja.",
+      "openAllNewTopic": "Anda memberi nama topiknya setelah ini, dan sesi ini menjadi pilotnya.",
+      "openAllPilot": "Sesi ini menjadi pilot topiknya.",
+      "openAllConfirm": "Buka",
+      "opened": "Sesi dibuka: {count}",
+      "openFailed": "Tidak dapat membuka sesi untuk {keys}"
     },
     "tabTickets": "Tiket",
     "mentionTickets": "Tiket",
@@ -6062,7 +6074,10 @@
     "added": "Proyek ditambahkan: {count}"
   },
   "ticketSessions": {
-    "worktreeFailed": "Tidak dapat membuka worktree tiket"
+    "worktreeFailed": "Tidak dapat membuka worktree tiket",
+    "unreadable": "Tiket {key} tidak dapat dibaca",
+    "hasSession": "{key} sudah punya sesi: {name}",
+    "worktreeBusy": "Sudah ada sesi yang bekerja di {dir}: {name}"
   },
   "sessionMessages": {
     "from": "Dari",
@@ -6110,6 +6125,21 @@
     "nextStep": "Mulai langkah berikutnya",
     "dismiss": "Abaikan",
     "failed": "Tidak bisa dilakukan: {error}",
-    "gone": "Laporan ini sudah tidak ada"
+    "gone": "Laporan ini sudah tidak ada",
+    "openSession": "Tiket dan sesi baru",
+    "opened": "{key} dibuat, sesinya sedang dimulai",
+    "openedFiled": "Sesi untuk {key} sedang dimulai",
+    "openFiledSession": "Buka sesi untuk {key}",
+    "sessionFailed": "{key} sudah dibuat, tetapi sesinya tidak terbuka",
+    "noTracker": "Tidak ada pelacak tiket yang terhubung",
+    "severalTrackers": "Beberapa pelacak tiket terhubung, dan sesi ini tidak punya tiket yang menunjukkan yang mana",
+    "containerNeeded": "Pilih tujuan tiket dari tombol di kartu",
+    "pickContainer": "Tiket baru di",
+    "createFailed": "Pelacak tidak membuat tiketnya",
+    "step": {
+      "ticket": "Membuat tiket…",
+      "worktree": "Membuat worktree…",
+      "session": "Memulai sesi…"
+    }
   }
 }

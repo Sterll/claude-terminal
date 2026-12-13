@@ -7350,6 +7350,17 @@ button.session-tickets-state:hover { background: var(--bg-hover); }
 }
 .session-tickets-icon:hover { background: var(--bg-hover); color: var(--text-primary); }
 .session-tickets-icon svg { width: 14px; height: 14px; }
+/* The ticket's own session (services/TicketSessions.js): open, or being opened. */
+.session-tickets-has-session { color: var(--accent); }
+.session-tickets-opening::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--border-color);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
 
 .session-tickets-muted { color: var(--text-muted); }
 .session-tickets-empty {
@@ -7740,6 +7751,33 @@ button.session-tickets-state:hover { background: var(--bg-hover); }
 
 .pilot-report-btn.primary:hover {
   background: var(--accent-hover);
+}
+
+.pilot-report-btn[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A ticket and a session being made for the report: the step it is at, in
+   place of the folded line's button, and beside the disabled ones unfolded. */
+.pilot-report-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+
+.pilot-report-spinner {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid rgba(var(--accent-rgb), 0.25);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: chat-spin 0.7s linear infinite;
 }
 
 /* ── A conversation on hold until a date (chat/waitBanner.js) ─────────────── */

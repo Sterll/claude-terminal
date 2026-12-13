@@ -640,6 +640,8 @@ class ChatView extends BaseComponent {
     // A fork is a new session: it starts provisional too and copies its parent's links.
     initialKey: (!forkSession && resumeSessionId) || `tab:${terminalId ?? Math.random().toString(36).slice(2, 10)}`,
     parentKey: forkSession ? resumeSessionId : null,
+    // A session per ticket, handed out from this one (services/TicketSessions.js).
+    ticketSessions: terminalId != null ? require('../../services/TicketSessions').forTab(() => terminalId) : null,
     getProjectId: () => project?.id || null,
     onAvailable: () => {
       ticketsTabBtn.hidden = false;

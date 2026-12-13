@@ -64,6 +64,7 @@ function load() {
 const REPORT_TOOL = 'mcp__claude-terminal__pilot_report';
 const reportHook = (hooks) => hooks.PreToolUse.find((m) => m.matcher === '^mcp__.+__pilot_report$').hooks[0];
 const askHook = (hooks) => hooks.PreToolUse.find((m) => m.matcher === 'AskUserQuestion').hooks[0];
+const ticketHook = (hooks) => hooks.PreToolUse.find((m) => m.matcher === '^mcp__.+__.*(?:[Ii]ssue|[Tt]icket)$').hooks[0];
 
 test('a tab\'s session gets the hooks; a session without a tab does not', async () => {
   const { service, query } = load();
@@ -134,6 +135,49 @@ test('a report naming a topic: the name goes to the renderer with the question',
   expect(q.data).toMatchObject({ tabId: 't-loose', topic: 'Billing revamp' });
   service.resolveChildQuery(q.data.requestId, null);
   expect(await pending).toBeNull();
+});
+
+test('a ticket filed after the user answered the session\'s question goes through; after a permission granted, it goes to the pilot', async () => {
+  const { service, query, sent } = load();
+  const LINEAR = 'mcp__claude_ai_Linear__save_issue';
+  const TICKET = { title: 'Retry banner hides the error code', description: 'Found while testing the checkout flow.' };
+  const QUESTION = { questions: [{ question: 'File a ticket for the retry banner?', options: [{ label: 'File it (Recommended)' }, { label: 'Not now' }] }] };
+  const ANSWER = { behavior: 'allow', updatedInput: { ...QUESTION, answers: { 'File a ticket for the retry banner?': 'File it (Recommended)' } } };
+  const hookOf = async (sessionId, tabId) => {
+    await service.startSession({ cwd: dir, prompt: 'hi', sessionId, tabId });
+    return ticketHook(query.mock.calls.at(-1)[0].options.hooks);
+  };
+  const askedRequest = () => sent.filter((e) => e.channel === 'chat-permission-request').pop().data.requestId;
+  const childQueries = () => sent.filter((e) => e.channel === 'chat-pilot-child-query');
+
+  // The user answers in the tab: the ticket is theirs, and the pilot is not even asked about.
+  const file = await hookOf('s1', 't-12');
+  const answered = service._handlePermission('s1', 'AskUserQuestion', QUESTION, {});
+  expect(service.resolvePermission(askedRequest(), ANSWER)).toBe(true);
+  await expect(answered).resolves.toEqual(ANSWER);
+  expect(await file({ tool_name: LINEAR, tool_input: TICKET })).toEqual({});
+  expect(childQueries()).toHaveLength(0);
+  expect(sent.find((e) => e.channel === 'chat-pilot-report')).toBeUndefined();
+
+  // The next message reaching the session takes that back.
+  await service.sendMessage('s1', 'Go on');
+  const again = file({ tool_name: LINEAR, tool_input: TICKET });
+  await new Promise((r) => setImmediate(r));
+  service.resolveChildQuery(childQueries().pop().data.requestId, { pilot: 'Checkout plan' });
+  expect((await again).hookSpecificOutput.permissionDecision).toBe('deny');
+
+  // A permission granted is not a question answered.
+  const fileTool = await hookOf('s2', 't-14');
+  service._handlePermission('s2', 'Bash', { command: 'ls' }, {});
+  service.resolvePermission(askedRequest(), { behavior: 'allow', updatedInput: { command: 'ls' } });
+  const pending = fileTool({ tool_name: LINEAR, tool_input: TICKET });
+  await new Promise((r) => setImmediate(r));
+  service.resolveChildQuery(childQueries().pop().data.requestId, { pilot: 'Checkout plan' });
+  expect((await pending).hookSpecificOutput.permissionDecision).toBe('deny');
+  expect(sent.filter((e) => e.channel === 'chat-pilot-report').map((e) => e.data)).toEqual([
+    { tabId: 't-12', report: { kind: 'report', title: TICKET.title, details: TICKET.description } },
+    { tabId: 't-14', report: { kind: 'report', title: TICKET.title, details: TICKET.description } },
+  ]);
 });
 
 test('a question sent through the pilot: the tab\'s own AskUserQuestion is refused, and its prose wait left alone, until a message reaches the session', async () => {

@@ -1146,7 +1146,8 @@
       "draftIntro": "处理工单 {key}。内容如下：",
       "branchFailed": "无法切换到该分支",
       "noProject": "请先添加项目：会话需要在项目中运行。",
-      "worktree": "在独立的工作树中，分支"
+      "worktree": "在独立的工作树中，分支",
+      "pilotTopic": "{name}（含领航会话）"
     }
   },
   "settings": {
@@ -2722,7 +2723,18 @@
       "filterPlaceholder": "按编号或标题筛选",
       "filterAll": "全部",
       "filterNone": "没有符合筛选条件的工单。",
-      "filterClear": "清除筛选"
+      "filterClear": "清除筛选",
+      "openSession": "为此工单打开会话，在其独立的工作树中",
+      "showSession": "显示其会话",
+      "openAll": "打开 {count} 个会话",
+      "openAllHint": "每个没有会话的已关联工单都会获得自己的会话，在独立的工作树中，立即开始",
+      "openAllTitle": "打开 {count} 个会话？",
+      "openAllMessage": "每个工单都会在此会话的主题中获得自己的会话，位于独立的 git 工作树中，并立即开始工作。",
+      "openAllNewTopic": "接下来由你为它们的主题命名，此会话将成为该主题的领航会话。",
+      "openAllPilot": "此会话将成为其主题的领航会话。",
+      "openAllConfirm": "打开",
+      "opened": "已打开的会话：{count}",
+      "openFailed": "无法为 {keys} 打开会话"
     },
     "tabTickets": "工单",
     "mentionTickets": "工单",
@@ -6062,7 +6074,10 @@
     "added": "已添加项目：{count}"
   },
   "ticketSessions": {
-    "worktreeFailed": "无法打开工单的工作树"
+    "worktreeFailed": "无法打开工单的工作树",
+    "unreadable": "无法读取工单 {key}",
+    "hasSession": "{key} 已有会话：{name}",
+    "worktreeBusy": "已有会话在 {dir} 中工作：{name}"
   },
   "sessionMessages": {
     "from": "来自",
@@ -6110,6 +6125,21 @@
     "nextStep": "开始下一步",
     "dismiss": "忽略",
     "failed": "无法完成：{error}",
-    "gone": "此汇报已不存在"
+    "gone": "此汇报已不存在",
+    "openSession": "新建工单和会话",
+    "opened": "已创建 {key}，其会话正在启动",
+    "openedFiled": "{key} 的会话正在启动",
+    "openFiledSession": "打开 {key} 的会话",
+    "sessionFailed": "已创建 {key}，但其会话未能打开",
+    "noTracker": "未连接任何工单系统",
+    "severalTrackers": "已连接多个工单系统，而此会话没有工单可说明使用哪一个",
+    "containerNeeded": "请从卡片的按钮选择工单的去处",
+    "pickContainer": "新建工单于",
+    "createFailed": "工单系统未创建该工单",
+    "step": {
+      "ticket": "正在创建工单…",
+      "worktree": "正在创建工作树…",
+      "session": "正在启动会话…"
+    }
   }
 }

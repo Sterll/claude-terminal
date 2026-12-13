@@ -438,4 +438,18 @@ describe('saving a tab topic', () => {
     expect(orphan.pilotReports).toEqual([found]);
     expect(none).not.toHaveProperty('pilotReports');
   });
+
+  test('the ticket a session opened for one works on is saved with its tracker connection', async () => {
+    terminalsState.set({
+      terminals: new Map([
+        ['chat-a', { project, mode: 'chat', topic: { id: 'topic-1', name: 'Export' }, topicRole: 'pilot' }],
+        ['chat-b', { project, mode: 'chat', topic: { id: 'topic-1', name: 'Export' }, ticketRef: 'fake:DEMO-12', ticketConnectionId: 'c1' }],
+      ]),
+      activeTerminal: 'chat-a',
+    });
+    await service.saveTerminalSessionsImmediate();
+    const [pilot, worker] = savedFile().projects.p1.tabs;
+    expect(pilot).not.toHaveProperty('ticketRef');
+    expect(worker).toMatchObject({ ticketRef: 'fake:DEMO-12', ticketConnectionId: 'c1' });
+  });
 });

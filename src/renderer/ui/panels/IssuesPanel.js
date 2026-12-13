@@ -691,7 +691,8 @@ function openStart(anchor) {
   }
   const ordered = projects.slice().sort((a, b) => (b.id === openedProjectId) - (a.id === openedProjectId));
   const started = startedStateFor(issue);
-  // Its own topic, none, or one already open, to work beside it.
+  // Its own topic, none, or one already open, to work beside it: a pilot's
+  // first, whose sessions report to it.
   const own = ticketTopic(state.connection.id, issue);
   const openTopics = deps.getTopics?.() || [];
   const topics = openTopics.filter((tp) => tp.id !== own?.id);
@@ -710,7 +711,7 @@ function openStart(anchor) {
       <select class="issues-start-topic">
         <option value=":own" data-choice="own">${escapeHtml(t('tickets.start.ownTopic', { name: own?.name || issue.key }))}</option>
         <option value=":none" data-choice="none">${escapeHtml(t('topics.noTopic'))}</option>
-        ${topics.map((tp) => `<option value="${escapeHtml(tp.id)}" data-choice="topic">${escapeHtml(tp.name)}</option>`).join('')}
+        ${topics.map((tp) => `<option value="${escapeHtml(tp.id)}" data-choice="topic">${escapeHtml(tp.hasPilot ? t('tickets.start.pilotTopic', { name: tp.name }) : tp.name)}</option>`).join('')}
       </select>
     </label>
     <label class="issues-start-check"><input type="checkbox" class="issues-start-worktree" checked>

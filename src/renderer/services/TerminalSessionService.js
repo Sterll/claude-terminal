@@ -183,6 +183,9 @@ function _snapshotSessions() {
       // Whether its name is locked by piloting rather than by the user, so
       // Stop piloting after a restart still gives it back to the AI naming.
       ...(td.topic && td.topicRole === 'pilot' && td.pilotNameLock ? { pilotNameLock: true } : {}),
+      // The ticket a session opened for one works on, and its tracker
+      // connection (services/TicketSessions.js).
+      ...(td.ticketRef ? { ticketRef: td.ticketRef, ticketConnectionId: td.ticketConnectionId || null } : {}),
       // Reports its topic's sessions sent up and nobody has dealt with yet,
       // held ones included: those have not reached the pilot's conversation
       // (services/PilotReports.js).

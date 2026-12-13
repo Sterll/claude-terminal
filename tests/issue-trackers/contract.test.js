@@ -138,6 +138,22 @@ describe.each(adapters.map((def) => [def.id, def]))('%s adapter', (id, def) => {
     expect(issue.key).toBe(target.key);
   });
 
+  test('createIssue returns a clean new ticket, in the container asked for', async () => {
+    if (!def.capabilities.write.includes('create')) return;
+    expect(metadata.containers.length).toBeGreaterThan(0);
+    const container = metadata.containers[metadata.containers.length - 1];
+    const { issue, problems } = sanitizeIssue(await client.createIssue({ title: 'Made from a session', description: 'What it is about.', containerId: container.id }), id);
+    expect(problems).toEqual([]);
+    expect(issue.title).toBe('Made from a session');
+    const detail = sanitizeIssueDetail(await client.getIssue(issue.key), id).issue;
+    expect(detail.description).toBe('What it is about.');
+  });
+
+  test('createIssue never guesses between several containers', async () => {
+    if (!def.capabilities.write.includes('create') || metadata.containers.length < 2) return;
+    await expect(client.createIssue({ title: 'Where does it go?', description: null, containerId: null })).rejects.toMatchObject({ code: 'PROVIDER' });
+  });
+
   test('addComment returns a clean comment', async () => {
     if (!def.capabilities.write.includes('comment')) return;
     const { comment, problems } = sanitizeComment(await client.addComment(issues[0].key, 'Linked from Claude Terminal.'));

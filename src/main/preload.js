@@ -811,6 +811,7 @@ contextBridge.exposeInMainWorld('electron_api', {
     getIssue: (connectionId, key) => ipcRenderer.invoke('issue-trackers:get-issue', connectionId, key),
     updateIssue: (connectionId, key, patch) => ipcRenderer.invoke('issue-trackers:update-issue', connectionId, key, patch),
     addComment: (connectionId, key, body) => ipcRenderer.invoke('issue-trackers:add-comment', connectionId, key, body),
+    createIssue: (connectionId, input) => ipcRenderer.invoke('issue-trackers:create-issue', connectionId, input),
     // A tracker connected, disconnected or re-checked: what connections() said is stale.
     onConnectionsChanged: createListener('issue-trackers-changed'),
   },

@@ -2267,9 +2267,11 @@ class TerminalManager extends BaseComponent {
 
   /**
    * Put back what a saved tab held as its topic's pilot: the role, and the
-   * reports still waiting on its card (services/PilotReports.js).
+   * reports still waiting on its card (services/PilotReports.js). And for a
+   * session opened for a ticket, the ticket it works on, which its pilot's
+   * Tickets tab and its reports read (services/TicketSessions.js).
    * @param {string|number} id the restored tab
-   * @param {{ topic?: Object, topicRole?: string, pilotReports?: Array }} saved its saved entry
+   * @param {{ topic?: Object, topicRole?: string, pilotReports?: Array, ticketRef?: string, ticketConnectionId?: string }} saved its saved entry
    */
   restorePilot(id, saved) {
     if (!saved || !getTerminal(id)) return;
@@ -2277,6 +2279,7 @@ class TerminalManager extends BaseComponent {
       updateTerminal(id, { pilotNameLock: true });
     }
     if (Array.isArray(saved.pilotReports) && saved.pilotReports.length) updateTerminal(id, { pilotReports: saved.pilotReports });
+    if (typeof saved.ticketRef === 'string' && saved.ticketRef) updateTerminal(id, { ticketRef: saved.ticketRef, ticketConnectionId: saved.ticketConnectionId || null });
   }
 
   /** A topic's pilot tab id, or null. */

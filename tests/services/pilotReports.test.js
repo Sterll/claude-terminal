@@ -12,6 +12,7 @@ jest.mock('../../src/renderer/ui/components/TerminalManager', () => ({
 }));
 jest.mock('../../src/renderer/ui/components/Toast', () => ({ showToast: jest.fn() }));
 jest.mock('../../src/renderer/services/TerminalSessionService', () => ({ saveTerminalSessions: jest.fn() }));
+jest.mock('../../src/renderer/services/TicketSessions', () => ({ launch: jest.fn(async () => ({ id: 300, dir: '/code/acme-demo-20', branch: 'demo-20' })) }));
 
 const Reports = require('../../src/renderer/services/PilotReports');
 const { createPilotReports, actionsFor } = require('../../src/renderer/ui/components/chat/pilotReports');
@@ -569,5 +570,334 @@ describe('the stack over the pilot\'s composer stays short', () => {
     expect(others()).toBeNull();
     expect(shown()).toEqual(['F3', 'F4', 'F5', 'F6']);
     cards.destroy();
+  });
+});
+
+describe('a ticket and a session for found work', () => {
+  const TicketSessions = require('../../src/renderer/services/TicketSessions');
+  const projects = require('../../src/renderer/state/projects.state');
+  const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+  const cardsOn = () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const cards = createPilotReports({ hostEl: host, getTerminalId: () => 1 });
+    return { host, done: () => { cards.destroy(); host.remove(); } };
+  };
+  const oneTeam = () => api.issueTrackers.metadata.mockResolvedValue({ ok: true, metadata: { containers: [{ id: 'team-web', name: 'Web' }] } });
+
+  beforeEach(() => {
+    projects.projectsState.set({ projects: [project], folders: [], rootOrder: [] });
+    // The session on DEMO-12 was opened for it (services/TicketSessions.js).
+    updateTerminal(2, { name: 'DEMO-12 Fix the export', ticketRef: 'fake:DEMO-12', ticketConnectionId: 'c1' });
+    api.issueTrackers = {
+      // One tracker connected, which can file tickets.
+      connections: jest.fn(async () => ({ ok: true, connections: [{ id: 'c1', provider: 'fake', available: true }] })),
+      providers: jest.fn(async () => ({ ok: true, providers: [{ id: 'fake', capabilities: { write: ['state', 'comment', 'create'] } }] })),
+      // Several teams; DEMO-12, the reporting session's ticket, is in Mobile,
+      // which is not the first of them.
+      metadata: jest.fn(async () => ({ ok: true, metadata: { containers: [{ id: 'team-web', name: 'Web' }, { id: 'team-mobile', name: 'Mobile' }] } })),
+      getIssue: jest.fn(async (_c, key) => ({ ok: true, issue: { key, ref: `fake:${key}`, container: { id: 'team-mobile', name: 'Mobile' } } })),
+      createIssue: jest.fn(async (_c, input) => ({ ok: true, issue: { key: 'DEMO-20', ref: 'fake:DEMO-20', title: input.title } })),
+    };
+  });
+
+  afterEach(() => { require('../../src/renderer/ui/components/ContextMenu').hideContextMenu(); });
+
+  test('in the reporting session\'s tracker and its ticket\'s team, then a session on it in the pilot\'s topic, its brief sent', async () => {
+    const { entry } = Reports.deliver({ tabId: 't-12', report: REPORT });
+    expect(entry.from).toMatchObject({ ticket: 'DEMO-12', connectionId: 'c1' });
+    const res = await Reports.openSession(1, entry.id);
+    expect(api.issueTrackers.getIssue).toHaveBeenCalledWith('c1', 'DEMO-12');
+    expect(api.issueTrackers.createIssue).toHaveBeenCalledWith('c1', { title: REPORT.title, description: 'src/date.js:40\n\nFound by the session working on DEMO-12.', containerId: 'team-mobile' });
+    // Nothing to choose from: the workspace's teams are never read.
+    expect(api.issueTrackers.metadata).not.toHaveBeenCalled();
+    expect(TicketSessions.launch).toHaveBeenCalledWith({
+      project, topic, connectionId: 'c1', ref: 'fake:DEMO-20', issue: expect.objectContaining({ key: 'DEMO-20' }),
+      send: true, background: true, onStep: expect.any(Function),
+    });
+    expect(res).toMatchObject({ issue: { key: 'DEMO-20' }, id: 300 });
+    expect(getTerminal(1).pilotReports).toEqual([]);
+  });
+
+  test('a tracker that refuses keeps the report, and opens nothing', async () => {
+    api.issueTrackers.createIssue.mockResolvedValueOnce({ ok: false, error: 'A ticket needs a title' });
+    const { entry } = Reports.deliver({ tabId: 't-12', report: REPORT });
+    await expect(Reports.openSession(1, entry.id)).rejects.toThrow('A ticket needs a title');
+    expect(TicketSessions.launch).not.toHaveBeenCalled();
+    expect(getTerminal(1).pilotReports).toHaveLength(1);
+  });
+
+  test('when the reporting ticket cannot be read, no ticket lands in a team picked by default', async () => {
+    api.issueTrackers.getIssue.mockResolvedValue({ ok: false, error: 'Network error' });
+    const { entry } = Reports.deliver({ tabId: 't-12', report: REPORT });
+    await expect(Reports.openSession(1, entry.id)).rejects.toThrow('Ticket DEMO-12 could not be read');
+    expect(api.issueTrackers.createIssue).not.toHaveBeenCalled();
+    expect(getTerminal(1).pilotReports).toHaveLength(1);
+  });
+
+  test('the team is read as the card lands, so the click does not wait on it; a failed early read is asked again', async () => {
+    const a = Reports.deliver({ tabId: 't-12', report: REPORT }).entry;
+    expect(api.issueTrackers.getIssue).toHaveBeenCalledTimes(1);
+    await Reports.openSession(1, a.id);
+    expect(api.issueTrackers.getIssue).toHaveBeenCalledTimes(1);
+
+    api.issueTrackers.getIssue.mockResolvedValueOnce({ ok: false, error: 'Network error' });
+    const b = Reports.deliver({ tabId: 't-12', report: REPORT }).entry;
+    await Reports.openSession(1, b.id);
+    expect(api.issueTrackers.getIssue).toHaveBeenCalledTimes(3);
+    expect(api.issueTrackers.createIssue.mock.calls[1][1].containerId).toBe('team-mobile');
+  });
+
+  test('the card offers it first, says which step it is at, and a second click makes no second ticket', async () => {
+    const created = deferred();
+    api.issueTrackers.createIssue.mockImplementationOnce(() => created.promise);
+    let step;
+    const launched = deferred();
+    TicketSessions.launch.mockImplementationOnce(async ({ onStep }) => { step = onStep; return launched.promise; });
+    const { host, done } = cardsOn();
+    const { entry } = Reports.deliver({ tabId: 't-12', report: REPORT });
+    await flush();
+
+    const button = host.querySelector('[data-act="session"]');
+    expect(button.textContent).toBe('New ticket and session');
+    expect(button.classList.contains('primary')).toBe(true);
+    button.click();
+    await flush();
+    const progress = () => host.querySelector('.pilot-report-progress')?.textContent;
+    expect(progress()).toBe('Creating the ticket…');
+    // Folded, the step takes the button's place; unfolded, every button is disabled.
+    expect(host.querySelector('.pilot-report-quick [data-act]')).toBeNull();
+    host.querySelector('.pilot-report-toggle').click();
+    expect([...host.querySelectorAll('.pilot-report-btn')].every((b) => b.disabled)).toBe(true);
+    // A click on a disabled-looking button, or a second run: nothing more is made.
+    host.querySelector('[data-act="dismiss"]').click();
+    expect(Reports.reportsOf(1)).toHaveLength(1);
+    expect(await Reports.openSession(1, entry.id)).toBeNull();
+
+    created.resolve({ ok: true, issue: { key: 'DEMO-20', ref: 'fake:DEMO-20', title: REPORT.title } });
+    await flush();
+    step('worktree');
+    await flush();
+    expect(progress()).toBe('Creating the worktree…');
+    step('session');
+    await flush();
+    expect(progress()).toBe('Starting the session…');
+
+    launched.resolve({ id: 300, dir: '/code/acme-demo-20', branch: 'demo-20' });
+    await flush();
+    await flush();
+    expect(api.issueTrackers.createIssue).toHaveBeenCalledTimes(1);
+    expect(TicketSessions.launch).toHaveBeenCalledTimes(1);
+    expect(host.hidden).toBe(true);
+    expect(Reports.stepOf(entry.id)).toBeNull();
+    // The tab opens in the background: the toast names the ticket.
+    expect(showToast).toHaveBeenLastCalledWith({ type: 'success', message: 'DEMO-20 created, its session is starting' });
+    done();
+  });
+
+  test('a run that fails gives the card back, ready to try again', async () => {
+    api.issueTrackers.createIssue.mockResolvedValueOnce({ ok: false, error: 'A ticket needs a title' });
+    const { host, done } = cardsOn();
+    const { entry } = Reports.deliver({ tabId: 't-12', report: REPORT });
+    await flush();
+    host.querySelector('[data-act="session"]').click();
+    await flush();
+    await flush();
+    expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'error', message: 'Could not do it: A ticket needs a title' }));
+    expect(Reports.stepOf(entry.id)).toBeNull();
+    expect(host.querySelector('.pilot-report-progress')).toBeNull();
+    expect(host.querySelector('[data-act="session"]').disabled).toBe(false);
+    done();
+  });
+
+  test('a ticket created, then a session that fails to open: the ticket is kept on the card and named, and a retry opens its session without filing another', async () => {
+    TicketSessions.launch.mockRejectedValueOnce(new Error('fatal: not a git repository'));
+    const { host, done } = cardsOn();
+    Reports.deliver({ tabId: 't-12', report: REPORT });
+    await flush();
+    host.querySelector('[data-act="session"]').click();
+    await flush();
+    await flush();
+    expect(api.issueTrackers.createIssue).toHaveBeenCalledTimes(1);
+    // The toast says which ticket now exists in the tracker.
+    expect(showToast).toHaveBeenLastCalledWith({ type: 'error', title: 'DEMO-20 was created, but its session did not open', message: 'fatal: not a git repository' });
+    // The card keeps it, saved with the tab, and its button says what it does now.
+    expect(getTerminal(1).pilotReports[0].filed).toEqual({ connectionId: 'c1', ref: 'fake:DEMO-20', key: 'DEMO-20', title: REPORT.title });
+    const button = host.querySelector('[data-act="session"]');
+    expect(button.textContent).toBe('Open the session for DEMO-20');
+    expect(button.disabled).toBe(false);
+
+    // Restarted meanwhile, and the tracker gone: still offered, since the ticket exists.
+    Reports._reset();
+    api.issueTrackers.connections.mockResolvedValue({ ok: true, connections: [] });
+    expect(Reports.offersTicket(Reports.reportsOf(1)[0])).toBe(true);
+
+    host.querySelector('[data-act="session"]').click();
+    await flush();
+    await flush();
+    expect(api.issueTrackers.createIssue).toHaveBeenCalledTimes(1);
+    expect(TicketSessions.launch).toHaveBeenCalledTimes(2);
+    const retry = TicketSessions.launch.mock.calls[1][0];
+    // The ticket is read again by its ref: the card keeps only what names it.
+    expect(retry).toMatchObject({ project, topic, connectionId: 'c1', ref: 'fake:DEMO-20', send: true, background: true });
+    expect(retry).not.toHaveProperty('issue');
+    expect(Reports.reportsOf(1)).toEqual([]);
+    expect(showToast).toHaveBeenLastCalledWith({ type: 'success', message: 'The session for DEMO-20 is starting' });
+    done();
+  });
+
+  test('a filed ticket handed to Claude instead: the pilot is told it exists, and not to file another', async () => {
+    TicketSessions.launch.mockRejectedValueOnce(new Error('worktree path already exists'));
+    const { entry } = Reports.deliver({ tabId: 't-12', report: REPORT });
+    const err = await Reports.openSession(1, entry.id).catch((e) => e);
+    expect(err.message).toBe('worktree path already exists');
+    expect(err.filed).toMatchObject({ key: 'DEMO-20' });
+    Reports.sendToPilot(1, entry.id);
+    const text = TM.sendToTab.mock.calls[0][1];
+    expect(text).toContain('It is filed already, as ticket DEMO-20, but its session did not open.');
+    expect(text).toContain('Do not file another ticket for it.');
+    expect(text).not.toContain('a ticket and a session of its own');
+  });
+
+  test('only found work offers one: a question, a part ready, a landing or a held report does not', async () => {
+    expect(actionsFor({ kind: 'report' }, { ticket: true }).map((a) => [a.act, !!a.primary])).toEqual([['session', true], ['send', false], ['dismiss', false]]);
+    for (const kind of ['question', 'ready', 'done']) expect(actionsFor({ kind }, { ticket: true }).map((a) => a.act)).not.toContain('session');
+    expect(actionsFor({ kind: 'report', held: true }, { ticket: true }).map((a) => a.act)).toEqual(['dismiss']);
+    expect(Reports.offersTicket({ id: 'r-x', kind: 'question', from: { connectionId: 'c1' } })).toBe(false);
+  });
+
+  test('handed to Claude instead, the pilot is told it can be a ticket and a session, under the session\'s ticket', async () => {
+    updateTerminal(2, { name: 'Fix the export' });
+    const { entry } = Reports.deliver({ tabId: 't-12', report: REPORT });
+    await flush();
+    Reports.sendToPilot(1, entry.id);
+    const text = TM.sendToTab.mock.calls[0][1];
+    expect(text).toContain('from="Fix the export (DEMO-12)"');
+    expect(text).toContain('a ticket and a session of its own');
+    expect(text).not.toContain('use your own tracker tools');
+  });
+
+  test('a session opened by hand, in a tracker with one team: the ticket goes there', async () => {
+    oneTeam();
+    const { host, done } = cardsOn();
+    const { entry } = Reports.deliver({ tabId: 't-relaunched', report: REPORT });
+    expect(entry.from).not.toHaveProperty('ticket');
+    await flush();
+    host.querySelector('[data-act="session"]').click();
+    await flush();
+    await flush();
+    expect(api.issueTrackers.getIssue).not.toHaveBeenCalled();
+    expect(api.issueTrackers.createIssue).toHaveBeenCalledWith('c1', { title: REPORT.title, description: 'src/date.js:40\n\nFound by the session "Import retry".', containerId: 'team-web' });
+    expect(TicketSessions.launch.mock.calls[0][0]).toMatchObject({ connectionId: 'c1', ref: 'fake:DEMO-20', topic });
+    expect(Reports.reportsOf(1).some((r) => r.id === entry.id)).toBe(false);
+    done();
+  });
+
+  test('several teams and nothing to say which: the user picks one, never the first by default', async () => {
+    const { host, done } = cardsOn();
+    const { entry } = Reports.deliver({ tabId: 't-relaunched', report: REPORT });
+    await flush();
+    // Called without a pick, nothing is filed in a team picked for the user.
+    await expect(Reports.openSession(1, entry.id)).rejects.toThrow('Choose where the ticket goes from the card\'s button');
+    expect(api.issueTrackers.createIssue).not.toHaveBeenCalled();
+
+    host.querySelector('[data-act="session"]').click();
+    await flush();
+    await flush();
+    expect(api.issueTrackers.createIssue).not.toHaveBeenCalled();
+    const menu = document.querySelector('.context-menu[role="menu"]');
+    expect(menu.querySelector('.context-menu-header').textContent).toBe('New ticket in');
+    expect([...menu.querySelectorAll('.context-menu-label')].map((el) => el.textContent)).toEqual(['Web', 'Mobile']);
+    menu.querySelectorAll('.context-menu-item')[1].click();
+    await flush();
+    await flush();
+    expect(api.issueTrackers.createIssue.mock.calls[0]).toEqual(['c1', expect.objectContaining({ containerId: 'team-mobile' })]);
+    expect(Reports.reportsOf(1)).toEqual([]);
+    done();
+  });
+
+  test('the team menu outlives the click that opened it', async () => {
+    const { host, done } = cardsOn();
+    Reports.deliver({ tabId: 't-relaunched', report: REPORT });
+    await flush();
+    // A real click runs the card's handler, then its microtasks, then goes on
+    // bubbling to the document, where the menu's click-outside listener is.
+    host.querySelector('[data-act="session"]').click();
+    for (let i = 0; i < 30; i++) await null;
+    document.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    // Past the 150 ms a closed menu takes to leave the page.
+    await new Promise((r) => setTimeout(r, 250));
+    const menu = document.querySelector('.context-menu[role="menu"]');
+    expect(menu?.classList.contains('show')).toBe(true);
+    expect([...menu.querySelectorAll('.context-menu-label')].map((el) => el.textContent)).toEqual(['Web', 'Mobile']);
+    done();
+  });
+
+  test('no tracker connected: no ticket offered, and the pilot is told to use its own tools if the user wants one', async () => {
+    api.issueTrackers.connections.mockResolvedValue({ ok: true, connections: [] });
+    const { host, done } = cardsOn();
+    const { entry } = Reports.deliver({ tabId: 't-relaunched', report: REPORT });
+    await flush();
+    expect(host.querySelector('[data-act="session"]')).toBeNull();
+    expect(host.querySelector('[data-act="send"]').classList.contains('primary')).toBe(true);
+    await expect(Reports.openSession(1, entry.id)).rejects.toThrow('No ticket tracker is connected');
+    expect(api.issueTrackers.metadata).not.toHaveBeenCalled();
+
+    Reports.sendToPilot(1, entry.id);
+    const text = TM.sendToTab.mock.calls[0][1];
+    expect(text).toContain('kind="found-work"');
+    expect(text).not.toContain('a ticket and a session of its own');
+    expect(text).toContain('use your own tracker tools if you have any');
+    done();
+  });
+
+  test('no bridge to the trackers at all: the card still draws, without a ticket', async () => {
+    delete api.issueTrackers;
+    const { host, done } = cardsOn();
+    Reports.deliver({ tabId: 't-relaunched', report: REPORT });
+    await flush();
+    expect(host.querySelector('.pilot-report')).not.toBeNull();
+    expect(host.querySelector('[data-act="session"]')).toBeNull();
+    done();
+  });
+
+  test('a ticket session whose tracker was disconnected: its card stops offering what can only fail', async () => {
+    api.issueTrackers.connections.mockResolvedValue({ ok: true, connections: [] });
+    const { host, done } = cardsOn();
+    const { entry } = Reports.deliver({ tabId: 't-12', report: REPORT });
+    // Until the tracker answers, a ticket session is taken to have its own.
+    expect(Reports.offersTicket(entry)).toBe(true);
+    await flush();
+    await flush();
+    expect(host.querySelector('[data-act="session"]')).toBeNull();
+    await expect(Reports.openSession(1, entry.id)).rejects.toThrow('No ticket tracker is connected');
+    expect(api.issueTrackers.createIssue).not.toHaveBeenCalled();
+    done();
+  });
+
+  test('several trackers and a session without a ticket: none is guessed; a ticket session still files in its own', async () => {
+    api.issueTrackers.connections.mockResolvedValue({ ok: true, connections: [
+      { id: 'c1', provider: 'fake', available: true },
+      { id: 'c2', provider: 'fake', available: true },
+    ] });
+    const { host, done } = cardsOn();
+    const { entry } = Reports.deliver({ tabId: 't-relaunched', report: REPORT });
+    await flush();
+    expect(host.querySelector('[data-act="session"]')).toBeNull();
+    await expect(Reports.openSession(1, entry.id)).rejects.toThrow('Several ticket trackers are connected');
+    const own = Reports.deliver({ tabId: 't-12', report: REPORT }).entry;
+    await Reports.openSession(1, own.id);
+    expect(api.issueTrackers.createIssue.mock.calls[0]).toEqual(['c1', expect.objectContaining({ containerId: 'team-mobile' })]);
+    done();
+  });
+
+  test('a tracker that cannot file tickets, or that is unavailable, is not one to file in', async () => {
+    api.issueTrackers.providers.mockResolvedValue({ ok: true, providers: [{ id: 'fake', capabilities: { write: ['state'] } }] });
+    const { entry } = Reports.deliver({ tabId: 't-relaunched', report: REPORT });
+    await expect(Reports.openSession(1, entry.id)).rejects.toThrow('No ticket tracker is connected');
+    api.issueTrackers.providers.mockResolvedValue({ ok: true, providers: [{ id: 'fake', capabilities: { write: ['create'] } }] });
+    api.issueTrackers.connections.mockResolvedValue({ ok: true, connections: [{ id: 'c1', provider: 'fake', available: false }] });
+    const other = Reports.deliver({ tabId: 't-relaunched', report: REPORT }).entry;
+    await expect(Reports.openSession(1, other.id)).rejects.toThrow('No ticket tracker is connected');
   });
 });

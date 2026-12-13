@@ -16,6 +16,23 @@
  * names); if so the report is handed to the renderer and the call goes
  * through marked delivered, so the tool can say where it went.
  *
+ * A topic's session does not file tickets either: whether found work becomes
+ * a ticket, and a session of its own, is decided at the pilot, where the
+ * topic's plan is. A tracker's "create an issue" tool called by a session
+ * that has a pilot (the pilot aside) is refused, and what it would have filed
+ * goes to the pilot as found work, whose card can turn it into a ticket and a
+ * session (renderer/services/PilotReports.js). Without this a session filed
+ * what it came across in the middle of its own work, and the pilot learned of
+ * a ticket nobody had planned only when a session turned up on it.
+ *
+ * Unless the user already decided, in the session: once the user has answered
+ * one of its questions (userAnswered), a ticket it files before another
+ * message reaches it goes through. A pilot may well brief a session to put a
+ * ticket to the user itself, and the user said yes there; refusing it then
+ * sent the same ticket to the pilot as found work, so the user decided it
+ * twice, and the card offered a second session for a fix the first one was
+ * already making.
+ *
  * A question sent through the pilot is answered once, there. Until a message
  * reaches the session again (the pilot relaying the answer, or the user
  * typing in the tab: messageReached), its own AskUserQuestion is refused and
@@ -47,7 +64,26 @@
 const MATCHER = '^mcp__.+__pilot_report$';
 const ASK_MATCHER = 'AskUserQuestion';
 const ACTION_MATCHER = '^mcp__.+__request_user_action$';
+/**
+ * Every MCP tool whose name ends in `issue` or `ticket`: wide enough for the
+ * trackers' create tools below, whatever their casing, while the rest of a
+ * session's MCP calls never reach the hook. filesTicket decides.
+ */
+const TICKET_MATCHER = '^mcp__.+__.*(?:[Ii]ssue|[Tt]icket)$';
 const REPORT_TOOL = new RegExp(MATCHER);
+/**
+ * A tracker's tool that files a new ticket: `create_issue` and its kin
+ * (GitHub, Jira, Atlassian and others), and Linear's `save_issue` without an
+ * `id` (with one, it updates a ticket, which is the session's own business).
+ */
+const NEW_TICKET_TOOL = /^mcp__.+__(?:(?:jira_)?create[_-]?(?:issue|ticket)|new[_-]?(?:issue|ticket))$/i;
+const SAVE_ISSUE_TOOL = /^mcp__.+__save[_-]?issue$/i;
+
+function filesTicket(toolName, toolInput) {
+  if (typeof toolName !== 'string') return false;
+  if (NEW_TICKET_TOOL.test(toolName)) return true;
+  return SAVE_ISSUE_TOOL.test(toolName) && !toolInput?.id;
+}
 const MAX_TEXT = 4000;
 
 const clip = (s, n = MAX_TEXT) => {
@@ -82,6 +118,12 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
    * @type {Map<string, { kind: 'question'|'ready', title: string, at: number, topic: string }>}
    */
   const waiting = new Map();
+  /**
+   * Tabs whose user answered one of the session's questions since the last
+   * message reached it: tab id -> when.
+   * @type {Map<string, number>}
+   */
+  const answered = new Map();
 
   /**
    * The hooks for one session.
@@ -143,8 +185,35 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
       }
     }
 
+    // A ticket filed by a topic's session: sent to its pilot instead,
+    // unless the user just decided it in this session.
+    async function ticket(input) {
+      try {
+        const ctx = getContext() || {};
+        const toolInput = input?.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
+        if (!ctx.tabId || !filesTicket(input?.tool_name, toolInput)) return {};
+        if (answered.has(ctx.tabId)) return {};
+        const child = await askChild(ctx.tabId);
+        if (!child) return {};
+        // Each tracker names the fields its own way: the title and the body
+        // are what the pilot's card needs.
+        const title = clip(String(toolInput.title || toolInput.summary || ''), 200);
+        const details = clip(String(toolInput.description || toolInput.body || ''));
+        emit({ tabId: ctx.tabId, report: { kind: 'report', title, details } });
+        return deny(`Not created: in this topic, whether work becomes a ticket, and a session on it, is decided at the pilot session${child.pilot ? ` (${child.pilot})` : ''}, with the user. What you were filing${title ? ` ("${title}")` : ''} was sent to the pilot as a report, so do not file it again: carry on with your own work.`);
+      } catch (e) {
+        log('[PilotGuard] PreToolUse on a ticket failed, letting the call through:', e?.message || e);
+        return {};
+      }
+    }
+
     return {
-      PreToolUse: [{ matcher: MATCHER, hooks: [report] }, { matcher: ASK_MATCHER, hooks: [ask] }, { matcher: ACTION_MATCHER, hooks: [ask] }],
+      PreToolUse: [
+        { matcher: MATCHER, hooks: [report] },
+        { matcher: ASK_MATCHER, hooks: [ask] },
+        { matcher: ACTION_MATCHER, hooks: [ask] },
+        { matcher: TICKET_MATCHER, hooks: [ticket] },
+      ],
     };
   }
 
@@ -154,7 +223,18 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
    * @param {string|null} tabId
    */
   function messageReached(tabId) {
-    if (tabId) waiting.delete(tabId);
+    if (!tabId) return;
+    waiting.delete(tabId);
+    answered.delete(tabId);
+  }
+
+  /**
+   * The user answered one of the tab's questions: until the next message, a
+   * ticket the session files is what the user decided, not the pilot's call.
+   * @param {string|null} tabId
+   */
+  function userAnswered(tabId) {
+    if (tabId) answered.set(tabId, Date.now());
   }
 
   /**
@@ -166,7 +246,7 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
     return !!tabId && waiting.has(tabId);
   }
 
-  return { hooksFor, messageReached, waitsOnPilot };
+  return { hooksFor, messageReached, userAnswered, waitsOnPilot };
 }
 
-module.exports = { createPilotGuard, isReportTool, MATCHER, ASK_MATCHER, ACTION_MATCHER };
+module.exports = { createPilotGuard, isReportTool, filesTicket, MATCHER, ASK_MATCHER, ACTION_MATCHER, TICKET_MATCHER };

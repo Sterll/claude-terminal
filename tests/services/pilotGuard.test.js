@@ -7,7 +7,7 @@
  * reports are faked; the hook is the one the SDK would call.
  */
 
-const { createPilotGuard, MATCHER, ASK_MATCHER, ACTION_MATCHER } = require('../../src/main/services/PilotGuard');
+const { createPilotGuard, filesTicket, MATCHER, ASK_MATCHER, ACTION_MATCHER, TICKET_MATCHER } = require('../../src/main/services/PilotGuard');
 const pilotTool = require('../../resources/mcp-servers/tools/pilot');
 
 const REPORT_TOOL = 'mcp__claude-terminal__pilot_report';
@@ -23,9 +23,9 @@ function setup({ child = CHILD, tabId = 't-12' } = {}) {
 }
 
 describe('the hooks', () => {
-  test('reach pilot_report, AskUserQuestion and request_user_action only: every other call is not theirs', async () => {
+  test('reach pilot_report, AskUserQuestion, request_user_action and the trackers\' ticket tools only: every other call is not theirs', async () => {
     const { hooks, pre, emitted, askChild } = setup();
-    expect(hooks.PreToolUse.map((m) => m.matcher)).toEqual([MATCHER, ASK_MATCHER, ACTION_MATCHER]);
+    expect(hooks.PreToolUse.map((m) => m.matcher)).toEqual([MATCHER, ASK_MATCHER, ACTION_MATCHER, TICKET_MATCHER]);
     expect(new RegExp(ACTION_MATCHER).test('mcp__claude-terminal__request_user_action')).toBe(true);
     expect(new RegExp(ACTION_MATCHER).test('mcp__claude-terminal__tab_send')).toBe(false);
     expect(new RegExp(MATCHER).test(REPORT_TOOL)).toBe(true);
@@ -130,6 +130,87 @@ describe('pilot_report', () => {
     askChild.mockRejectedValueOnce(new Error('renderer gone'));
     expect(await pre(REPORT_TOOL, { title: 'x', details: 'y' })).toEqual({});
     expect(emitted).toEqual([]);
+  });
+});
+
+describe('a ticket a topic\'s session files', () => {
+  const LINEAR = 'mcp__claude_ai_Linear__save_issue';
+  const ticketHook = (hooks) => hooks.PreToolUse.find((m) => m.matcher === TICKET_MATCHER).hooks[0];
+  const file = (hooks, tool_name, tool_input) => ticketHook(hooks)({ hook_event_name: 'PreToolUse', tool_name, tool_input, session_id: 'cli-1' });
+
+  test('the matcher lets every tracker\'s create tool through to the hook, and filesTicket picks them out', () => {
+    const matcher = new RegExp(TICKET_MATCHER);
+    for (const tool of [LINEAR, 'mcp__github__create_issue', 'mcp__jira__jira_create_issue', 'mcp__atlassian__createIssue', 'mcp__tracker__new-ticket']) {
+      expect(matcher.test(tool)).toBe(true);
+      expect(filesTicket(tool, { title: 'x' })).toBe(true);
+    }
+    // Reads and updates reach the hook, and are not tickets filed.
+    expect(filesTicket('mcp__claude_ai_Linear__get_issue', { id: 'DEMO-12' })).toBe(false);
+    expect(filesTicket(LINEAR, { id: 'DEMO-12', state: 'Done' })).toBe(false);
+    expect(matcher.test('mcp__claude-terminal__tab_send')).toBe(false);
+    expect(matcher.test('Bash')).toBe(false);
+  });
+
+  test('is the pilot\'s call: refused, and sent to the pilot as found work', async () => {
+    const { hooks, emitted, askChild } = setup();
+    const res = await file(hooks, LINEAR, { title: 'Retry banner hides the error code', description: 'Seen while testing the checkout flow.', team: 'Web' });
+    expect(askChild).toHaveBeenCalledWith('t-12');
+    expect(res.hookSpecificOutput).toMatchObject({ hookEventName: 'PreToolUse', permissionDecision: 'deny' });
+    expect(res.hookSpecificOutput.permissionDecisionReason).toMatch(/decided at the pilot session \(Checkout plan\)/);
+    expect(res.hookSpecificOutput.permissionDecisionReason).toMatch(/do not file it again/);
+    expect(emitted).toEqual([{ tabId: 't-12', report: { kind: 'report', title: 'Retry banner hides the error code', details: 'Seen while testing the checkout flow.' } }]);
+  });
+
+  test('any tracker\'s "create an issue" tool; an update, a read, or a session without a pilot goes through', async () => {
+    const { hooks, emitted } = setup();
+    for (const tool of ['mcp__github__create_issue', 'mcp__jira__jira_create_issue', 'mcp__atlassian__createIssue']) {
+      expect((await file(hooks, tool, { title: 'x', body: 'y' })).hookSpecificOutput?.permissionDecision).toBe('deny');
+    }
+    expect(await file(hooks, LINEAR, { id: 'DEMO-12', state: 'Done' })).toEqual({});
+    expect(await file(hooks, 'mcp__claude_ai_Linear__get_issue', { id: 'DEMO-12' })).toEqual({});
+    expect(emitted).toHaveLength(3);
+    const loose = setup({ child: null });
+    expect(await file(loose.hooks, LINEAR, { title: 'x' })).toEqual({});
+    expect(loose.emitted).toEqual([]);
+  });
+
+  test('a renderer that fails lets the call through', async () => {
+    const { hooks, askChild, emitted } = setup();
+    askChild.mockRejectedValueOnce(new Error('renderer gone'));
+    expect(await file(hooks, LINEAR, { title: 'x' })).toEqual({});
+    expect(emitted).toEqual([]);
+  });
+});
+
+describe('a ticket the user decided in the session', () => {
+  const LINEAR = 'mcp__claude_ai_Linear__save_issue';
+  const TICKET = { title: 'Retry banner hides the error code', description: 'Found while testing the checkout flow.', team: 'Web' };
+  const ticketHook = (hooks) => hooks.PreToolUse.find((m) => m.matcher === TICKET_MATCHER).hooks[0];
+  const file = (hooks, tool_name, tool_input) => ticketHook(hooks)({ hook_event_name: 'PreToolUse', tool_name, tool_input, session_id: 'cli-1' });
+
+  test('goes through once the user has answered one of the session\'s questions: nothing sent to the pilot', async () => {
+    const { hooks, emitted, askChild, guard } = setup();
+    guard.userAnswered('t-12');
+    expect(await file(hooks, LINEAR, TICKET)).toEqual({});
+    expect(await file(hooks, 'mcp__github__create_issue', { title: 'x', body: 'y' })).toEqual({});
+    expect(emitted).toEqual([]);
+    expect(askChild).not.toHaveBeenCalled();
+  });
+
+  test('until a message reaches the session: the next ticket is the pilot\'s call again', async () => {
+    const { hooks, emitted, guard } = setup();
+    guard.userAnswered('t-12');
+    guard.messageReached('t-12');
+    expect((await file(hooks, LINEAR, TICKET)).hookSpecificOutput.permissionDecision).toBe('deny');
+    expect(emitted).toHaveLength(1);
+  });
+
+  test('an answer in another tab decides nothing here', async () => {
+    const { hooks, emitted, guard } = setup();
+    guard.userAnswered('t-13');
+    guard.userAnswered(null);
+    expect((await file(hooks, LINEAR, TICKET)).hookSpecificOutput.permissionDecision).toBe('deny');
+    expect(emitted).toHaveLength(1);
   });
 });
 
