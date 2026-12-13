@@ -390,6 +390,27 @@ describe('writing tickets', () => {
     await expect(service.updateIssue(conn.id, '#1', { title: 'nope' })).rejects.toThrow('Nothing to update');
   });
 
+  test('createIssue: a title, a description, a container; the new ticket comes back sanitised', async () => {
+    const issue = await service.createIssue(conn.id, { title: '  Coupon   field ', description: '  The checkout takes a coupon.  ', containerId: 'site' });
+    expect(issue).toMatchObject({ title: 'Coupon field', state: { category: 'todo' } });
+    expect((await service.getIssue(conn.id, issue.key)).description).toBe('The checkout takes a coupon.');
+    expect((await service.metadata(conn.id)).containers).toEqual([{ id: 'app', name: 'acme/app' }, { id: 'site', name: 'acme/site' }]);
+  });
+
+  test('createIssue refuses before any request: no title, or a tracker that does not create', async () => {
+    const spy = jest.spyOn(await service.client(conn.id), 'createIssue');
+    await expect(service.createIssue(conn.id, { title: '   ' })).rejects.toThrow('A ticket needs a title');
+    await expect(service.createIssue(conn.id, { title: 'x'.repeat(501) })).rejects.toThrow('The title is too long');
+    expect(spy).not.toHaveBeenCalled();
+    const readOnly = { ...fake, capabilities: { ...fake.capabilities, write: ['state', 'comment'] } };
+    const ro = createIssueTrackerService({ storePath, secrets, registry: { ...registry, get: () => readOnly }, fetch });
+    await expect(ro.createIssue(conn.id, { title: 'x' })).rejects.toThrow('fake does not allow creating tickets');
+  });
+
+  test('with several containers and none chosen, the adapter refuses rather than guess', async () => {
+    await expect(service.createIssue(conn.id, { title: 'Where?' })).rejects.toMatchObject({ code: 'PROVIDER', message: 'A repository is required' });
+  });
+
   test('addComment posts trimmed markdown and refuses an empty one', async () => {
     const comment = await service.addComment(conn.id, '#1', '  **Done** in #57\n');
     expect(comment).toMatchObject({ body: '**Done** in #57', author: { name: 'Ada Lovelace' } });

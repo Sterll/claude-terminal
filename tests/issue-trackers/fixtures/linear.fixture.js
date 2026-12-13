@@ -351,6 +351,19 @@ function resolve(operationName, v) {
       row.updatedAt = new Date(NOW).toISOString();
       return { issueUpdate: { success: true, issue: issueNode(row) } };
     }
+    case 'IssueCreate': {
+      const team = TEAMS.find((t) => t.id === v.input.teamId);
+      if (!team) return null;
+      const number = Math.max(0, ...issues.filter((r) => r.teamId === team.id).map((r) => r.number)) + 1;
+      const row = {
+        id: `i-${team.key.toLowerCase()}-${number}`, identifier: `${team.key}-${number}`, number, title: v.input.title,
+        teamId: team.id, stateId: `s-${team.key.toLowerCase()}-backlog`, priority: 0, assigneeId: null, creatorId: VIEWER,
+        labelIds: [], projectId: null, cycleId: null, estimate: null, dueDate: null, description: v.input.description || null,
+        parent: null, subscribers: [VIEWER], comments: [], createdAt: new Date(NOW).toISOString(), updatedAt: new Date(NOW).toISOString(),
+      };
+      issues.push(row);
+      return { issueCreate: { success: true, issue: issueNode(row) } };
+    }
     case 'CommentCreate': {
       const row = issues.find((r) => r.identifier === String(v.input.issueId).toUpperCase() || r.id === v.input.issueId);
       if (!row) return null;

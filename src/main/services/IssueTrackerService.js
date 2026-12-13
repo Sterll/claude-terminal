@@ -382,6 +382,29 @@ function createIssueTrackerService({
       return issue;
     },
 
+    /**
+     * A new ticket: a title, a description, the container it goes in (a
+     * team, a repository). Refused before any request when the tracker does
+     * not create tickets, or the title is missing.
+     */
+    async createIssue(connectionId, input) {
+      const { entry, client } = await resolve(connectionId);
+      if (!providerOf(entry.provider).capabilities.write.includes('create')) {
+        throw trackerError('PROVIDER', `${entry.provider} does not allow creating tickets`);
+      }
+      const raw = input && typeof input === 'object' ? input : {};
+      const title = typeof raw.title === 'string' ? raw.title.trim().replace(/\s+/g, ' ') : '';
+      if (!title) throw trackerError('PROVIDER', 'A ticket needs a title');
+      if (title.length > LIMITS.title) throw trackerError('PROVIDER', 'The title is too long');
+      const description = typeof raw.description === 'string' && raw.description.trim() ? raw.description.trim() : null;
+      if (description && description.length > LIMITS.description) throw trackerError('PROVIDER', 'The description is too long');
+      const containerId = typeof raw.containerId === 'string' && raw.containerId ? raw.containerId : null;
+      const { issue, problems } = sanitizeIssue(await client.createIssue({ title, description, containerId }), entry.provider);
+      report(connectionId, 'create', problems);
+      if (!issue) throw trackerError('PROVIDER', `${entry.provider} returned an unusable new ticket`);
+      return issue;
+    },
+
     /** Post a markdown comment on a ticket. */
     async addComment(connectionId, key, body) {
       const { entry, client } = await resolve(connectionId);

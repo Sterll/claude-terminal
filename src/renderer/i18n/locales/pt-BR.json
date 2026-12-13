@@ -1146,7 +1146,8 @@
       "draftIntro": "Trabalhe no ticket {key}. Aqui está:",
       "branchFailed": "Não foi feito o checkout da branch",
       "noProject": "Adicione um projeto primeiro: uma sessão roda em um projeto.",
-      "worktree": "No seu próprio worktree, em"
+      "worktree": "No seu próprio worktree, em",
+      "pilotTopic": "{name} (com sua piloto)"
     }
   },
   "settings": {
@@ -2722,7 +2723,18 @@
       "filterPlaceholder": "Filtrar por chave ou título",
       "filterAll": "Todos",
       "filterNone": "Nenhum ticket corresponde ao filtro.",
-      "filterClear": "Limpar o filtro"
+      "filterClear": "Limpar o filtro",
+      "openSession": "Abrir uma sessão para este ticket, no seu próprio worktree",
+      "showSession": "Mostrar sua sessão",
+      "openAll": "Abrir {count} sessões",
+      "openAllHint": "Cada ticket vinculado sem sessão ganha a sua, no seu próprio worktree, iniciada na hora",
+      "openAllTitle": "Abrir {count} sessões?",
+      "openAllMessage": "Cada ticket ganha sua própria sessão, no seu próprio worktree git, no tópico desta sessão, e começa a trabalhar na hora.",
+      "openAllNewTopic": "Você dá nome ao tópico delas em seguida, e esta sessão passa a ser a piloto dele.",
+      "openAllPilot": "Esta sessão passa a ser a piloto do seu tópico.",
+      "openAllConfirm": "Abrir",
+      "opened": "Sessões abertas: {count}",
+      "openFailed": "Não foi possível abrir uma sessão para {keys}"
     },
     "tabTickets": "Tickets",
     "mentionTickets": "Tickets",
@@ -6060,7 +6072,8 @@
     "added": "Projetos adicionados: {count}"
   },
   "ticketSessions": {
-    "worktreeFailed": "Não foi possível abrir o worktree do ticket"
+    "worktreeFailed": "Não foi possível abrir o worktree do ticket",
+    "unreadable": "Não foi possível ler o ticket {key}"
   },
   "sessionMessages": {
     "from": "De",
@@ -6108,6 +6121,18 @@
     "nextStep": "Iniciar o próximo passo",
     "dismiss": "Ignorar",
     "failed": "Não foi possível: {error}",
-    "gone": "Este relato não existe mais"
+    "gone": "Este relato não existe mais",
+    "openSession": "Novo ticket e sessão",
+    "opened": "{key} criado, sua sessão está começando",
+    "noTracker": "Nenhum rastreador de tickets está conectado",
+    "severalTrackers": "Vários rastreadores de tickets estão conectados, e esta sessão não tem ticket que diga qual",
+    "containerNeeded": "Escolha para onde vai o ticket pelo botão do cartão",
+    "pickContainer": "Novo ticket em",
+    "createFailed": "O rastreador não criou o ticket",
+    "step": {
+      "ticket": "Criando o ticket…",
+      "worktree": "Criando o worktree…",
+      "session": "Iniciando a sessão…"
+    }
   }
 }

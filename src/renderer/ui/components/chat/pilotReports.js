@@ -1,8 +1,10 @@
 /**
  * The reports a pilot's sessions sent up (services/PilotReports.js), drawn
- * above the pilot's composer until the user deals with each: handed to
- * Claude here, or ignored. A report handed to the pilot while it waits on the
- * user stays here, held, until that prompt is answered, and says so.
+ * above the pilot's composer until the user deals with each: found work made
+ * a ticket and a session of its own in the topic (when the app has a tracker
+ * to file it in), handed to Claude here, or ignored. A report handed to the
+ * pilot while it waits on the user stays here, held, until that prompt is
+ * answered, and says so.
  *
  * Above the composer rather than in the transcript: a report is something
  * to act on, not part of the conversation, and the transcript's pruner
@@ -49,14 +51,20 @@ const CHEVRON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" str
 /**
  * What a card offers, in the order its buttons read, the first one filled.
  * A held report is already handed to Claude: all that is left is to drop it.
+ * Found work can become a ticket and a session of its own, first, when the
+ * app has a tracker to file it in (`ticket`, PilotReports.offersTicket): the
+ * button is never drawn where it could only fail.
  * @param {Object} r a report
+ * @param {{ ticket?: boolean }} [opts]
  * @returns {Array<{ act: string, label: string, primary?: boolean }>}
  */
-function actionsFor(r) {
+function actionsFor(r, { ticket = false } = {}) {
   if (r.held) return [{ act: 'dismiss', label: t('pilotReports.dismiss') }];
   const own = r.kind === 'done' || r.kind === 'ready';
+  const fileIt = ticket && r.kind === 'report';
   return [
-    { act: 'send', label: t(own ? 'pilotReports.nextStep' : 'pilotReports.sendToPilot'), primary: true },
+    ...(fileIt ? [{ act: 'session', label: t('pilotReports.openSession'), primary: true }] : []),
+    { act: 'send', label: t(own ? 'pilotReports.nextStep' : 'pilotReports.sendToPilot'), primary: !fileIt },
     { act: 'dismiss', label: t('pilotReports.dismiss') },
   ];
 }
@@ -91,7 +99,46 @@ function createPilotReports({ hostEl, getTerminalId, revealPrompt = null }) {
   const ACTIONS = {
     send: (id, reportId) => Reports.sendToPilot(id, reportId),
     dismiss: (id, reportId) => Reports.remove(id, reportId),
+    // The ticket goes in the reporting session's own ticket's team, or the
+    // tracker's only one. With several and nothing to say which, the user
+    // picks: never the first of them by default.
+    session: async (id, reportId, btn) => {
+      const target = await Reports.targetFor(id, reportId);
+      if (target?.containers) {
+        pickContainer(btn, target.containers, (containerId) => openSession(id, reportId, containerId));
+        return;
+      }
+      await openSession(id, reportId, null);
+    },
   };
+
+  async function openSession(id, reportId, containerId) {
+    const res = await Reports.openSession(id, reportId, { containerId });
+    // The tab opens in the background: say which ticket it was.
+    if (res) toast({ type: 'success', message: t('pilotReports.opened', { key: res.issue?.key || '' }) });
+  }
+
+  function pickContainer(btn, containers, onPick) {
+    const rect = btn.getBoundingClientRect();
+    // Once the click that asked for it is over. Opened while that click still
+    // bubbles (the tracker's answer is usually in already, so this runs in the
+    // same task), the menu's own click-outside listener on the document took
+    // that very click for one outside it and closed the menu before it was
+    // drawn: with several teams, the ticket could not be filed at all.
+    setTimeout(() => {
+      if (destroyed) return;
+      require('../ContextMenu').showContextMenu({
+        x: rect.left,
+        y: rect.bottom + 4,
+        items: [
+          { header: t('pilotReports.pickContainer') },
+          ...containers.map((c) => ({ label: c.name, onClick: () => onPick(c.id).catch(failed) })),
+        ],
+      });
+    }, 0);
+  }
+
+  const failed = (err) => toast({ type: 'error', message: t('pilotReports.failed', { error: err.message }) });
 
   // The prompt the pilot waits on, when there is one to go to.
   const pendingRequestId = () => {
@@ -103,7 +150,7 @@ function createPilotReports({ hostEl, getTerminalId, revealPrompt = null }) {
     const label = escapeHtml(t(isOpen ? 'pilotReports.less' : 'pilotReports.more'));
     return `<button type="button" class="pilot-report-toggle" data-act="${act}" aria-expanded="${isOpen}" aria-label="${label}" title="${label}">${CHEVRON}</button>`;
   };
-  const buttonHtml = ({ act, label, primary }) => `<button type="button" class="pilot-report-btn${primary ? ' primary' : ''}" data-act="${act}">${escapeHtml(label)}</button>`;
+  const buttonHtml = ({ act, label, primary }, disabled = false) => `<button type="button" class="pilot-report-btn${primary ? ' primary' : ''}" data-act="${act}"${disabled ? ' disabled' : ''}>${escapeHtml(label)}</button>`;
 
   /**
    * @param {Object} r
@@ -117,12 +164,19 @@ function createPilotReports({ hostEl, getTerminalId, revealPrompt = null }) {
     // answered (services/PilotReports.js).
     const held = !!r.held;
     const heldLine = held && !inGroup ? `<div class="pilot-report-held">${escapeHtml(t('pilotReports.held'))}</div>` : '';
-    const actions = actionsFor(r);
+    const actions = actionsFor(r, { ticket: Reports.offersTicket(r) });
     const isOpen = open.has(r.id);
+    // A ticket and a session being made for it: the step it is at, since the
+    // run takes seconds, and its buttons disabled, so a second click cannot
+    // make a second ticket.
+    const step = Reports.stepOf(r.id);
+    const progress = step
+      ? `<div class="pilot-report-progress" role="status"><span class="pilot-report-spinner" aria-hidden="true"></span>${escapeHtml(t(`pilotReports.step.${step}`))}</div>`
+      : '';
 
     // Folded, the line keeps what settles the report in one click: the
-    // first action, after the held line when it waits.
-    const quick = heldLine + buttonHtml(actions[0]);
+    // first action, after the held line when it waits; or the step under way.
+    const quick = progress || heldLine + buttonHtml(actions[0]);
 
     // Unfolded, the report reads first, then every action.
     const proof = [
@@ -135,7 +189,8 @@ function createPilotReports({ hostEl, getTerminalId, revealPrompt = null }) {
           ${proof.map((line) => `<div class="pilot-report-proof">${escapeHtml(line)}</div>`).join('')}
           ${heldLine}
           <div class="pilot-report-foot">
-            <div class="pilot-report-actions">${actions.map(buttonHtml).join('')}</div>
+            ${progress}
+            <div class="pilot-report-actions">${actions.map((a) => buttonHtml(a, !!step)).join('')}</div>
           </div>
         </div>`
       : '';
@@ -203,6 +258,9 @@ function createPilotReports({ hostEl, getTerminalId, revealPrompt = null }) {
     const key = JSON.stringify([
       list.map((r) => r.id + (r.held ? ':held' : '')),
       list.map((r) => open.has(r.id)),
+      // What a card offers follows the tracker's answer, and a run's step.
+      list.map((r) => Reports.offersTicket(r)),
+      list.map((r) => Reports.stepOf(r.id)),
       heldOpen, showAll, pendingRequestId(),
     ]);
     if (key === lastKey) return;
@@ -259,22 +317,26 @@ function createPilotReports({ hostEl, getTerminalId, revealPrompt = null }) {
       return;
     }
     const run = ACTIONS[act];
-    if (!run) return;
+    // Nothing else while its ticket and session are being made.
+    if (!run || Reports.stepOf(reportId)) return;
     try {
-      run(id, reportId);
+      const res = run(id, reportId, btn);
+      if (res && typeof res.catch === 'function') res.catch(failed);
     } catch (err) {
-      toast({ type: 'error', message: t('pilotReports.failed', { error: err.message }) });
+      failed(err);
     }
   }
 
   hostEl.addEventListener('click', onClick);
   const unsubscribe = terminalsState.subscribe(draw);
+  const unsubscribeReports = Reports.onChange(draw);
   draw();
 
   return {
     destroy() {
       destroyed = true;
       unsubscribe();
+      unsubscribeReports();
       hostEl.removeEventListener('click', onClick);
     },
   };

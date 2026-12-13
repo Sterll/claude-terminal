@@ -172,8 +172,9 @@ const _LAZY_PANELS = {
         return { projects: s.projects || [], openedProjectId: s.openedProjectId || null };
       },
       startSession: (project, opts) => startChatFromTicket(project, opts),
-      // The open topics a ticket's session can join, each with the projects
-      // its tabs belong to (a worktree tab counts for its parent project).
+      // The open topics a ticket's session can join, a pilot's first (its
+      // sessions report to it), each with the projects its tabs belong to (a
+      // worktree tab counts for its parent project).
       getTopics: () => {
         const terminals = terminalsState.get().terminals;
         return TerminalManager.listTopics().map(({ tabIds, ...topic }) => {
@@ -183,8 +184,8 @@ const _LAZY_PANELS = {
             const projectId = td?.parentProjectId || td?.project?.id;
             if (projectId) projectIds.add(projectId);
           }
-          return { ...topic, projectIds: [...projectIds] };
-        });
+          return { ...topic, hasPilot: TerminalManager.pilotOf(topic.id) != null, projectIds: [...projectIds] };
+        }).sort((a, b) => b.hasPilot - a.hasPilot);
       },
     })
   },
@@ -1812,9 +1813,11 @@ if (api.mcpTab) {
       // Find the tabId that was just created (the new one for this project).
       const terminals = terminalsState.get().terminals;
       let created = null;
-      for (const td of terminals.values()) {
+      let createdId = null;
+      for (const [id, td] of terminals) {
         if (td.tabId && !existingTabIds.has(td.tabId) && td.project?.id === project.id) {
           created = td;
+          createdId = id;
           break;
         }
       }
@@ -1823,6 +1826,10 @@ if (api.mcpTab) {
         _writeTabResponse(requestId, { ok: false, error: 'Tab was created but tabId could not be resolved' });
         return;
       }
+      // Opened for a ticket: the session works on it, as one opened from a
+      // Tickets tab does. Its Tickets tab knows it, and a report it sends a
+      // pilot can become a ticket in the same tracker (services/TicketSessions.js).
+      if (ticket.link) require('./src/renderer/services/TicketSessions').markTicket(createdId, ticket.link.ref, ticket.link.connectionId);
       // The tab tools read tabs.json: the new tab is in it before the caller
       // learns its id, or a tab_send sent right away finds nothing.
       _writeTabsSnapshot({ sync: true });

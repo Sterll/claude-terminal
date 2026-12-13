@@ -1146,7 +1146,8 @@
       "draftIntro": "Work on ticket {key}. Here it is:",
       "branchFailed": "The branch was not checked out",
       "noProject": "Add a project first: a session runs in a project.",
-      "worktree": "In its own worktree, on"
+      "worktree": "In its own worktree, on",
+      "pilotTopic": "{name} (with its pilot)"
     }
   },
   "settings": {
@@ -2722,7 +2723,18 @@
       "filterPlaceholder": "Filter by key or title",
       "filterAll": "All",
       "filterNone": "No ticket matches the filter.",
-      "filterClear": "Clear the filter"
+      "filterClear": "Clear the filter",
+      "openSession": "Open a session on this ticket, in its own worktree",
+      "showSession": "Show its session",
+      "openAll": "Open {count} sessions",
+      "openAllHint": "Each linked ticket without a session gets its own, in its own worktree, started at once",
+      "openAllTitle": "Open {count} sessions?",
+      "openAllMessage": "Each ticket gets its own session, in its own git worktree, in this session's topic, and starts working at once.",
+      "openAllNewTopic": "You name their topic next, and this session becomes its pilot.",
+      "openAllPilot": "This session becomes its topic's pilot.",
+      "openAllConfirm": "Open them",
+      "opened": "Sessions opened: {count}",
+      "openFailed": "Could not open a session for {keys}"
     },
     "tabTickets": "Tickets",
     "mentionTickets": "Tickets",
@@ -6060,7 +6072,8 @@
     "added": "Projects added: {count}"
   },
   "ticketSessions": {
-    "worktreeFailed": "Could not open the ticket's worktree"
+    "worktreeFailed": "Could not open the ticket's worktree",
+    "unreadable": "Ticket {key} could not be read"
   },
   "sessionMessages": {
     "from": "From",
@@ -6108,6 +6121,18 @@
     "nextStep": "Start the next step",
     "dismiss": "Ignore",
     "failed": "Could not do it: {error}",
-    "gone": "This report is no longer there"
+    "gone": "This report is no longer there",
+    "openSession": "New ticket and session",
+    "opened": "{key} created, its session is starting",
+    "noTracker": "No ticket tracker is connected",
+    "severalTrackers": "Several ticket trackers are connected, and this session has no ticket to say which one",
+    "containerNeeded": "Choose where the ticket goes from the card's button",
+    "pickContainer": "New ticket in",
+    "createFailed": "The tracker did not create the ticket",
+    "step": {
+      "ticket": "Creating the ticket…",
+      "worktree": "Creating the worktree…",
+      "session": "Starting the session…"
+    }
   }
 }

@@ -1179,6 +1179,15 @@ describe('TerminalManager tab topics', () => {
       manager.setTabTopic('t2', A, { restore: true });
       manager.restorePilot('t2', { topic: A });
       expect(state.getTerminal('t2').topicRole).toBeUndefined();
+      expect(state.getTerminal('t2').ticketRef).toBeUndefined();
+    });
+
+    test('a session opened for a ticket comes back working on it, with its tracker connection', () => {
+      seedTab('t2', { name: 'DEMO-12 Coupon field' });
+      manager.setTabTopic('t2', A, { restore: true });
+      manager.restorePilot('t2', { topic: A, ticketRef: 'fake:DEMO-12', ticketConnectionId: 'c1' });
+      expect(state.getTerminal('t2')).toMatchObject({ ticketRef: 'fake:DEMO-12', ticketConnectionId: 'c1' });
+      expect(state.getTerminal('t2').topicRole).toBeUndefined();
     });
 
     test("renaming the topic renames its pilot, unless the user has named it otherwise since", () => {

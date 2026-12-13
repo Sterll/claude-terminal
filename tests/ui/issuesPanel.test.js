@@ -516,13 +516,13 @@ describe('starting a session from a ticket', () => {
     return deps.startSession.mock.calls.at(-1)[1].topic;
   };
 
-  test('the topic: its own, none, or one already open', async () => {
+  test('the topic: its own, none, or one already open, a pilot\'s said so', async () => {
     await startSetup({ worktree: true, topics: [
-      { id: 'tp1', name: 'Checkout', color: 'green', projectIds: ['p-acme'] },
-      { id: 'tp2', name: 'Docs', projectIds: ['p-other'] },
+      { id: 'tp1', name: 'Checkout', color: 'green', hasPilot: true, projectIds: ['p-acme'] },
+      { id: 'tp2', name: 'Docs', hasPilot: false, projectIds: ['p-other'] },
     ] });
     const select = root.querySelector('.issues-start-topic');
-    expect([...select.options].map((o) => o.textContent)).toEqual(['Its own: #2 Document the adapter contract', t('topics.noTopic'), 'Checkout', 'Docs']);
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Its own: #2 Document the adapter contract', t('topics.noTopic'), 'Checkout (with its pilot)', 'Docs']);
     select.value = 'tp1';
     select.dispatchEvent(new Event('change'));
     expect(await confirmTopic()).toEqual({ id: 'tp1', name: 'Checkout', color: 'green' });

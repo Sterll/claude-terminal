@@ -1348,6 +1348,15 @@ class ChatService {
       console.warn(`[ChatService] Permission ${requestId} resolved but session ${pending.sessionId} already closed, ignoring`);
       return false;
     }
+    // The user answered the session's question (on its card, the Control
+    // Tower or the remote): a ticket it files on that answer is the user's
+    // decision, not one for its pilot (PilotGuard). Every caller here answers
+    // for the user, since nothing in the app answers a question on its own
+    // (chat_respond_permission only reaches permission and plan cards). One
+    // that did would have to stay out of this: a ticket is the user's call.
+    if (pending.toolName === 'AskUserQuestion' && result?.behavior === 'allow') {
+      this._pilotGuard.userAnswered(session.tabId);
+    }
     pending.resolve(result);
     this._notifyPermissionResolved(pending.sessionId, requestId, pending.toolName, 'answered', result);
     return true;
