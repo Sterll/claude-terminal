@@ -368,3 +368,40 @@ describe('tool results too large to replay', () => {
       .toMatchObject({ success: false });
   });
 });
+
+describe('a prompt sent with mentions', () => {
+  // ChatService._buildContent puts each resolved mention in a text block of
+  // its own, `[Context: <label>]` then the whole file, ahead of what the user
+  // typed. The joined text is what the chat replays; the typed text is what
+  // an agent reading the tab was told live (tab_read_output).
+  const mentionLine = (blocks) => JSON.stringify({
+    type: 'user', uuid: 'u-m', sessionId: SESSION_ID,
+    message: { role: 'user', content: blocks }
+  });
+
+  test('carries what was typed beside the joined text, both reads alike', async () => {
+    const file = 'line\n'.repeat(5000);
+    writeLines([mentionLine([
+      { type: 'text', text: `[Context: @file src/big.js]\n${file}` },
+      { type: 'text', text: '[Context: @git]\nM src/big.js' },
+      { type: 'text', text: 'Why is this slow?' },
+    ])]);
+
+    for (const limit of [50, 0]) {
+      const { messages } = await loadSessionHistory(PROJECT_PATH, SESSION_ID, { limit });
+      expect(messages).toHaveLength(1);
+      expect(messages[0].typedText).toBe('Why is this slow?');
+      expect(messages[0].text).toContain('[Context: @file src/big.js]');
+    }
+  });
+
+  test('a mention with nothing typed is an empty typed text; a prompt without mentions has none', async () => {
+    writeLines([
+      mentionLine([{ type: 'text', text: '[Context: @todos]\nTODO: x' }]),
+      mentionLine([{ type: 'text', text: 'plain prompt' }]),
+      userLine(1, 'string prompt'),
+    ]);
+    const { messages } = await loadSessionHistory(PROJECT_PATH, SESSION_ID, { limit: 50 });
+    expect(messages.map((m) => m.typedText)).toEqual(['', undefined, undefined]);
+  });
+});

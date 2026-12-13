@@ -67,7 +67,7 @@ const { createSideTickets } = require('./chat/sideTickets');
 const ATTACHMENT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>';
 
 const { getSetting, setSetting, isNotificationsEnabled, settingsState } = require('../../state/settings.state');
-const { updateTerminal, getTerminal } = require('../../state/terminals.state');
+const { updateTerminal, getTerminal, logChatMessage, chatTextOf, seedChatMessages } = require('../../state/terminals.state');
 const { isTextEntry } = require('../../utils/focusGuard');
 const { saveTerminalSessions } = require('../../services/TerminalSessionService');
 
@@ -4003,6 +4003,8 @@ class ChatView extends BaseComponent {
     // Past every early return: this message reaches the session. Before the
     // first await, while outsideHold still belongs to it.
     applyHold(outsideHold);
+    // What it is told, for an agent reading this tab (tab_read_output).
+    if (terminalId != null) logChatMessage(terminalId, { role: 'user', content: text });
     // The first prompt is the moment the premium notice has done its job.
     if (!hasSentPrompt) {
       hasSentPrompt = true;
@@ -8260,6 +8262,7 @@ class ChatView extends BaseComponent {
       // frame is what the conversation came down to
       if (idleResume?.divider && frameTokens > 0) noteIdleResumeSize(frameTokens);
       handleAssistantMessage(message);
+      logAnswer(message, frameTokens);
       return;
     }
 
@@ -8843,6 +8846,21 @@ class ChatView extends BaseComponent {
 
     completeToolCard(matchedCard);
     if (matchedIdx !== null) toolCards.delete(matchedIdx);
+  }
+
+  /**
+   * The main thread's words, for an agent reading this tab (tab_read_output).
+   * The CLI sends one frame per content block, so a frame is logged once, by
+   * its message id and text; a subagent's frames are its card's, not the tab's.
+   */
+  let lastLoggedFrame = null;
+  function logAnswer(message, tokens) {
+    if (terminalId == null || message.parent_tool_use_id) return;
+    const text = chatTextOf(message);
+    const key = `${message.message?.id || ''}|${text}`;
+    if (!text || key === lastLoggedFrame) return;
+    lastLoggedFrame = key;
+    logChatMessage(terminalId, { role: 'assistant', content: text, ...(tokens > 0 ? { tokensUsed: tokens } : {}) });
   }
 
   function handleAssistantMessage(msg) {
@@ -10266,6 +10284,8 @@ class ChatView extends BaseComponent {
       });
     }
 
+    // Read now, before anything this view sends or receives is logged.
+    const logEmptyAtOpen = terminalId != null && !getTerminal(terminalId)?.chatMessages?.length;
     fetchHistory(historyLimit).then(result => {
       if (destroyed) return;
       if (welcomeEl) welcomeEl.remove();
@@ -10291,6 +10311,19 @@ class ChatView extends BaseComponent {
         if (cutIdx >= 0) msgs = msgs.slice(0, cutIdx + 1);
       }
       oldestUserUuid = firstUserUuid(msgs);
+      // A restored tab's conversation so far, for an agent reading it: what
+      // was said before the restart is in the transcript, not in memory. Only
+      // when the log held nothing as this view opened: entries already there
+      // came from an earlier view of the same tab, which seeded it. Anything
+      // logged since (a tab_send that beat this fetch) is newer, so the
+      // history goes in ahead of it. A user line holds every resolved mention
+      // in full (a whole @project, a whole @file); `typedText` is what was
+      // typed, the only part the live path logs.
+      if (terminalId != null && logEmptyAtOpen) {
+        seedChatMessages(terminalId, msgs
+          .filter(m => m.role === 'user' || (m.role === 'assistant' && m.type === 'text'))
+          .map(m => ({ role: m.role, content: m.role === 'user' && typeof m.typedText === 'string' ? m.typedText : m.text })));
+      }
 
       if (msgs.length === 0) {
         appendHistoryDivider();
