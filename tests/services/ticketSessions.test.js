@@ -160,6 +160,35 @@ describe('launching a ticket\'s session', () => {
     expect(brief).toContain('`done: true`');
   });
 
+  test('a ticket that has a session already, in any topic, opens nothing: the error names it and carries its tab', async () => {
+    terminalsState.set({ terminals: new Map([
+      [7, { project, mode: 'chat', status: 'ready', name: 'DEMO-101 Fix', topic: { id: 'tp9', name: 'Elsewhere' }, ticketRef: 'fake:DEMO-101' }],
+    ]) });
+    const err = await TicketSessions.launch({ project, topic: { id: 'tp1', name: 'Checkout' }, connectionId: 'c1', issue: issue() }).catch((e) => e);
+    expect(err).toMatchObject({ code: 'SESSION_EXISTS', tabId: 7, message: 'DEMO-101 already has a session: DEMO-101 Fix' });
+    expect(api.git.worktreeCreate).not.toHaveBeenCalled();
+    expect(TM.createTerminal).not.toHaveBeenCalled();
+  });
+
+  test('a worktree a Claude tab works in takes no second chat; a plain shell there does not count', async () => {
+    // Listed by git with forward slashes, in another case than the tab's own path (Windows).
+    api.git.worktreeList.mockResolvedValue({ success: true, worktrees: [{ path: 'E:/Code/demo-app-demo-101', branch: 'demo-101-fix-the-login-form' }] });
+    terminalsState.set({ terminals: new Map([
+      [8, { project, mode: 'terminal', isBasic: true, status: 'ready', name: 'shell', cwd: 'E:\\code\\demo-app-demo-101' }],
+    ]) });
+    await TicketSessions.launch({ project, connectionId: 'c1', issue: issue() });
+    expect(TM.createTerminal).toHaveBeenCalledTimes(1);
+
+    TM.createTerminal.mockClear();
+    terminalsState.set({ terminals: new Map([
+      [9, { project, mode: 'terminal', isBasic: false, status: 'ready', name: 'claude', cwd: 'E:\\code\\demo-app-demo-101\\' }],
+    ]) });
+    const err = await TicketSessions.launch({ project, connectionId: 'c1', issue: issue() }).catch((e) => e);
+    expect(err).toMatchObject({ code: 'SESSION_EXISTS', tabId: 9 });
+    expect(err.message).toBe('A session already works in E:/Code/demo-app-demo-101: claude');
+    expect(TM.createTerminal).not.toHaveBeenCalled();
+  });
+
   test('says which of its two long steps it is at, each as it starts', async () => {
     const seen = [];
     api.git.worktreeCreate.mockImplementationOnce(async () => { seen.push('git worktree add'); return { success: true }; });
@@ -205,14 +234,11 @@ describe('from a session\'s Tickets tab', () => {
     terminalsState.set({ terminals: new Map([
       [1, { project, mode: 'chat', status: 'ready', name: 'Checkout plan', topic }],
       [2, { project, mode: 'chat', status: 'ready', name: 'DEMO-12', topic, ticketRef: 'fake:DEMO-12' }],
-      // The same ticket in another topic is not this topic's session.
-      [3, { project, mode: 'chat', status: 'ready', name: 'DEMO-14', topic: { id: 'tp2', name: 'Other' }, ticketRef: 'fake:DEMO-14' }],
     ]) });
     api.git.worktreeCreate.mockResolvedValueOnce({ success: false, error: 'fatal: invalid reference' });
     const sessions = TicketSessions.forTab(() => 1);
     expect(sessions.becomes()).toBe('pilot');
     expect(sessions.sessionFor('fake:DEMO-12')).toBe(2);
-    expect(sessions.sessionFor('fake:DEMO-14')).toBeNull();
     const res = await sessions.open([...links, { ref: 'fake:DEMO-14', connectionId: 'c1' }]);
     expect(TM.setTopicPilot).toHaveBeenCalledWith(1);
     expect(res.opened).toBe(1);
@@ -221,6 +247,46 @@ describe('from a session\'s Tickets tab', () => {
 
     sessions.reveal('2');
     expect(TM.revealTab).toHaveBeenCalledWith(2);
+  });
+
+  test('a ticket whose session sits in another topic, or another project, has that session: none is opened beside it', async () => {
+    const other = { id: 'p9', name: 'other-app', path: '/code/other-app' };
+    terminalsState.set({ terminals: new Map([
+      [1, { project, mode: 'chat', status: 'ready', name: 'Checkout plan', topic, topicRole: 'pilot' }],
+      // Started from the Tickets screen, in the ticket's own topic.
+      [3, { project, mode: 'chat', status: 'ready', name: 'DEMO-14', topic: { id: 'ticket:c1:DEMO-14', name: 'DEMO-14' }, ticketRef: 'fake:DEMO-14' }],
+      [4, { project: other, mode: 'chat', status: 'ready', name: 'DEMO-15', ticketRef: 'fake:DEMO-15' }],
+    ]) });
+    TM.pilotOf.mockReturnValue(1);
+    const sessions = TicketSessions.forTab(() => 1);
+    // The Tickets tab shows these as "show its session", not "open one".
+    expect(sessions.sessionFor('fake:DEMO-14')).toBe(3);
+    expect(sessions.sessionFor('fake:DEMO-15')).toBe(4);
+
+    // Asked for that one ticket (the row's button, clicked before a redraw): its session comes forward.
+    expect(await sessions.open([{ ref: 'fake:DEMO-14', connectionId: 'c1' }])).toEqual({ opened: 0, failed: [] });
+    expect(TM.revealTab).toHaveBeenCalledWith(3);
+    // Among others: skipped, the rest opened.
+    const res = await sessions.open([{ ref: 'fake:DEMO-15', connectionId: 'c1' }, { ref: 'fake:DEMO-16', connectionId: 'c1' }]);
+    expect(res).toEqual({ opened: 1, failed: [] });
+    expect(TM.createTerminal.mock.calls.map(([, o]) => o.name.split(' ')[0])).toEqual(['DEMO-16']);
+    expect(api.git.worktreeCreate).toHaveBeenCalledTimes(1);
+  });
+
+  test('a ticket whose worktree a Claude tab already works in: that tab comes forward, no second chat opens there', async () => {
+    const dir = beside('demo-app-demo-17-ticket-demo-17');
+    terminalsState.set({ terminals: new Map([
+      [1, { project, mode: 'chat', status: 'ready', name: 'Checkout plan', topic, topicRole: 'pilot' }],
+      // Opened there by hand: no ticket recorded on it.
+      [6, { project: { ...project, path: dir }, parentProjectId: 'p1', mode: 'chat', status: 'ready', name: 'By hand' }],
+    ]) });
+    TM.pilotOf.mockReturnValue(1);
+    api.git.worktreeList.mockResolvedValue({ success: true, worktrees: [{ path: dir, branch: 'demo-17-ticket-demo-17' }] });
+    const res = await TicketSessions.forTab(() => 1).open([{ ref: 'fake:DEMO-17', connectionId: 'c1' }]);
+    expect(res.opened).toBe(0);
+    expect(res.failed).toEqual([{ key: 'DEMO-17', error: `A session already works in ${dir}: By hand` }]);
+    expect(TM.revealTab).toHaveBeenCalledWith(6);
+    expect(TM.createTerminal).not.toHaveBeenCalled();
   });
 
   test('in a topic that has a pilot already, the sessions join it and this tab stays as it is', async () => {

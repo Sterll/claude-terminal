@@ -3491,7 +3491,8 @@
     "closeWorking": "Masih bekerja: {count}.",
     "closeConfirm": "Tutup semua",
     "pilot": "Sesi pilot: merencanakan topik dan membagikan bagian-bagiannya ke sesi lain",
-    "pilotTakesName": "Sesi ini menjadi pilot topik dan memakai namanya.",
+    "pilotOption": "Topik ini punya sesi pilot",
+    "pilotOptionHint": "Sesi ini merencanakan topik dan menerima laporan dari sesi-sesi lainnya. Sesi ini memakai nama topik, tetap berupa chat, dan ditutup setelah sesi-sesi itu.",
     "pilotStaysOpenTitle": "“{name}” tetap terbuka",
     "pilotStaysOpen": "Sesi pilot ditutup setelah sesi-sesi yang dijalankannya. Masih terbuka: {count}. Tutup dulu sesi-sesi itu, atau tutup seluruh topik.",
     "pilotStaysChat": "Sesi pilot tetap berupa chat: laporan dari sesi-sesi yang dijalankannya hanya sampai di sana."
@@ -3552,7 +3553,8 @@
         "report": "Laporan untuk ditangani"
       }
     },
-    "topicMakePilot": "Jadikan pilot topik"
+    "topicMakePilot": "Jadikan pilot topik",
+    "topicStopPilot": "Berhenti menjadi pilot"
   },
   "telemetry": {
     "noticeTitle": "Telemetri anonim aktif",
@@ -6073,7 +6075,9 @@
   },
   "ticketSessions": {
     "worktreeFailed": "Tidak dapat membuka worktree tiket",
-    "unreadable": "Tiket {key} tidak dapat dibaca"
+    "unreadable": "Tiket {key} tidak dapat dibaca",
+    "hasSession": "{key} sudah punya sesi: {name}",
+    "worktreeBusy": "Sudah ada sesi yang bekerja di {dir}: {name}"
   },
   "sessionMessages": {
     "from": "Dari",
@@ -6124,6 +6128,9 @@
     "gone": "Laporan ini sudah tidak ada",
     "openSession": "Tiket dan sesi baru",
     "opened": "{key} dibuat, sesinya sedang dimulai",
+    "openedFiled": "Sesi untuk {key} sedang dimulai",
+    "openFiledSession": "Buka sesi untuk {key}",
+    "sessionFailed": "{key} sudah dibuat, tetapi sesinya tidak terbuka",
     "noTracker": "Tidak ada pelacak tiket yang terhubung",
     "severalTrackers": "Beberapa pelacak tiket terhubung, dan sesi ini tidak punya tiket yang menunjukkan yang mana",
     "containerNeeded": "Pilih tujuan tiket dari tombol di kartu",

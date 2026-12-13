@@ -2401,6 +2401,12 @@ async function startChatFromTicket(project, { draftPrompt, initialTickets, topic
       const { id } = await require('./src/renderer/services/TicketSessions').launch({ project, topic, ...worktree });
       return id;
     } catch (e) {
+      // The ticket's session, or a session in its worktree, is already open:
+      // that one is shown rather than a second one opened beside it.
+      if (e.code === 'SESSION_EXISTS' && TerminalManager.revealTab(e.tabId)) {
+        showToast({ type: 'info', message: e.message });
+        return e.tabId;
+      }
       showToast({ type: 'error', title: t('ticketSessions.worktreeFailed'), message: e.message });
       return null;
     }

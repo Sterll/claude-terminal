@@ -62,8 +62,12 @@ function actionsFor(r, { ticket = false } = {}) {
   if (r.held) return [{ act: 'dismiss', label: t('pilotReports.dismiss') }];
   const own = r.kind === 'done' || r.kind === 'ready';
   const fileIt = ticket && r.kind === 'report';
+  // Its ticket filed by an earlier run whose session did not open: the
+  // button opens that ticket's session, and says so, rather than promise a
+  // new ticket it will not make.
+  const label = r.filed ? t('pilotReports.openFiledSession', { key: r.filed.key }) : t('pilotReports.openSession');
   return [
-    ...(fileIt ? [{ act: 'session', label: t('pilotReports.openSession'), primary: true }] : []),
+    ...(fileIt ? [{ act: 'session', label, primary: true }] : []),
     { act: 'send', label: t(own ? 'pilotReports.nextStep' : 'pilotReports.sendToPilot'), primary: !fileIt },
     { act: 'dismiss', label: t('pilotReports.dismiss') },
   ];
@@ -103,6 +107,11 @@ function createPilotReports({ hostEl, getTerminalId, revealPrompt = null }) {
     // tracker's only one. With several and nothing to say which, the user
     // picks: never the first of them by default.
     session: async (id, reportId, btn) => {
+      // Filed already: no team to ask for, only the session to open.
+      if (Reports.reportsOf(id).find((r) => r.id === reportId)?.filed) {
+        await openSession(id, reportId, null);
+        return;
+      }
       const target = await Reports.targetFor(id, reportId);
       if (target?.containers) {
         pickContainer(btn, target.containers, (containerId) => openSession(id, reportId, containerId));
@@ -113,9 +122,11 @@ function createPilotReports({ hostEl, getTerminalId, revealPrompt = null }) {
   };
 
   async function openSession(id, reportId, containerId) {
+    const filedBefore = !!Reports.reportsOf(id).find((r) => r.id === reportId)?.filed;
     const res = await Reports.openSession(id, reportId, { containerId });
-    // The tab opens in the background: say which ticket it was.
-    if (res) toast({ type: 'success', message: t('pilotReports.opened', { key: res.issue?.key || '' }) });
+    // The tab opens in the background: say which ticket it was, and whether
+    // it was created now or by the run that failed before.
+    if (res) toast({ type: 'success', message: t(filedBefore ? 'pilotReports.openedFiled' : 'pilotReports.opened', { key: res.issue?.key || '' }) });
   }
 
   function pickContainer(btn, containers, onPick) {
@@ -138,7 +149,11 @@ function createPilotReports({ hostEl, getTerminalId, revealPrompt = null }) {
     }, 0);
   }
 
-  const failed = (err) => toast({ type: 'error', message: t('pilotReports.failed', { error: err.message }) });
+  // A ticket made before the failure is named: it is in the tracker now, and
+  // the card's button opens its session on the next click.
+  const failed = (err) => toast(err?.filed
+    ? { type: 'error', title: t('pilotReports.sessionFailed', { key: err.filed.key }), message: err.message }
+    : { type: 'error', message: t('pilotReports.failed', { error: err.message }) });
 
   // The prompt the pilot waits on, when there is one to go to.
   const pendingRequestId = () => {
@@ -261,6 +276,8 @@ function createPilotReports({ hostEl, getTerminalId, revealPrompt = null }) {
       // What a card offers follows the tracker's answer, and a run's step.
       list.map((r) => Reports.offersTicket(r)),
       list.map((r) => Reports.stepOf(r.id)),
+      // A ticket filed by a run whose session failed renames the button.
+      list.map((r) => r.filed?.key || ''),
       heldOpen, showAll, pendingRequestId(),
     ]);
     if (key === lastKey) return;

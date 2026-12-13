@@ -3491,7 +3491,8 @@
     "closeWorking": "Still working: {count}.",
     "closeConfirm": "Close all",
     "pilot": "Pilot session: it plans the topic and hands its parts to the other sessions",
-    "pilotTakesName": "This session becomes the topic's pilot and takes its name.",
+    "pilotOption": "This topic has a pilot",
+    "pilotOptionHint": "This session plans the topic and receives what its other sessions report. It takes the topic's name, stays a chat, and closes after them.",
     "pilotStaysOpenTitle": "“{name}” stays open",
     "pilotStaysOpen": "A pilot closes after the sessions it runs. Still open: {count}. Close them first, or close the whole topic.",
     "pilotStaysChat": "A pilot session stays a chat: the reports of the sessions it runs only reach it there."
@@ -3552,7 +3553,8 @@
         "report": "Report to handle"
       }
     },
-    "topicMakePilot": "Make this the topic's pilot"
+    "topicMakePilot": "Make this the topic's pilot",
+    "topicStopPilot": "Stop piloting"
   },
   "telemetry": {
     "noticeTitle": "Anonymous telemetry is on",
@@ -6073,7 +6075,9 @@
   },
   "ticketSessions": {
     "worktreeFailed": "Could not open the ticket's worktree",
-    "unreadable": "Ticket {key} could not be read"
+    "unreadable": "Ticket {key} could not be read",
+    "hasSession": "{key} already has a session: {name}",
+    "worktreeBusy": "A session already works in {dir}: {name}"
   },
   "sessionMessages": {
     "from": "From",
@@ -6124,6 +6128,9 @@
     "gone": "This report is no longer there",
     "openSession": "New ticket and session",
     "opened": "{key} created, its session is starting",
+    "openedFiled": "The session for {key} is starting",
+    "openFiledSession": "Open the session for {key}",
+    "sessionFailed": "{key} was created, but its session did not open",
     "noTracker": "No ticket tracker is connected",
     "severalTrackers": "Several ticket trackers are connected, and this session has no ticket to say which one",
     "containerNeeded": "Choose where the ticket goes from the card's button",

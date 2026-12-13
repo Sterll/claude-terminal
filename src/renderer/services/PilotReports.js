@@ -303,6 +303,10 @@ function messageFor(entry, { ticket = false } = {}) {
     // The session was told not to ask it itself (PilotGuard): if the answer
     // never reaches it, it waits for nothing.
     lines.push('Put it to the user with AskUserQuestion, keeping the session\'s recommendation, then send their answer to its tab with tab_send, in a line or two, and change the plan if the answer does. The session waits for your message and does not ask itself.');
+  } else if (entry.filed) {
+    // Its ticket exists already (its session failed to open): a second one
+    // filed by the pilot would be a duplicate in the tracker.
+    lines.push(`Found outside its own work, and not done there. It is filed already, as ticket ${entry.filed.key}, but its session did not open. Ask the user what becomes of it before acting: a session of its own on ${entry.filed.key}, another session's work, or nothing. Do not file another ticket for it.`);
   } else {
     // The user handed it over from the card: Claude proposes, the user decides.
     lines.push(ticket
@@ -469,6 +473,8 @@ async function targetFor(id, reportId) {
  */
 function offersTicket(entry) {
   if (entry?.kind !== 'report') return false;
+  // Filed already: its session is still to open, whatever the trackers say now.
+  if (entry.filed) return true;
   const { connectionId } = ask(entry);
   return connectionId === undefined ? !!entry.from.connectionId : !!connectionId;
 }
@@ -515,7 +521,9 @@ function onChange(fn) {
  * own worktree, sent its brief at once. The ticket goes where resolveTarget
  * says; `containerId` is the team the user picked on the card when the
  * tracker has several and nothing says which. Null when one is already being
- * made for it: a second click would make a second ticket.
+ * made for it: a second click would make a second ticket. Once the ticket is
+ * created it is kept on the card (`filed`), so a session that fails to open
+ * is retried on that ticket, and the error says which (`err.filed`).
  * @param {{ containerId?: string|null }} [opts]
  * @returns {Promise<{ issue: Object, id: any, dir: string, branch: string }|null>}
  */
@@ -524,38 +532,59 @@ async function openSession(id, reportId, { containerId: picked = null } = {}) {
   const entry = find(id, reportId);
   const td = terminals().getTerminal(id);
   if (!entry || !td) throw new Error(t('pilotReports.gone'));
-  setStep(reportId, 'ticket');
+  // The ticket an earlier run filed before its session failed to open: what
+  // is left to do is that session, never a second ticket.
+  let filed = entry.filed || null;
+  setStep(reportId, filed ? 'worktree' : 'ticket');
   try {
-    const target = await settledTarget(entry);
-    if (!target) throw new Error(noTicketReason(entry));
-    let containerId = target.containerId ?? null;
-    if (target.containers) {
-      // Never the first of several: the user said which, or nothing is made.
-      if (!target.containers.some((c) => c.id === picked)) throw new Error(t('pilotReports.containerNeeded'));
-      containerId = picked;
+    let issue = null;
+    if (!filed) {
+      const target = await settledTarget(entry);
+      if (!target) throw new Error(noTicketReason(entry));
+      let containerId = target.containerId ?? null;
+      if (target.containers) {
+        // Never the first of several: the user said which, or nothing is made.
+        if (!target.containers.some((c) => c.id === picked)) throw new Error(t('pilotReports.containerNeeded'));
+        containerId = picked;
+      }
+      const title = entry.title || entry.details.split('\n')[0].slice(0, 120) || `Follow-up of ${entry.from.ticket || entry.from.name}`;
+      const description = [
+        entry.details,
+        entry.from.ticket ? `Found by the session working on ${entry.from.ticket}.`
+          : entry.from.name ? `Found by the session "${entry.from.name}".` : '',
+      ].filter(Boolean).join('\n\n');
+      const created = await api().issueTrackers.createIssue(target.connectionId, { title, description, containerId });
+      if (!created?.ok) throw new Error(created?.error || t('pilotReports.createFailed'));
+      issue = created.issue;
+      filed = { connectionId: target.connectionId, ref: issue.ref, key: issue.key || keyOf(issue.ref), title: issue.title || title };
+      // On the card, and saved, before anything else can fail: the worktree
+      // or the session failing used to leave the ticket in the tracker with
+      // nothing here knowing it, and each retry filed one more.
+      terminals().updateTerminal(id, { pilotReports: reportsOf(id).map((r) => (r.id === reportId ? { ...r, filed } : r)) });
+      save();
     }
-    const title = entry.title || entry.details.split('\n')[0].slice(0, 120) || `Follow-up of ${entry.from.ticket || entry.from.name}`;
-    const description = [
-      entry.details,
-      entry.from.ticket ? `Found by the session working on ${entry.from.ticket}.`
-        : entry.from.name ? `Found by the session "${entry.from.name}".` : '',
-    ].filter(Boolean).join('\n\n');
-    const created = await api().issueTrackers.createIssue(target.connectionId, { title, description, containerId });
-    if (!created?.ok) throw new Error(created?.error || t('pilotReports.createFailed'));
     const projects = require('../state/projects.state');
     const project = projects.getProject(entry.from.projectId) || projects.getProject(td.parentProjectId || td.project?.id) || td.project;
-    const launched = await require('./TicketSessions').launch({
-      project,
-      topic: td.topic || null,
-      connectionId: target.connectionId,
-      ref: created.issue.ref,
-      issue: created.issue,
-      send: true,
-      background: true,
-      onStep: (step) => setStep(reportId, step),
-    });
+    let launched;
+    try {
+      launched = await require('./TicketSessions').launch({
+        project,
+        topic: td.topic || null,
+        connectionId: filed.connectionId,
+        ref: filed.ref,
+        // Read again by its ref on a retry: the card keeps only what names it.
+        ...(issue ? { issue } : {}),
+        send: true,
+        background: true,
+        onStep: (step) => setStep(reportId, step),
+      });
+    } catch (e) {
+      // Said with the ticket it is about, which exists from now on.
+      e.filed = filed;
+      throw e;
+    }
     remove(id, reportId);
-    return { issue: created.issue, ...launched };
+    return { issue: issue || { key: filed.key, ref: filed.ref, title: filed.title }, ...launched };
   } finally {
     setStep(reportId, null);
   }

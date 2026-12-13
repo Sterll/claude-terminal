@@ -7,8 +7,12 @@
  * defaults keeps the topics apart on the bar.
  *
  * When the tab the topic is made from can pilot it (topics.js canPilot), the
- * dialog says what happens to that tab: it becomes the pilot and takes the
- * topic's name. TerminalManager._newTopicFromTab does both.
+ * dialog also offers to make it the topic's pilot, unticked. A pilot is a
+ * commitment (it takes the topic's name, stays a chat and stays open while
+ * the topic's other sessions are), and most topics only group tabs: a tab
+ * that turned pilot on its own was a tab that would no longer close. Ticked,
+ * TerminalManager._newTopicFromTab makes it the pilot; unticked, the topic is
+ * only a group, as before pilots existed.
  */
 
 const { createModal, showModal, closeModal } = require('../Modal');
@@ -25,10 +29,12 @@ function colorName(color) {
  * @param {Object} [options]
  * @param {string} [options.name] - the name offered
  * @param {string} [options.color] - the colour offered, a topics.js COLORS key
- * @param {boolean} [options.pilot] - whether the tab becomes the pilot
- * @returns {Promise<{ name: string, color: string }|null>} null when dismissed
+ * @param {boolean} [options.canPilot] - whether the tab could pilot the topic,
+ *   which is what offers the choice
+ * @returns {Promise<{ name: string, color: string, pilot: boolean }|null>} null
+ *   when dismissed; `pilot` is true only when the choice was offered and ticked
  */
-function showNewTopicDialog({ name = '', color, pilot = false } = {}) {
+function showNewTopicDialog({ name = '', color, canPilot = false } = {}) {
   return new Promise((resolve) => {
     let picked = COLORS.includes(color) ? color : COLORS[0];
     let settled = false;
@@ -57,7 +63,10 @@ function showNewTopicDialog({ name = '', color, pilot = false } = {}) {
           <label id="topic-new-color-label">${escapeHtml(t('tabs.topicGroupColor'))}</label>
           <div class="topic-dialog-swatches" role="group" aria-labelledby="topic-new-color-label">${swatches}</div>
         </div>
-        ${pilot ? `<p class="topic-dialog-pilot">${escapeHtml(t('topics.pilotTakesName'))}</p>` : ''}
+        ${canPilot ? `<div class="form-group topic-dialog-pilot">
+          <label class="checkbox-label"><input type="checkbox" id="topic-new-pilot" aria-describedby="topic-new-pilot-hint"> ${escapeHtml(t('topics.pilotOption'))}</label>
+          <p class="topic-dialog-pilot-hint" id="topic-new-pilot-hint">${escapeHtml(t('topics.pilotOptionHint'))}</p>
+        </div>` : ''}
       `,
       buttons: [
         { label: t('common.cancel'), action: 'cancel', onClick: (m) => { closeModal(m); settle(null); } },
@@ -73,7 +82,7 @@ function showNewTopicDialog({ name = '', color, pilot = false } = {}) {
     const submit = () => {
       if (!input.value.trim()) return;
       closeModal(modal);
-      settle({ name: input.value, color: picked });
+      settle({ name: input.value, color: picked, pilot: !!modal.querySelector('#topic-new-pilot')?.checked });
     };
 
     modal.querySelectorAll('.topic-dialog-swatch').forEach(btn => {

@@ -17,7 +17,9 @@
  * The worktree sits beside the project as `<project>-<branch>`, the rule the
  * "New worktree" modal uses; the branch is the tracker's suggested name when
  * there is one, else `key-slug`. A branch or a worktree that already exists
- * is reused, never recreated.
+ * is reused, never recreated. A session is not: a ticket that has one, in any
+ * topic, or a worktree a Claude tab already works in, opens nothing more, and
+ * the caller is handed that tab to bring forward (launch).
  *
  * The session records the ticket it works on (`ticketRef`, and the tracker
  * connection it came from), saved with the tab: that is how the Tickets tab
@@ -105,13 +107,57 @@ function briefFor(issue, { dir, branch, topicName = '', pilot = false }) {
   return lines.join('\n');
 }
 
-/** The tab already working on a ticket in a topic, or null. */
-function sessionFor(topicId, ref) {
-  if (!topicId || !ref) return null;
+/**
+ * The tab already working on a ticket, in any topic and any project, or null.
+ * Not only the caller's topic: a ticket started from the Tickets screen sits
+ * in a topic of its own, and its worktree is the one ensureWorktree reuses,
+ * so a second session opened for it from a pilot's Tickets tab worked in the
+ * same checkout as the first. One in `topicId` is preferred when there are
+ * several (sessions opened before that was refused).
+ */
+function sessionFor(ref, topicId = null) {
+  if (!ref) return null;
+  let any = null;
   for (const [id, td] of terminals().terminalsState.get().terminals) {
-    if (td?.ticketRef === ref && td.topic?.id === topicId) return id;
+    if (td?.ticketRef !== ref) continue;
+    if (topicId && td.topic?.id === topicId) return id;
+    if (any == null) any = id;
+  }
+  return any;
+}
+
+// A folder as compared: one kind of separator, no trailing one, and a Windows
+// drive path in one case, since git lists worktrees with forward slashes and
+// a tab gets its folder from path.join.
+const folderKey = (p) => {
+  const s = String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  return /^[a-z]:\//i.test(s) ? s.toLowerCase() : s;
+};
+
+/**
+ * The Claude tab (a chat, or a terminal running Claude) open in a folder, or
+ * null. Two sessions in one worktree edit the same files on the same branch
+ * under each other, whatever ticket each was opened for.
+ */
+function sessionIn(dir) {
+  const want = folderKey(dir);
+  if (!want) return null;
+  for (const [id, td] of terminals().terminalsState.get().terminals) {
+    const claude = td?.mode === 'chat' || (td?.mode === 'terminal' && td.isBasic === false && !td.type);
+    if (claude && folderKey(td.cwd || td.project?.path) === want) return id;
   }
   return null;
+}
+
+/**
+ * Why launch opened nothing: a session is already there. The error carries
+ * that session's tab, for a caller that brings it forward instead.
+ */
+function sessionExists(message, tabId) {
+  const err = new Error(message);
+  err.code = 'SESSION_EXISTS';
+  err.tabId = tabId;
+  return err;
 }
 
 /**
@@ -144,9 +190,21 @@ async function launch({ project, topic = null, connectionId, ref = null, issue =
     if (!res?.ok) throw new Error(res?.error || t('ticketSessions.unreadable', { key: keyOf(ref) }));
     ticket = res.issue;
   }
+  // The ticket's own session, wherever it is, rather than a second one.
+  const existing = sessionFor(ticket.ref || ref, topic?.id || null);
+  if (existing != null) {
+    throw sessionExists(t('ticketSessions.hasSession', { key: ticket.key, name: terminals().getTerminal(existing)?.name || '' }), existing);
+  }
   const branch = branchFor(ticket);
   onStep?.('worktree');
   const dir = await ensureWorktree(project, branch);
+  // ensureWorktree reuses the worktree already on the branch: a session there
+  // (opened by hand, or before its ticket was recorded) would be joined by a
+  // second one, its brief sent at once, in the same checkout.
+  const inDir = sessionIn(dir);
+  if (inDir != null) {
+    throw sessionExists(t('ticketSessions.worktreeBusy', { dir, name: terminals().getTerminal(inDir)?.name || '' }), inDir);
+  }
   onStep?.('session');
   const pilot = !!topic && TM().pilotOf?.(topic.id) != null;
   const brief = briefFor(ticket, { dir, branch, topicName: topic?.name || '', pilot });
@@ -182,10 +240,9 @@ function forTab(getTabId) {
     return td ? { id, td } : null;
   };
   return {
-    /** The tab working on a ticket in this tab's topic, or null. */
+    /** The tab working on a ticket, this tab's topic first, then any other; or null. */
     sessionFor(ref) {
-      const cur = tab();
-      return cur?.td.topic ? sessionFor(cur.td.topic.id, ref) : null;
+      return sessionFor(ref, tab()?.td.topic?.id || null);
     },
     /**
      * What handing tickets out makes of this tab: `'new-topic'` when it is in
@@ -205,16 +262,26 @@ function forTab(getTabId) {
       }
     },
     /**
-     * A session for each of these tickets that has none in the topic yet,
+     * A session for each of these tickets that has none yet, in any topic,
      * each sent its brief at once, in the background. With no topic yet, one
      * is made first with this tab as its pilot; in a topic without a pilot,
      * this tab becomes it: the sessions it opens report to it.
+     *
+     * Asked for one ticket that has a session already (opened meanwhile, or
+     * in a worktree another session works in), that session is brought
+     * forward instead: the button the user clicked said "open its session".
      * @param {Array<{ ref: string, connectionId: string }>} links
      * @returns {Promise<{ opened: number, failed: Array<{ key: string, error: string }> }>}
      */
     async open(links) {
       const cur = tab();
       if (!cur) return { opened: 0, failed: [] };
+      const alone = links.length === 1;
+      const already = alone ? sessionFor(links[0].ref, cur.td.topic?.id || null) : null;
+      if (already != null) {
+        TM().revealTab?.(already);
+        return { opened: 0, failed: [] };
+      }
       let topic = cur.td.topic || null;
       if (!topic) {
         topic = await TM().newTopicFromTab(cur.id);
@@ -227,12 +294,13 @@ function forTab(getTabId) {
       const failed = [];
       let opened = 0;
       for (const link of links) {
-        if (sessionFor(topic.id, link.ref)) continue;
+        if (sessionFor(link.ref) != null) continue;
         try {
           const res = await launch({ project, topic, connectionId: link.connectionId, ref: link.ref, send: true, background: true });
           if (res.id != null) opened++;
         } catch (e) {
           failed.push({ key: keyOf(link.ref), error: e.message });
+          if (alone && e.code === 'SESSION_EXISTS') TM().revealTab?.(e.tabId);
         }
       }
       return { opened, failed };
@@ -240,4 +308,4 @@ function forTab(getTabId) {
   };
 }
 
-module.exports = { branchFor, worktreePathFor, ensureWorktree, briefFor, sessionFor, markTicket, launch, forTab };
+module.exports = { branchFor, worktreePathFor, ensureWorktree, briefFor, sessionFor, sessionIn, markTicket, launch, forTab };

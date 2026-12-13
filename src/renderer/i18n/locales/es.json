@@ -3488,7 +3488,8 @@
     "closeWorking": "Aún trabajando: {count}.",
     "closeConfirm": "Cerrar todo",
     "pilot": "Sesión piloto: planifica el tema y reparte sus partes entre las demás sesiones",
-    "pilotTakesName": "Esta sesión pasa a ser la piloto del tema y toma su nombre.",
+    "pilotOption": "Este tema tiene una sesión piloto",
+    "pilotOptionHint": "Esta sesión planifica el tema y recibe lo que informan sus demás sesiones. Toma el nombre del tema, sigue siendo un chat y se cierra después de ellas.",
     "pilotStaysOpenTitle": "«{name}» sigue abierta",
     "pilotStaysOpen": "Una sesión piloto se cierra después de las sesiones que dirige. Aún abiertas: {count}. Ciérralas primero, o cierra todo el tema.",
     "pilotStaysChat": "Una sesión piloto sigue siendo un chat: los informes de las sesiones que dirige solo le llegan ahí."
@@ -3549,7 +3550,8 @@
         "report": "Informe por atender"
       }
     },
-    "topicMakePilot": "Hacerla la piloto del tema"
+    "topicMakePilot": "Hacerla la piloto del tema",
+    "topicStopPilot": "Dejar de pilotar"
   },
   "telemetry": {
     "noticeTitle": "La telemetría anónima está activada",
@@ -6073,7 +6075,9 @@
   },
   "ticketSessions": {
     "worktreeFailed": "No se pudo abrir el worktree del ticket",
-    "unreadable": "No se pudo leer el ticket {key}"
+    "unreadable": "No se pudo leer el ticket {key}",
+    "hasSession": "{key} ya tiene una sesión: {name}",
+    "worktreeBusy": "Ya hay una sesión trabajando en {dir}: {name}"
   },
   "sessionMessages": {
     "from": "De",
@@ -6124,6 +6128,9 @@
     "gone": "Este informe ya no existe",
     "openSession": "Nuevo ticket y sesión",
     "opened": "{key} creado, su sesión está arrancando",
+    "openedFiled": "La sesión de {key} está arrancando",
+    "openFiledSession": "Abrir la sesión de {key}",
+    "sessionFailed": "{key} se creó, pero su sesión no se abrió",
     "noTracker": "No hay ningún gestor de tickets conectado",
     "severalTrackers": "Hay varios gestores de tickets conectados, y esta sesión no tiene ticket que diga cuál",
     "containerNeeded": "Elige dónde va el ticket desde el botón de la tarjeta",

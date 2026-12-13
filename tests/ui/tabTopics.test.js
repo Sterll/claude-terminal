@@ -253,6 +253,19 @@ describe('topics (pure)', () => {
       // Without a way to do it, no entry.
       expect(topics.topicMenuItems({ mode: 'chat', topic: { ...open[0] } }, open, deps([])).map((i) => i.label)).not.toContain('tabs.topicMakePilot');
     });
+
+    test('the pilot can stop piloting from its menu; no other tab is offered it', () => {
+      const both = { ...deps([]), onPilot() {}, onStopPilot: jest.fn() };
+      const items = (td) => topics.topicMenuItems(td, open, both);
+      const pilot = items({ mode: 'chat', topic: { ...open[0] }, topicRole: 'pilot' });
+      expect(pilot.map((i) => i.label)).toEqual(['tabs.topicMoveToMenu', 'tabs.topicNew', 'tabs.topicStopPilot', 'tabs.topicRemove(Auth)']);
+      pilot.find((i) => i.label === 'tabs.topicStopPilot').onClick();
+      expect(both.onStopPilot).toHaveBeenCalled();
+      expect(items({ mode: 'chat', topic: { ...open[0] } }).map((i) => i.label)).not.toContain('tabs.topicStopPilot');
+      expect(items({ mode: 'chat' }).map((i) => i.label)).not.toContain('tabs.topicStopPilot');
+      // Without a way to do it, no entry.
+      expect(topics.topicMenuItems({ mode: 'chat', topic: { ...open[0] }, topicRole: 'pilot' }, open, deps([])).map((i) => i.label)).not.toContain('tabs.topicStopPilot');
+    });
   });
 
   describe('what a session asks of the user, as its chip and its row read it', () => {
@@ -1132,11 +1145,45 @@ describe('TerminalManager tab topics', () => {
   });
 
   describe('the pilot', () => {
-    test('a topic made from a chat tab is piloted by it, as its dialog says', async () => {
+    test('a topic made from a chat tab, its pilot box left unticked, only groups: no role, no rename, and it closes', async () => {
+      seedTab('t1', { name: 'Checkout plan', claudeSessionId: 'sess-1' });
+      topicAnswers.push({ name: 'Checkout', color: 'green', pilot: false });
+      const topic = await manager._newTopicFromTab('t1');
+      // The dialog offered the choice, since a chat tab could pilot.
+      expect(topicAnswers.lastOpts.canPilot).toBe(true);
+      expect(topic).toMatchObject({ name: 'Checkout' });
+      // Not even an empty role or lock on the tab: it is the tab it was.
+      const td = state.getTerminal('t1');
+      expect(td).not.toHaveProperty('topicRole');
+      expect(td).not.toHaveProperty('pilotNameLock');
+      expect(td).toMatchObject({ name: 'Checkout plan' });
+      expect(td.nameCustom).toBeFalsy();
+      expect(tabEl('t1').classList.contains('topic-pilot')).toBe(false);
+      expect(tabEl('t1').hasAttribute('aria-description')).toBe(false);
+      expect(tabEl('t1').querySelector('.tab-name').textContent).toBe('Checkout plan'); // never renamed
+      // The AI naming of its next turn still names it.
+      await manager.updateTerminalTabName('t1', 'Plan the checkout rework');
+      expect(state.getTerminal('t1').name).toBe('Plan the checkout rework');
+
+      // Another Claude session in the topic does not hold it open.
+      seedTab('t2'); manager.setTabTopic('t2', topic);
+      expect(manager.pilotOf(topic.id)).toBeNull();
+      expect(manager.closeTerminal('t1', { closedBy: 'user' })).toBe(true);
+      expect(state.getTerminal('t1')).toBeUndefined();
+      expect(toasts).toEqual([]);
+    });
+
+    test('a dialog answer without the choice (cancelled box, older caller) makes no pilot either', async () => {
       seedTab('t1', { name: 'Checkout plan' });
       topicAnswers.push({ name: 'Checkout', color: 'green' });
+      await manager._newTopicFromTab('t1');
+      expect(state.getTerminal('t1')).not.toHaveProperty('topicRole');
+    });
+
+    test('ticked, the chat tab a topic is made from pilots it', async () => {
+      seedTab('t1', { name: 'Checkout plan' });
+      topicAnswers.push({ name: 'Checkout', color: 'green', pilot: true });
       const topic = await manager._newTopicFromTab('t1');
-      expect(topicAnswers.lastOpts.pilot).toBe(true);
       expect(topic).toMatchObject({ name: 'Checkout' });
       expect(state.getTerminal('t1').topicRole).toBe('pilot');
       expect(tabEl('t1').classList.contains('topic-pilot')).toBe(true);
@@ -1144,9 +1191,9 @@ describe('TerminalManager tab topics', () => {
       expect(tabEl('t1').getAttribute('aria-description')).toContain('Pilot session');
     });
 
-    test("the session a topic is made from takes the topic's name, for good", async () => {
+    test("ticked, the session a topic is made from takes the topic's name, for good", async () => {
       seedTab('t1', { name: 'Checkout plan', nameCustom: true }); // even a name the user chose
-      topicAnswers.push({ name: '  Checkout   v2 ', color: 'green' });
+      topicAnswers.push({ name: '  Checkout   v2 ', color: 'green', pilot: true });
       await manager._newTopicFromTab('t1');
       // The topic's name as stored, trimmed like the chip's.
       expect(state.getTerminal('t1')).toMatchObject({ name: 'Checkout v2', nameCustom: true });
@@ -1156,15 +1203,18 @@ describe('TerminalManager tab topics', () => {
       expect(state.getTerminal('t1').name).toBe('Checkout v2');
     });
 
-    test("a session made the pilot of a topic takes its name; the former pilot keeps its own", () => {
+    test("a session made the pilot of a topic takes its name; the former pilot keeps the name it has, given back to the AI naming", () => {
       seedTab('t1', { name: 'Auth plan' }); seedTab('t2', { name: 'Login form', nameCustom: true });
       manager.setTabTopic('t1', A);
       manager.setTabTopic('t2', A);
       manager.setTopicPilot('t1');
-      expect(state.getTerminal('t1')).toMatchObject({ name: 'Auth', nameCustom: true });
+      expect(state.getTerminal('t1')).toMatchObject({ name: 'Auth', nameCustom: true, pilotNameLock: true });
       manager.setTopicPilot('t2');
+      // t2's name was the user's: its lock is not piloting's.
       expect(state.getTerminal('t2')).toMatchObject({ name: 'Auth', nameCustom: true });
-      expect(state.getTerminal('t1').name).toBe('Auth');
+      expect(state.getTerminal('t2').pilotNameLock).toBeFalsy();
+      // t1 stopped piloting: same name, no longer locked by it.
+      expect(state.getTerminal('t1')).toMatchObject({ name: 'Auth', nameCustom: false, topicRole: null });
     });
 
     test('a pilot restored with its tab comes back under the name it was saved with, with its reports', () => {
@@ -1296,6 +1346,125 @@ describe('TerminalManager tab topics', () => {
       expect(await manager._restoreSessionTopic('t3', 'sess-2')).toBe(true);
       expect(state.getTerminal('t3').topicRole).toBe('pilot');
     });
+
+    test('a session that never piloted never pilots on resume, even in a topic without a pilot', async () => {
+      const fsAsync = require('../../src/renderer/utils/fs-async');
+      jest.spyOn(fsAsync, 'atomicWrite').mockResolvedValue();
+      manager._topicsCache = { 'sess-3': { topic: { ...A, color: 'blue' }, at: 1 } };
+      seedTab('t1');
+      expect(await manager._restoreSessionTopic('t1', 'sess-3')).toBe(true);
+      expect(state.getTerminal('t1').topic).toMatchObject({ id: 'a' });
+      expect(state.getTerminal('t1')).not.toHaveProperty('topicRole');
+    });
+
+    test("a resumed pilot's name lock is still piloting's: Stop piloting gives the name back", async () => {
+      const fsAsync = require('../../src/renderer/utils/fs-async');
+      jest.spyOn(fsAsync, 'atomicWrite').mockResolvedValue();
+      manager._topicsCache = {};
+      seedTab('t1', { claudeSessionId: 'sess-1' });
+      manager.setTabTopic('t1', A);
+      manager.setTopicPilot('t1');
+      seedTab('t2'); manager.setTabTopic('t2', B); // keeps nothing open in A
+      manager.closeTerminal('t1');
+      await new Promise((r) => setTimeout(r, 0));
+      expect(manager._topicsCache['sess-1']).toMatchObject({ role: 'pilot', nameLock: true });
+
+      // Resumed under the name it had, locked (session-names.json kept it custom).
+      seedTab('t3', { claudeSessionId: 'sess-1', name: 'Auth', nameCustom: true });
+      await manager._restoreSessionTopic('t3', 'sess-1');
+      expect(state.getTerminal('t3')).toMatchObject({ topicRole: 'pilot', pilotNameLock: true });
+      manager.stopPiloting('t3');
+      expect(state.getTerminal('t3')).toMatchObject({ name: 'Auth', nameCustom: false });
+    });
+  });
+
+  describe('stop piloting', () => {
+    /** Auth: t1 its pilot, a chat named by the AI; t2 a session of the topic. */
+    const seedPilot = (pilot = {}) => {
+      seedTab('t1', { name: 'Auth plan', claudeSessionId: 'sess-1', ...pilot });
+      seedTab('t2', { tabId: 'tab-2' });
+      manager.setTabTopic('t1', A);
+      manager.setTabTopic('t2', A);
+      manager.setTopicPilot('t1');
+    };
+
+    test('the tab becomes a session like the others: no role, not bold, its toggle back, and it closes', async () => {
+      seedPilot();
+      expect(manager.stopPiloting('t1')).toBe(true);
+      expect(state.getTerminal('t1').topicRole).toBeNull();
+      expect(manager.pilotOf('a')).toBeNull();
+      // The mark that hides its mode toggle and sets it apart (terminal.css) is gone.
+      expect(tabEl('t1').classList.contains('topic-pilot')).toBe(false);
+      expect(tabEl('t1').hasAttribute('aria-description')).toBe(false);
+      expect(sessions.saveTerminalSessions).toHaveBeenCalled();
+      // It switches to the terminal again.
+      const doSwitch = jest.spyOn(manager, '_switchTerminalMode').mockResolvedValue();
+      await manager.switchTerminalMode('t1');
+      expect(doSwitch).toHaveBeenCalled();
+      // And closes while the topic's other session is open.
+      expect(manager.closeTerminal('t1', { closedBy: 'user' })).toBe(true);
+      expect(state.getTerminal('t1')).toBeUndefined();
+      expect(toasts).toEqual([]);
+      // Only a pilot stops piloting.
+      expect(manager.stopPiloting('t2')).toBe(false);
+    });
+
+    test("the name piloting locked goes back to the AI naming; the sessions list is told it is an auto name", async () => {
+      const fsAsync = require('../../src/renderer/utils/fs-async');
+      jest.spyOn(fsAsync, 'atomicWrite').mockResolvedValue();
+      manager._namesCache = {};
+      seedPilot();
+      expect(state.getTerminal('t1')).toMatchObject({ name: 'Auth', nameCustom: true, pilotNameLock: true });
+      manager.stopPiloting('t1');
+      await new Promise((r) => setTimeout(r, 0));
+      expect(state.getTerminal('t1')).toMatchObject({ name: 'Auth', nameCustom: false, pilotNameLock: null });
+      expect(manager._namesCache['sess-1']).toEqual({ name: 'Auth', custom: false });
+      await manager.updateTerminalTabName('t1', 'Plan the auth rework');
+      expect(state.getTerminal('t1').name).toBe('Plan the auth rework');
+    });
+
+    test("a name the user chose stays theirs: before it piloted, or since", async () => {
+      seedPilot({ nameCustom: true }); // named by hand before
+      manager.stopPiloting('t1');
+      expect(state.getTerminal('t1')).toMatchObject({ name: 'Auth', nameCustom: true });
+
+      seedTab('t5', { claudeSessionId: 'sess-5' });
+      manager.setTabTopic('t5', B);
+      manager.setTopicPilot('t5');
+      await manager.updateTerminalTabName('t5', 'Billing, by hand', { custom: true }); // renamed since
+      manager.stopPiloting('t5');
+      expect(state.getTerminal('t5')).toMatchObject({ name: 'Billing, by hand', nameCustom: true });
+    });
+
+    test('its reports stay on its cards; a held one waits for a click instead of starting a turn', () => {
+      seedPilot();
+      const open = { id: 'r1', at: 1, kind: 'report', title: 'Dates off', details: 'x', from: { tabId: 'tab-2', name: 'Import' } };
+      const held = { id: 'r2', at: 2, kind: 'done', title: 'Landed', details: 'y', held: true, from: { tabId: 'tab-2', name: 'Import' } };
+      state.updateTerminal('t1', { pilotReports: [open, held] });
+      manager.stopPiloting('t1');
+      expect(state.getTerminal('t1').pilotReports).toEqual([open, { ...held, held: false }]);
+    });
+
+    test('restored with the lock piloting put, it still gives the name back', () => {
+      seedTab('t1', { name: 'Auth', nameCustom: true });
+      manager.setTabTopic('t1', A, { restore: true });
+      manager.restorePilot('t1', { topic: A, topicRole: 'pilot', pilotNameLock: true });
+      expect(state.getTerminal('t1')).toMatchObject({ topicRole: 'pilot', pilotNameLock: true });
+      manager.stopPiloting('t1');
+      expect(state.getTerminal('t1')).toMatchObject({ name: 'Auth', nameCustom: false });
+      // Saved without the lock, a restored pilot keeps the name the user gave it.
+      seedTab('t2', { name: 'Auth', nameCustom: true });
+      manager.setTabTopic('t2', A, { restore: true });
+      manager.restorePilot('t2', { topic: A, topicRole: 'pilot' });
+      manager.stopPiloting('t2');
+      expect(state.getTerminal('t2').nameCustom).toBe(true);
+    });
+
+    test('leaving its topic stops it piloting the same way', () => {
+      seedPilot();
+      manager.setTabTopic('t1', B);
+      expect(state.getTerminal('t1')).toMatchObject({ topicRole: null, nameCustom: false, topic: { id: 'b' } });
+    });
   });
 
   describe('a pilot stays open while the sessions it runs are', () => {
@@ -1409,8 +1578,14 @@ describe('TerminalManager tab topics', () => {
       seedTab('t2', { mode: 'terminal', name: 'CLI' });
       topicAnswers.push({ name: 'Shell work', color: 'red' });
       expect(await manager._newTopicFromTab('t2')).toMatchObject({ name: 'Shell work' }); // the topic, without a pilot
-      expect(topicAnswers.lastOpts.pilot).toBe(false);
+      expect(topicAnswers.lastOpts.canPilot).toBe(false); // not even offered
       expect(state.getTerminal('t2').topicRole).toBeFalsy();
+      // Even an answer asking for one gets none.
+      seedTab('t3', { mode: 'terminal', name: 'CLI 2' });
+      topicAnswers.push({ name: 'More shell work', color: 'red', pilot: true });
+      await manager._newTopicFromTab('t3');
+      expect(state.getTerminal('t3').topicRole).toBeFalsy();
+      expect(state.getTerminal('t3').name).toBe('CLI 2');
       expect(state.getTerminal('t2').name).toBe('CLI'); // only the pilot takes the topic's name
     });
   });
