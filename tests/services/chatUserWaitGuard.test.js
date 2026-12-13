@@ -71,7 +71,7 @@ describe('a tab session waits on the user through a tool (UserWaitGuard)', () =>
     // stamp on calls to other tabs (SessionCallerStamp), which names this tab,
     // then a topic's reports to its pilot and the question asked once
     // (PilotGuard).
-    expect(hooks.PreToolUse.map((m) => m.matcher)).toEqual(['mcp__.*', 'mcp__.*', 'CronCreate|CronList|CronDelete', '^mcp__.+__(tab_send|terminal_create)$', '^mcp__.+__pilot_report$', 'AskUserQuestion']);
+    expect(hooks.PreToolUse.map((m) => m.matcher)).toEqual(['mcp__.*', 'mcp__.*', 'CronCreate|CronList|CronDelete', '^mcp__.+__(tab_send|terminal_create)$', '^mcp__.+__pilot_report$', 'AskUserQuestion', '^mcp__.+__request_user_action$']);
     expect(hooks.Stop).toHaveLength(2);
     const stamped = await Promise.all(hooks.PreToolUse.flatMap((m) => m.hooks).map((h) => h({
       tool_name: 'mcp__claude-terminal__tab_send', tool_input: { tabId: 'tab-9', content: 'Go on.' },

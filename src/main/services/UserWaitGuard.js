@@ -20,8 +20,10 @@
  *     the right tool. The model decides whether it was waiting at all; the
  *     test below only picks the turns worth asking, and the second stop of a
  *     turn always goes through, so a session cannot loop on it. Nor is a
- *     session sent back while it waits on its topic's pilot for the user's
- *     answer (PilotGuard): its question already reached the user, there.
+ *     session sent back while it waits on its topic's pilot (PilotGuard):
+ *     for the user's answer to a question it sent up, which already reached
+ *     the user there, or for the next step of a part it reported ready,
+ *     which the pilot asks the user for.
  *
  * A failure here never holds a session up: the hook then lets it through.
  */

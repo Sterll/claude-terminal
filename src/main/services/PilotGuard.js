@@ -24,6 +24,16 @@
  * in the pilot, and then again in the session, whose prompt the pilot's
  * relayed answer sat queued behind.
  *
+ * A part reported `ready` waits on the pilot the same way: the review, the
+ * approval or the merge it needs is the pilot's next step, and the pilot asks
+ * the user for it. Until a message reaches the session, its AskUserQuestion
+ * and its `request_user_action` are refused, and the session is not sent back
+ * by the Stop hook for ending on what the user still has to do
+ * (UserWaitGuard's `waitsElsewhere`). A session used to report a pull request
+ * ready, get sent back by that hook for its last words ("approve this
+ * head"), and ask the user to approve it in its own tab while the pilot
+ * asked the same thing in its tab: the user marked both done.
+ *
  * Which tab writes to which is not this hook's business: SessionCallerStamp
  * stamps `tab_send` and `terminal_create`, on the same sessions.
  *
@@ -36,6 +46,7 @@
 /** Only these reach the hooks; the CLI matches the pattern against the tool name. */
 const MATCHER = '^mcp__.+__pilot_report$';
 const ASK_MATCHER = 'AskUserQuestion';
+const ACTION_MATCHER = '^mcp__.+__request_user_action$';
 const REPORT_TOOL = new RegExp(MATCHER);
 const MAX_TEXT = 4000;
 
@@ -65,9 +76,10 @@ const deny = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', p
  */
 function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }) {
   /**
-   * Tabs whose session put a question to the user through its pilot and has
-   * not heard back since: tab id -> { title, at, topic }.
-   * @type {Map<string, { title: string, at: number, topic: string }>}
+   * Tabs whose session put a question to the user through its pilot, or
+   * reported its part ready, and has not heard back since:
+   * tab id -> { kind, title, at, topic }.
+   * @type {Map<string, { kind: 'question'|'ready', title: string, at: number, topic: string }>}
    */
   const waiting = new Map();
 
@@ -94,7 +106,7 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
         const prs = Array.isArray(toolInput.prs) ? toolInput.prs.filter((p) => typeof p === 'string' && p.trim()).slice(0, 5).map((p) => clip(p, 300)) : [];
         const proof = clip(String(toolInput.proof || ''), 200);
         emit({ tabId: ctx.tabId, report: { kind, title, details: clip(String(toolInput.details || '')), ...(prs.length ? { prs } : {}), ...(proof ? { proof } : {}), ...(topic ? { topic } : {}) } });
-        if (kind === 'question') waiting.set(ctx.tabId, { title, at: Date.now(), topic });
+        if (kind === 'question' || kind === 'ready') waiting.set(ctx.tabId, { kind, title, at: Date.now(), topic });
         return allow({ ...toolInput, delivered: true, pilot: child.pilot || '' });
       } catch (e) {
         log('[PilotGuard] PreToolUse failed, letting the call through:', e?.message || e);
@@ -102,8 +114,10 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
       }
     }
 
-    // The session asks the user while a question it sent through its pilot
-    // is still unanswered: most often the same one, asked twice.
+    // The session asks the user (AskUserQuestion, request_user_action) while
+    // it waits on its pilot: for the answer to a question it sent up, most
+    // often the same one asked twice, or for the next step of a part it
+    // reported ready, which the pilot asks the user for.
     async function ask() {
       try {
         const ctx = getContext() || {};
@@ -117,15 +131,20 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
         }
         const minutes = Math.max(0, Math.round((Date.now() - open.at) / 60000));
         const when = minutes < 1 ? 'just now' : `${minutes} min ago`;
-        return deny(`Not asked: you sent the user a question through your pilot${child.pilot ? ` (${child.pilot})` : ''} ${when}${open.title ? `: "${open.title}"` : ''}. The pilot puts it to the user, who answers it once, there, and the pilot sends you the answer as a message. Do not ask it here as well: carry on with what does not depend on the answer, or end your turn. Ask any other question once the pilot's message has reached you: here if it is about your own work, with pilot_report and question: true if it changes the topic's plan.`);
+        const pilot = child.pilot ? ` (${child.pilot})` : '';
+        const title = open.title ? `: "${open.title}"` : '';
+        if (open.kind === 'ready') {
+          return deny(`Not asked: you told your pilot${pilot} ${when} that your part is ready${title}. What it needs next (a review, an approval, the merge) is the pilot's step: the pilot asks the user for it and sends you a message. Do not ask the user here as well, or they answer twice: end your turn and wait for the pilot's message.`);
+        }
+        return deny(`Not asked: you sent the user a question through your pilot${pilot} ${when}${title}. The pilot puts it to the user, who answers it once, there, and the pilot sends you the answer as a message. Do not ask it here as well: carry on with what does not depend on the answer, or end your turn. Ask any other question once the pilot's message has reached you: here if it is about your own work, with pilot_report and question: true if it changes the topic's plan.`);
       } catch (e) {
-        log('[PilotGuard] PreToolUse on AskUserQuestion failed, letting the call through:', e?.message || e);
+        log('[PilotGuard] PreToolUse on a question or action for the user failed, letting the call through:', e?.message || e);
         return {};
       }
     }
 
     return {
-      PreToolUse: [{ matcher: MATCHER, hooks: [report] }, { matcher: ASK_MATCHER, hooks: [ask] }],
+      PreToolUse: [{ matcher: MATCHER, hooks: [report] }, { matcher: ASK_MATCHER, hooks: [ask] }, { matcher: ACTION_MATCHER, hooks: [ask] }],
     };
   }
 
@@ -139,7 +158,8 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
   }
 
   /**
-   * Whether the tab's session waits on its pilot for the user's answer.
+   * Whether the tab's session waits on its pilot: for the user's answer to a
+   * question it sent up, or for the next step of a part it reported ready.
    * @param {string|null} tabId
    */
   function waitsOnPilot(tabId) {
@@ -149,4 +169,4 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
   return { hooksFor, messageReached, waitsOnPilot };
 }
 
-module.exports = { createPilotGuard, isReportTool, MATCHER, ASK_MATCHER };
+module.exports = { createPilotGuard, isReportTool, MATCHER, ASK_MATCHER, ACTION_MATCHER };
