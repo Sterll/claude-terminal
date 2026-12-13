@@ -1808,6 +1808,11 @@ body.ct-layout-focus #terminals-tabs .terminal-tab.out-of-group {
 
 .topic-dialog-pilot {
   margin: 0;
+}
+
+/* Under the checkbox's label, lined up with its text (16px box + 8px gap). */
+.topic-dialog-pilot-hint {
+  margin: 4px 0 0 24px;
   font-size: var(--font-sm);
   line-height: 1.5;
   color: var(--text-secondary);

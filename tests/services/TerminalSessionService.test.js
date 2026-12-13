@@ -400,17 +400,24 @@ describe('saving a tab topic', () => {
   test("the pilot's role is saved with it; a role outside a topic is not", async () => {
     terminalsState.set({
       terminals: new Map([
-        ['chat-a', { project, mode: 'chat', topic: { id: 'topic-1', name: 'Export' }, topicRole: 'pilot' }],
+        ['chat-a', { project, mode: 'chat', topic: { id: 'topic-1', name: 'Export' }, topicRole: 'pilot', pilotNameLock: true }],
         ['chat-b', { project, mode: 'chat', topic: { id: 'topic-1', name: 'Export' } }],
         ['chat-c', { project, mode: 'chat', topicRole: 'pilot' }],
+        // Stopped piloting: the role and the lock went with it.
+        ['chat-d', { project, mode: 'chat', topic: { id: 'topic-1', name: 'Export' }, topicRole: null, pilotNameLock: null }],
       ]),
       activeTerminal: 'chat-a',
     });
     await service.saveTerminalSessionsImmediate();
-    const [pilot, session, loose] = savedFile().projects.p1.tabs;
+    const [pilot, session, loose, former] = savedFile().projects.p1.tabs;
     expect(pilot.topicRole).toBe('pilot');
+    // Whose lock the name is, so Stop piloting after a restart still gives it back.
+    expect(pilot.pilotNameLock).toBe(true);
     expect(session).not.toHaveProperty('topicRole');
+    expect(session).not.toHaveProperty('pilotNameLock');
     expect(loose).not.toHaveProperty('topicRole');
+    expect(former).not.toHaveProperty('topicRole');
+    expect(former).not.toHaveProperty('pilotNameLock');
   });
 
   test('reports nobody has dealt with yet are saved on the tab that holds them, held ones included', async () => {

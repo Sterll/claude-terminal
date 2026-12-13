@@ -3476,7 +3476,8 @@
     "closeWorking": "Aún trabajando: {count}.",
     "closeConfirm": "Cerrar todo",
     "pilot": "Sesión piloto: planifica el tema y reparte sus partes entre las demás sesiones",
-    "pilotTakesName": "Esta sesión pasa a ser la piloto del tema y toma su nombre.",
+    "pilotOption": "Este tema tiene una sesión piloto",
+    "pilotOptionHint": "Esta sesión planifica el tema y recibe lo que informan sus demás sesiones. Toma el nombre del tema, sigue siendo un chat y se cierra después de ellas.",
     "pilotStaysOpenTitle": "«{name}» sigue abierta",
     "pilotStaysOpen": "Una sesión piloto se cierra después de las sesiones que dirige. Aún abiertas: {count}. Ciérralas primero, o cierra todo el tema.",
     "pilotStaysChat": "Una sesión piloto sigue siendo un chat: los informes de las sesiones que dirige solo le llegan ahí."
@@ -3537,7 +3538,8 @@
         "report": "Informe por atender"
       }
     },
-    "topicMakePilot": "Hacerla la piloto del tema"
+    "topicMakePilot": "Hacerla la piloto del tema",
+    "topicStopPilot": "Dejar de pilotar"
   },
   "telemetry": {
     "noticeTitle": "La telemetría anónima está activada",

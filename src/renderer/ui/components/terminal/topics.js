@@ -22,7 +22,8 @@
  * A topic may have a pilot (`termData.topicRole = 'pilot'`, one per topic): a
  * chat session that plans the topic, opens sessions for its parts and hears
  * back from them (services/PilotReports.js). It leads its topic's row and
- * stays open while the sessions it runs are (pilotChildren).
+ * stays open while the sessions it runs are (pilotChildren). Only when the
+ * user makes one: a topic is a group of tabs first, and most have no pilot.
  *
  * Pure: no DOM, no state module, so the rules are testable on their own.
  */
@@ -277,10 +278,11 @@ function topicForSpawn(request, terminals) {
  * @param {() => void} deps.onNew
  * @param {() => void} deps.onRemove
  * @param {() => void} [deps.onPilot] makes the tab its topic's pilot; no entry without it
+ * @param {() => void} [deps.onStopPilot] the pilot stops piloting; no entry without it
  * @param {(topic: Object) => boolean} [deps.inProject] whether a topic has a tab in this tab's project
  * @returns {Array<Object>} ContextMenu items, empty for a tab that cannot hold one
  */
-function topicMenuItems(termData, topics, { t, onMove, onNew, onRemove, onPilot = null, inProject = () => true }) {
+function topicMenuItems(termData, topics, { t, onMove, onNew, onRemove, onPilot = null, onStopPilot = null, inProject = () => true }) {
   if (!canHoldTopic(termData)) return [];
   const current = normalizeTopic(termData.topic);
   const others = topics.filter(tp => !current || tp.id !== current.id);
@@ -305,7 +307,13 @@ function topicMenuItems(termData, topics, { t, onMove, onNew, onRemove, onPilot 
   items.push({ label: t('tabs.topicNew'), icon, onClick: onNew });
   if (current) {
     // The session that runs the topic: the one that plans it.
-    if (onPilot && canPilot(termData) && termData.topicRole !== 'pilot') items.push({ label: t('tabs.topicMakePilot'), icon: PILOT_ICON, onClick: onPilot });
+    // The pilot is opt-in both ways: made from here or from the new topic
+    // dialog, and given back from here.
+    if (termData.topicRole === 'pilot') {
+      if (onStopPilot) items.push({ label: t('tabs.topicStopPilot'), icon: PILOT_ICON, onClick: onStopPilot });
+    } else if (onPilot && canPilot(termData)) {
+      items.push({ label: t('tabs.topicMakePilot'), icon: PILOT_ICON, onClick: onPilot });
+    }
     items.push({ label: t('tabs.topicRemove', { name: current.name }), icon, onClick: onRemove });
   }
   return items;

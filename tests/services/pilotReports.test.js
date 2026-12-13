@@ -73,6 +73,21 @@ describe('who reports to whom', () => {
     api.chat.onPilotReport.mock.calls[0][0]({ tabId: 't-12', report: REPORT });
     expect(getTerminal(1).pilotReports).toHaveLength(1);
   });
+
+  test('a topic nobody made a pilot of (the default): main hears there is none, and nothing reaches any tab', () => {
+    TM.pilotOf.mockReturnValue(null);
+    updateTerminal(1, { topicRole: null });
+    Reports.init();
+    api.chat.onPilotChildQuery.mock.calls[0][0]({ requestId: 'q2', tabId: 't-12', topic: 'Checkout' });
+    expect(api.chat.answerPilotChild).toHaveBeenCalledWith({ requestId: 'q2', child: null });
+    // No message, so no turn anywhere; no card, no hold, no toast.
+    expect(TM.sendToTab).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    for (const id of [1, 2, 3, 4]) {
+      expect(getTerminal(id).pilotReports).toBeUndefined();
+      expect(getTerminal(id).onHold).toBeUndefined();
+    }
+  });
 });
 
 describe('a report', () => {

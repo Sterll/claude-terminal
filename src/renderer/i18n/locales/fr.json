@@ -3479,7 +3479,8 @@
     "closeWorking": "Encore au travail : {count}.",
     "closeConfirm": "Tout fermer",
     "pilot": "Session pilote : elle planifie le topic et confie ses parties aux autres sessions",
-    "pilotTakesName": "Cette session devient la pilote du topic et prend son nom.",
+    "pilotOption": "Ce topic a une session pilote",
+    "pilotOptionHint": "Cette session planifie le topic et reçoit ce que ses autres sessions remontent. Elle prend le nom du topic, reste en chat et se ferme après elles.",
     "pilotStaysOpenTitle": "« {name} » reste ouverte",
     "pilotStaysOpen": "Une session pilote se ferme après les sessions qu'elle dirige. Encore ouvertes : {count}. Ferme-les d'abord, ou ferme tout le topic.",
     "pilotStaysChat": "Une session pilote reste en chat : les remontées des sessions qu'elle dirige n'arrivent que là."
@@ -3540,7 +3541,8 @@
         "report": "Remontée à traiter"
       }
     },
-    "topicMakePilot": "En faire la pilote du topic"
+    "topicMakePilot": "En faire la pilote du topic",
+    "topicStopPilot": "Ne plus piloter"
   },
   "telemetry": {
     "noticeTitle": "La télémétrie anonyme est activée",

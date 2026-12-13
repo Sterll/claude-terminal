@@ -3479,7 +3479,8 @@
     "closeWorking": "仍在工作：{count} 个。",
     "closeConfirm": "全部关闭",
     "pilot": "领航会话：规划主题，并把各部分交给其他会话",
-    "pilotTakesName": "此会话成为该主题的领航会话，并改用主题的名称。",
+    "pilotOption": "此主题设有领航会话",
+    "pilotOptionHint": "此会话规划主题，并接收其他会话的汇报。它改用主题的名称，始终是聊天，并在那些会话之后关闭。",
     "pilotStaysOpenTitle": "“{name}”保持打开",
     "pilotStaysOpen": "领航会话要在它带领的会话之后关闭。仍开着：{count} 个。请先关闭它们，或关闭整个主题。",
     "pilotStaysChat": "领航会话始终是聊天：它带领的会话的汇报只会送到那里。"
@@ -3540,7 +3541,8 @@
         "report": "待处理的汇报"
       }
     },
-    "topicMakePilot": "设为主题的领航会话"
+    "topicMakePilot": "设为主题的领航会话",
+    "topicStopPilot": "不再领航"
   },
   "telemetry": {
     "noticeTitle": "匿名遥测已启用",

@@ -180,6 +180,9 @@ function _snapshotSessions() {
       ...(td.topic ? { topic: td.topic } : {}),
       // Its role in the topic: its pilot (terminal/topics.js).
       ...(td.topic && td.topicRole === 'pilot' ? { topicRole: 'pilot' } : {}),
+      // Whether its name is locked by piloting rather than by the user, so
+      // Stop piloting after a restart still gives it back to the AI naming.
+      ...(td.topic && td.topicRole === 'pilot' && td.pilotNameLock ? { pilotNameLock: true } : {}),
       // Reports its topic's sessions sent up and nobody has dealt with yet,
       // held ones included: those have not reached the pilot's conversation
       // (services/PilotReports.js).

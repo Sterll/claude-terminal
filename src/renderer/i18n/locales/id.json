@@ -3479,7 +3479,8 @@
     "closeWorking": "Masih bekerja: {count}.",
     "closeConfirm": "Tutup semua",
     "pilot": "Sesi pilot: merencanakan topik dan membagikan bagian-bagiannya ke sesi lain",
-    "pilotTakesName": "Sesi ini menjadi pilot topik dan memakai namanya.",
+    "pilotOption": "Topik ini punya sesi pilot",
+    "pilotOptionHint": "Sesi ini merencanakan topik dan menerima laporan dari sesi-sesi lainnya. Sesi ini memakai nama topik, tetap berupa chat, dan ditutup setelah sesi-sesi itu.",
     "pilotStaysOpenTitle": "“{name}” tetap terbuka",
     "pilotStaysOpen": "Sesi pilot ditutup setelah sesi-sesi yang dijalankannya. Masih terbuka: {count}. Tutup dulu sesi-sesi itu, atau tutup seluruh topik.",
     "pilotStaysChat": "Sesi pilot tetap berupa chat: laporan dari sesi-sesi yang dijalankannya hanya sampai di sana."
@@ -3540,7 +3541,8 @@
         "report": "Laporan untuk ditangani"
       }
     },
-    "topicMakePilot": "Jadikan pilot topik"
+    "topicMakePilot": "Jadikan pilot topik",
+    "topicStopPilot": "Berhenti menjadi pilot"
   },
   "telemetry": {
     "noticeTitle": "Telemetri anonim aktif",

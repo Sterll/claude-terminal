@@ -1749,8 +1749,10 @@ class TerminalManager extends BaseComponent {
     }
     if (prev?.id === next?.id && prev?.name === next?.name && prev?.color === next?.color) return false;
 
-    // A role is in a topic: a tab that changes topic, or leaves it, drops it.
-    updateTerminal(id, prev?.id === next?.id || !termData.topicRole ? { topic: next } : { topic: next, topicRole: null });
+    // A role is in a topic: a tab that changes topic, or leaves it, drops it,
+    // and stops piloting the way Stop piloting does (_dropPilot).
+    if (prev?.id === next?.id || !termData.topicRole) updateTerminal(id, { topic: next });
+    else this._dropPilot(id, prev?.name, { topic: next });
     if (!next && prev) this._rememberSessionTopic(getTerminal(id));
     // A pinned tab out of its topic goes back to the zone of pinned tabs
     // outside any; one joining a topic from that zone goes to its topic's
@@ -2164,6 +2166,13 @@ class TerminalManager extends BaseComponent {
   // the session that plans the topic and opens sessions for its parts, which
   // report back to it (services/PilotReports.js). It leads its row, keeps
   // the topic's name, and stays open while the sessions it runs are.
+  //
+  // Opt-in, never automatic: a topic has a pilot only when the user ticks it
+  // in the new topic dialog or picks "Make this the topic's pilot" in a tab's
+  // menu, and "Stop piloting" takes it back. Most topics only group tabs, and
+  // a pilot made on its own was a first tab that would no longer close. The
+  // one path that pilots without asking is a resumed conversation that
+  // piloted its topic before (_restoreSessionTopic): the user opted in then.
 
   /**
    * Mark a tab as its topic's pilot: bold, set apart from the sessions it runs
@@ -2177,12 +2186,15 @@ class TerminalManager extends BaseComponent {
   }
 
   /**
-   * Make a tab its topic's pilot. One per topic: the previous pilot becomes a
-   * session like the others, under the name it has.
+   * Make a tab its topic's pilot. One per topic: the previous pilot stops
+   * piloting (_dropPilot), under the name it has.
    *
    * The pilot goes by its topic's name. A custom name, so the AI naming of its
-   * next turn does not take it back. Not on restore: the saved tab comes back
-   * under the name it was saved with.
+   * next turn does not take it back. A name that was not custom already is
+   * marked as locked by piloting (`pilotNameLock`), so that stopping gives it
+   * back to the AI naming, and a name the user chose stays theirs. Not on
+   * restore: the saved tab comes back under the name it was saved with, and
+   * restorePilot puts its lock back.
    * @returns {boolean} whether it is the pilot now
    */
   setTopicPilot(id, { restore = false } = {}) {
@@ -2192,13 +2204,65 @@ class TerminalManager extends BaseComponent {
     // terminal runs nothing, and the sessions' reports only reach a chat.
     if (!topic || !tabTopics.canPilot(td)) return false;
     for (const tabId of this.listTopics().find(tp => tp.id === topic.id)?.tabIds || []) {
-      if (String(tabId) !== String(id) && getTerminal(tabId)?.topicRole === 'pilot') updateTerminal(tabId, { topicRole: null });
+      if (String(tabId) !== String(id) && getTerminal(tabId)?.topicRole === 'pilot') this._dropPilot(tabId, topic.name);
     }
-    updateTerminal(id, { topicRole: 'pilot' });
+    const lock = !restore && td.topicRole !== 'pilot' && !td.nameCustom;
+    updateTerminal(id, { topicRole: 'pilot', ...(lock ? { pilotNameLock: true } : {}) });
     if (!restore) this.updateTerminalTabName(id, topic.name, { custom: true });
     this._refreshTopicGroups();
     if (!restore) require('../../services/TerminalSessionService').saveTerminalSessions();
     return true;
+  }
+
+  /**
+   * The user's "Stop piloting": the tab becomes a session of its topic like
+   * the others. Its name goes back to the AI naming if piloting locked it,
+   * its mode toggle comes back (terminal.css reads `.topic-pilot`), and it
+   * closes like any tab, since only a pilot waits for its topic's sessions.
+   * @returns {boolean} whether it was the pilot
+   */
+  stopPiloting(id) {
+    const td = getTerminal(id);
+    if (td?.topicRole !== 'pilot') return false;
+    this._dropPilot(id, tabTopics.normalizeTopic(td.topic)?.name);
+    this._refreshTopicGroups();
+    require('../../services/TerminalSessionService').saveTerminalSessions();
+    return true;
+  }
+
+  /**
+   * A tab stops piloting, whichever way: Stop piloting, another tab made the
+   * pilot, or the tab leaving its topic.
+   *
+   * - The name lock piloting put on it goes, while it still bears the topic's
+   *   name: the AI naming may name it again. A name the user chose, before it
+   *   piloted or since, keeps its lock.
+   * - Its reports stay on its cards, where the user meets them. Moving them
+   *   to a new pilot would hand them to a conversation that never heard of
+   *   them, and dropping them would lose what the topic's sessions said. A
+   *   held one (decided already, waiting for the pilot's prompt to be
+   *   answered) becomes a card to act on again: sent on its own, it would
+   *   start a turn of a session that no longer pilots anything, after the
+   *   user had moved on. So nothing reaches this conversation without a click.
+   * @param {string|number} id
+   * @param {string|undefined} topicName the name of the topic it piloted
+   * @param {Object} [extra] more to write in the same update (setTabTopic's topic)
+   */
+  _dropPilot(id, topicName, extra = {}) {
+    const td = getTerminal(id);
+    if (!td) return;
+    const unlock = !!td.pilotNameLock && !!td.nameCustom && !!topicName && td.name === topicName;
+    const reports = Array.isArray(td.pilotReports) ? td.pilotReports : null;
+    const unheld = reports?.some(r => r?.held) ? reports.map(r => (r?.held ? { ...r, held: false } : r)) : null;
+    updateTerminal(id, {
+      ...extra,
+      topicRole: null,
+      pilotNameLock: null,
+      ...(unlock ? { nameCustom: false } : {}),
+      ...(unheld ? { pilotReports: unheld } : {}),
+    });
+    // The sessions list keeps the name, as an auto one the next turn may replace.
+    if (unlock && td.claudeSessionId) this._setSessionAutoName(td.claudeSessionId, td.name);
   }
 
   /**
@@ -2209,7 +2273,9 @@ class TerminalManager extends BaseComponent {
    */
   restorePilot(id, saved) {
     if (!saved || !getTerminal(id)) return;
-    if (saved.topic && saved.topicRole === 'pilot') this.setTopicPilot(id, { restore: true });
+    if (saved.topic && saved.topicRole === 'pilot' && this.setTopicPilot(id, { restore: true }) && saved.pilotNameLock) {
+      updateTerminal(id, { pilotNameLock: true });
+    }
     if (Array.isArray(saved.pilotReports) && saved.pilotReports.length) updateTerminal(id, { pilotReports: saved.pilotReports });
   }
 
@@ -2476,8 +2542,9 @@ class TerminalManager extends BaseComponent {
   /**
    * Ask for a name and a colour (the first one no open topic uses, offered),
    * then start a topic holding this tab. A chat session the topic is made
-   * from runs it: it becomes its pilot and takes its name, which the dialog
-   * says before it is confirmed.
+   * from may pilot it, when the user ticks it in the dialog (unticked by
+   * default): it then becomes its pilot and takes its name. Unticked, the
+   * topic only groups tabs and the tab keeps its name and closes as before.
    * @returns {Promise<Object|null>} the topic, or null when dismissed
    */
   async _newTopicFromTab(id) {
@@ -2486,11 +2553,11 @@ class TerminalManager extends BaseComponent {
     const picked = await showNewTopicDialog({
       name: termData.name || '',
       color: tabTopics.pickColor(this._topicsBesides(id)),
-      pilot: tabTopics.canPilot(termData),
+      canPilot: tabTopics.canPilot(termData),
     });
     const topic = picked ? tabTopics.newTopic(picked.name, picked.color) : null;
     if (!topic || !this.setTabTopic(id, topic)) return null;
-    this.setTopicPilot(id);
+    if (picked.pilot === true) this.setTopicPilot(id);
     return tabTopics.normalizeTopic(getTerminal(id)?.topic);
   }
 
@@ -2618,6 +2685,7 @@ class TerminalManager extends BaseComponent {
       onNew: () => self._newTopicFromTab(id),
       onRemove: () => self.setTabTopic(id, null),
       onPilot: () => self.setTopicPilot(id),
+      onStopPilot: () => self.stopPiloting(id),
       inProject: (topic) => topic.tabIds.some(tabId => projectOf(getTerminal(tabId)) === projectOf(termData)),
     });
 
@@ -4283,7 +4351,10 @@ class TerminalManager extends BaseComponent {
     if (!topics) return;
     const topic = tabTopics.normalizeTopic(termData.topic);
     if (topic) {
-      topics[sessionId] = { topic, ...(termData.topicRole === 'pilot' ? { role: 'pilot' } : {}), at: Date.now() };
+      // A pilot's role, and whether its name lock is piloting's, so a resume
+      // can give both back (_restoreSessionTopic).
+      const pilot = termData.topicRole === 'pilot' ? { role: 'pilot', ...(termData.pilotNameLock ? { nameLock: true } : {}) } : {};
+      topics[sessionId] = { topic, ...pilot, at: Date.now() };
       // Bounded: the oldest go first.
       const ids = Object.keys(topics);
       if (ids.length > SESSION_TOPICS_MAX) {
@@ -4329,7 +4400,10 @@ class TerminalManager extends BaseComponent {
     const live = this.listTopics().find(tp => tp.id === topic.id);
     const { tabIds: _tabIds, ...current } = live || {};
     if (!this.setTabTopic(id, live ? current : topic)) return false;
-    if (entry.role === 'pilot' && this.pilotOf(topic.id) == null) this.setTopicPilot(id);
+    // Opted in before: the user made this conversation the pilot then.
+    if (entry.role === 'pilot' && this.pilotOf(topic.id) == null && this.setTopicPilot(id) && entry.nameLock) {
+      updateTerminal(id, { pilotNameLock: true });
+    }
     return true;
   }
 
@@ -4368,6 +4442,19 @@ class TerminalManager extends BaseComponent {
     if (!raw) return { name: '', custom: false };
     if (typeof raw === 'string') return { name: raw, custom: false };
     return { name: raw.name || '', custom: !!raw.custom };
+  }
+
+  /**
+   * File a conversation's name as an auto one, even over a custom one: the
+   * lock a pilot's name had came from piloting, not from the user
+   * (_dropPilot), and the sessions list must not keep it locked either.
+   */
+  async _setSessionAutoName(sessionId, name) {
+    const names = await this._loadSessionNames();
+    if (name) names[sessionId] = { name, custom: false };
+    else delete names[sessionId];
+    this._namesCache = names;
+    await this._saveSessionNames();
   }
 
   async _setSessionCustomName(sessionId, name, { custom = true } = {}) {
@@ -6679,6 +6766,7 @@ module.exports = {
   closeTopic: (topicId, opts) => _getInstance().closeTopic(topicId, opts),
   closeTabs: (ids, opts) => _getInstance().closeTabs(ids, opts),
   setTopicPilot: (id, opts) => _getInstance().setTopicPilot(id, opts),
+  stopPiloting: (id) => _getInstance().stopPiloting(id),
   restorePilot: (id, saved) => _getInstance().restorePilot(id, saved),
   pilotOf: (topicId) => _getInstance().pilotOf(topicId),
   pilotChildrenOf: (id) => _getInstance().pilotChildrenOf(id),

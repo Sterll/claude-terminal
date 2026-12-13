@@ -3479,7 +3479,8 @@
     "closeWorking": "Still working: {count}.",
     "closeConfirm": "Close all",
     "pilot": "Pilot session: it plans the topic and hands its parts to the other sessions",
-    "pilotTakesName": "This session becomes the topic's pilot and takes its name.",
+    "pilotOption": "This topic has a pilot",
+    "pilotOptionHint": "This session plans the topic and receives what its other sessions report. It takes the topic's name, stays a chat, and closes after them.",
     "pilotStaysOpenTitle": "“{name}” stays open",
     "pilotStaysOpen": "A pilot closes after the sessions it runs. Still open: {count}. Close them first, or close the whole topic.",
     "pilotStaysChat": "A pilot session stays a chat: the reports of the sessions it runs only reach it there."
@@ -3540,7 +3541,8 @@
         "report": "Report to handle"
       }
     },
-    "topicMakePilot": "Make this the topic's pilot"
+    "topicMakePilot": "Make this the topic's pilot",
+    "topicStopPilot": "Stop piloting"
   },
   "telemetry": {
     "noticeTitle": "Anonymous telemetry is on",
