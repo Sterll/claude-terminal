@@ -124,6 +124,7 @@ const WhatsNew = require('./src/renderer/ui/components/WhatsNew');
 const { createFileLinkHistory } = require('./src/renderer/features/FileLinkHistory');
 const { ticketForNewTab } = require('./src/renderer/features/mcpTabTicket');
 const { messageForTab: sessionMessageFor } = require('./src/renderer/ui/components/chat/sessionMessages');
+const { topicForSpawn } = require('./src/renderer/ui/components/terminal/topics');
 const Discovery = require('./src/renderer/services/discovery');
 const { MemoryEditor, GitChangesPanel, ShortcutsManager, SettingsPanel, SkillsAgentsPanel, PluginsPanel, MarketplacePanel, McpPanel, CloudPanel, ConnectivityPanel, WorkspacePanel, ErrorLogPanel, FilesPanel, ArtifactsPanel, CostPanel } = require('./src/renderer/ui/panels');
 // Not re-exported by the panels index: ConnectivityPanel embeds it as a sub-tab,
@@ -1772,6 +1773,11 @@ if (api.mcpTab) {
         ? data.skipPermissions
         : !!settingsState.get().skipPermissions;
 
+      // A session another one opens joins the caller's topic, unless told
+      // otherwise (terminal/topics.js topicForSpawn): what it opens to split
+      // or relaunch its work stays in its group.
+      const topic = topicForSpawn(data, terminalsState.get().terminals);
+
       // Its first message is the calling session's, not the user's: framed
       // with who sent it (chat/sessionMessages.js), like every later one.
       const brief = mode === 'chat' && data.prompt
@@ -1793,17 +1799,19 @@ if (api.mcpTab) {
         ...(data.name ? { name: data.name, nameCustom: true } : {}),
         ...(brief ? { initialPrompt: brief } : {}),
         ...(ticket.link ? { initialTickets: [ticket.link] } : {}),
+        ...(topic ? { topic } : {}),
       });
 
       // Find the tabId that was just created (the new one for this project).
       const terminals = terminalsState.get().terminals;
-      let newTabId = null;
+      let created = null;
       for (const td of terminals.values()) {
         if (td.tabId && !existingTabIds.has(td.tabId) && td.project?.id === project.id) {
-          newTabId = td.tabId;
+          created = td;
           break;
         }
       }
+      const newTabId = created?.tabId || null;
       if (!newTabId) {
         _writeTabResponse(requestId, { ok: false, error: 'Tab was created but tabId could not be resolved' });
         return;
@@ -1811,8 +1819,15 @@ if (api.mcpTab) {
       // The tab tools read tabs.json: the new tab is in it before the caller
       // learns its id, or a tab_send sent right away finds nothing.
       _writeTabsSnapshot({ sync: true });
+      // The topic it joined, read back from the tab, and why none when the
+      // caller could expect one: the model relays it rather than assume.
+      const joined = created.topic?.name || null;
+      const topicNote = !joined && topic ? 'This kind of tab cannot be in a topic.'
+        : !joined && !data.topic && !data.callerTabId ? 'Not in a topic: the calling session could not be told apart (only a chat session passes its topic on).'
+          : null;
       _writeTabResponse(requestId, {
-        ok: true, tabId: newTabId, mode, projectId: project.id, skipPermissions,
+        ok: true, tabId: newTabId, mode, projectId: project.id, skipPermissions, topic: joined,
+        ...(topicNote ? { topicNote } : {}),
         ...(ticket.link ? { ticket: ticket.key } : {}),
         ...(ticket.note ? { ticketNote: ticket.note } : {}),
       });
