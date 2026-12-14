@@ -3116,6 +3116,23 @@ hr.chat-plan-separator {
   min-height: 60px;
 }
 
+/* A preview is often a draft message: keep its paragraphs and list
+   markers, which the reset would otherwise flatten and clip. */
+.chat-question-preview p,
+.chat-question-preview ul,
+.chat-question-preview ol {
+  margin: 0 0 8px;
+}
+
+.chat-question-preview ul,
+.chat-question-preview ol {
+  padding-left: 20px;
+}
+
+.chat-question-preview > :last-child {
+  margin-bottom: 0;
+}
+
 .chat-question-preview pre {
   margin: 0;
   background: none;

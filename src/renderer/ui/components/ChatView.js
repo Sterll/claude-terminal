@@ -32,6 +32,7 @@ const { formatDuration: fmtDur } = require('../../utils/toolRegistry');
 const { formatDuration: formatIdle } = require('../../utils/format');
 const { heartbeat, skillsAgentsState, getProjectAccount } = require('../../state');
 const { createTranscriptPruner } = require('./TranscriptPruner');
+const { previewPanes, showSelectedPreview } = require('./chat/questionPreview');
 const { ensureBgTaskSubscription, ensureWakeupTicker } = require('./chat/liveCards');
 const { extractResultText, parseResultJson, parseCreatedTaskId } = require('./chat/resultParsing');
 const { isCardFrame: isSubagentCardFrame, opensCard: opensOrphanCard, describeOrphan } = require('./chat/orphanSubagents');
@@ -3611,11 +3612,7 @@ class ChatView extends BaseComponent {
         group?.querySelectorAll('.chat-question-option').forEach(b => b.classList.remove('selected'));
         optionBtn.classList.add('selected');
       }
-      // Update markdown preview if present
-      const preview = group?.querySelector('.chat-question-preview');
-      if (preview && optionBtn.dataset.markdown) {
-        preview.innerHTML = renderMarkdown(optionBtn.dataset.markdown);
-      }
+      showSelectedPreview(group);
       return;
     }
 
@@ -7104,21 +7101,17 @@ class ChatView extends BaseComponent {
 
     let questionsHtml = '';
     questions.forEach((q, i) => {
-      const hasMarkdown = (q.options || []).some(opt => opt.markdown);
       const optionsHtml = (q.options || []).map(opt =>
-        `<button class="chat-question-option" data-label="${escapeHtml(opt.label)}"${opt.markdown ? ` data-markdown="${escapeHtml(opt.markdown)}"` : ''}>
+        `<button class="chat-question-option" data-label="${escapeHtml(opt.label)}">
           <span class="chat-qo-label">${escapeHtml(opt.label)}</span>
           <span class="chat-qo-desc">${escapeHtml(opt.description || '')}</span>
         </button>`
       ).join('');
 
-      const firstMarkdown = q.options?.find(o => o.markdown)?.markdown || '';
-      const previewHtml = hasMarkdown
-        ? `<div class="chat-question-preview">${renderMarkdown(firstMarkdown)}</div>`
-        : '';
+      const previewHtml = previewPanes(q.options, renderMarkdown);
 
       questionsHtml += `
-        <div class="chat-question-group${i === 0 ? ' active' : ''}${hasMarkdown ? ' has-preview' : ''}" data-step="${i}">
+        <div class="chat-question-group${i === 0 ? ' active' : ''}${previewHtml ? ' has-preview' : ''}" data-step="${i}">
           <p class="chat-question-text">${escapeHtml(q.question)}</p>
           <div class="chat-question-split">
             <div class="chat-question-options">${optionsHtml}</div>
