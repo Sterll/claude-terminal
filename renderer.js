@@ -471,6 +471,18 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
   await initializeState(); // Loads settings, projects AND initializes time tracking
   initErrorLogListeners();
 
+  // Verify hooks integrity (handler exists, launcher exists, paths current,
+  // all hooks present). Only once settings are loaded: run from the top level
+  // of this module, it read the default `hooksEnabled: false` and never ran,
+  // so a deleted launcher left every hook failing until hooks were toggled.
+  if (getSetting('hooksEnabled')) {
+    api.hooks.verify().then(result => {
+      if (result.repaired) {
+        console.log('[Hooks] Auto-repaired:', result.details);
+      }
+    }).catch(e => console.error('[Hooks] Verify failed:', e));
+  }
+
   // Restore saved panel widths (must be after settings are loaded)
   const savedMemoryWidth = settingsState.get().memorySidebarWidth;
   if (savedMemoryWidth) {
@@ -6473,15 +6485,6 @@ async function installBundledSkills() {
 
 // Install bundled skills on startup
 installBundledSkills();
-
-// Verify hooks integrity on startup (handler exists, paths current, all hooks present)
-if (getSetting('hooksEnabled')) {
-  api.hooks.verify().then(result => {
-    if (result.repaired) {
-      console.log('[Hooks] Auto-repaired:', result.details);
-    }
-  }).catch(e => console.error('[Hooks] Verify failed:', e));
-}
 
 // ========== HOOKS CONSENT MODAL (for existing users) ==========
 function showHooksConsentModal() {
