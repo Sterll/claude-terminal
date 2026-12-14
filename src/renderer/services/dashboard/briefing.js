@@ -235,6 +235,7 @@ const ICONS = {
   github: '<path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.95 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 015 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.85-2.34 4.7-4.57 4.95.36.31.68.92.68 1.85v2.74c0 .26.18.58.69.48A9.98 9.98 0 0022 12c0-5.52-4.48-10-10-10z"/>',
   external: '<path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/>',
   dot: '<circle cx="12" cy="12" r="5"/>',
+  wait: '<path d="M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6zm10 14.5V20H8v-3.5l4-4 4 4zm-4-5l-4-4V4h8v3.5l-4 4z"/>',
 };
 
 /** @param {keyof ICONS} name */
@@ -268,8 +269,9 @@ function sectionHeadHtml({ icon: iconName = null, title, count = null, trailing 
 
 /**
  * @param {Array<{ key?: string, value: string, label: string, tone?: string, pending?: boolean,
- *   title?: string, icon?: string, spark?: number[] }>} cards
+ *   title?: string, icon?: string, spark?: number[], delta?: { text: string, tone: string, title?: string } }>} cards
  *   `title` is a tooltip, for a figure that is withheld and says why.
+ *   `delta` is a change against an earlier span, under the label.
  */
 function buildMetricsHtml(cards) {
   return `
@@ -280,6 +282,7 @@ function buildMetricsHtml(cards) {
           <div class="dash-metric-body">
             <div class="dash-metric-value${c.pending ? ' pending' : ''}">${escapeHtml(c.value)}</div>
             <div class="dash-metric-label">${escapeHtml(c.label)}</div>
+            ${c.delta ? `<div class="dash-metric-delta tone-${c.delta.tone}"${c.delta.title ? ` title="${escapeHtml(c.delta.title)}"` : ''}>${escapeHtml(c.delta.text)}</div>` : ''}
           </div>
           ${Array.isArray(c.spark) && c.spark.some(v => v > 0) ? sparklineHtml(c.spark, 'dash-metric-spark') : ''}
         </div>`).join('')}

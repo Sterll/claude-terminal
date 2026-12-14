@@ -714,6 +714,10 @@
       "metrics": {
         "costWeek": "Coût cette semaine",
         "timeWeek": "Temps cette semaine",
+        "waitedWeek": "Agents qui t’ont attendu",
+        "waitedTitle": "Temps passé cette semaine par les sessions Claude bloquées sur toi, chaque session comptée à part : un plan, une question, une permission, une action qui ne dépend que de toi. Attentes : {count}, la plus longue {longest}",
+        "vsLastWeek": "{change} vs la semaine dernière",
+        "vsLastWeekTitle": "Par rapport aux mêmes jours de la semaine dernière, du lundi à aujourd’hui",
         "commitsWeek": "Commits cette semaine"
       },
       "ci": {
