@@ -1,7 +1,10 @@
 /**
  * A session another one put on hold: one session telling another, through
  * `tab_send` with `hold`, to stop and change nothing until it writes again
- * (a review reads its worktree, a decision is pending elsewhere).
+ * (a review reads its worktree, a decision is pending elsewhere). Or a
+ * session that sent its topic's pilot a question for the user and waits for
+ * the answer (`pilot_report` with `question`, services/PilotReports.js): the
+ * same wait, on its pilot, which says so (`kind: 'question'`).
  *
  * The held session answers and ends its turn, and nothing runs after that, so
  * without a mark its tab read as a session at rest, or as a finished result to
@@ -30,15 +33,17 @@ const MAX_REASON = 200;
  * Who asked is kept three ways: its tab's id (`by`), which a restart changes;
  * its conversation's id (`bySession`), which outlives the restart; and the
  * name its tab had (`byName`), for once that tab is closed.
- * @param {{ reason?: string, by?: string|null, bySession?: string|null, byName?: string, at?: number }|null|undefined} hold
+ * @param {{ kind?: string, reason?: string, by?: string|null, bySession?: string|null, byName?: string, at?: number }|null|undefined} hold
  * @param {number} [now]
- * @returns {{ reason: string, by: string|null, bySession: string|null, byName: string, at: number }|null}
+ * @returns {{ kind?: 'question', reason: string, by: string|null, bySession: string|null, byName: string, at: number }|null}
+ *   `kind` only on a question's wait: a plain hold carries none
  */
 function makeHold(hold, now = Date.now()) {
   if (!hold || typeof hold !== 'object') return null;
   const reason = typeof hold.reason === 'string' ? hold.reason.replace(/\s+/g, ' ').trim().slice(0, MAX_REASON) : '';
   const id = (v) => (typeof v === 'string' && v ? v : null);
   return {
+    ...(hold.kind === 'question' ? { kind: 'question' } : {}),
     reason,
     by: id(hold.by),
     bySession: id(hold.bySession),
@@ -89,9 +94,10 @@ function holderName(held, terminals) {
   return live?.td?.name || held?.byName || '';
 }
 
-/** The first line: who it waits on. */
+/** The first line: who it waits on, and for what. */
 function holdHead(held, name = held?.byName || '') {
   if (!held) return '';
+  if (held.kind === 'question') return name ? t('sessionHold.question', { name }) : t('sessionHold.questionNoName');
   return name ? t('sessionHold.hold', { name }) : t('sessionHold.holdNoName');
 }
 

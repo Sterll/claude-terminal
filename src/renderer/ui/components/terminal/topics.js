@@ -19,6 +19,12 @@
  * sessions bar below shows the open topic's sessions, the active tab's. A tab
  * dropped on a chip joins its topic.
  *
+ * A topic may have a pilot (`termData.topicRole = 'pilot'`, one per topic): a
+ * chat session that plans the topic, opens sessions for its parts and hears
+ * back from them (services/PilotReports.js). It leads its topic's row and
+ * stays open while the sessions it runs are (pilotChildren). Only when the
+ * user makes one: a topic is a group of tabs first, and most have no pilot.
+ *
  * Pure: no DOM, no state module, so the rules are testable on their own.
  */
 
@@ -92,16 +98,61 @@ function canHoldTopic(termData) {
 /**
  * A Claude session, chat or CLI, as opposed to a plain shell: what a chip's
  * state reads. A plain terminal counts in its topic, and asks nothing of the
- * user.
+ * user. Only one in the chat pilots a topic (canPilot).
  */
 function isClaudeSession(termData) {
   return canHoldTopic(termData) && !termData.isBasic;
 }
 
 /**
+ * Whether a tab can pilot its topic: a Claude session in the chat. The
+ * sessions it runs report to it as cards in its chat (chat/pilotReports.js)
+ * and its guards ride on the chat's SDK session (main/services/PilotGuard.js),
+ * so a CLI session in the terminal would be a pilot nothing reaches. For the
+ * same reason a pilot never switches to the terminal (TerminalManager).
+ */
+function canPilot(termData) {
+  return isClaudeSession(termData) && termData.mode === 'chat';
+}
+
+/**
+ * The sessions a pilot still runs: the other Claude sessions of its topic.
+ * While one is open the pilot stays open, since closing it would leave them
+ * reporting to no one. A plain terminal in the topic (a dev server) is the
+ * topic's tool, not a session the pilot hands work to, and does not count.
+ * Empty for a tab that is not a pilot.
+ * @param {Map<string|number, Object>} terminals
+ * @param {string|number} id
+ * @returns {Array<string|number>}
+ */
+function pilotChildren(terminals, id) {
+  if (!terminals) return [];
+  const pilot = [...terminals.entries()].find(([tabId]) => String(tabId) === String(id))?.[1];
+  const topic = pilot?.topicRole === 'pilot' ? normalizeTopic(pilot.topic) : null;
+  if (!topic) return [];
+  const children = [];
+  for (const [tabId, td] of terminals) {
+    if (String(tabId) !== String(id) && normalizeTopic(td?.topic)?.id === topic.id && isClaudeSession(td)) children.push(tabId);
+  }
+  return children;
+}
+
+/**
+ * The reports a pilot holds that wait on the user to say what becomes of
+ * them (services/PilotReports.js). A held one is decided already: it only
+ * waits for the pilot's open prompt to be answered, which counts on its own.
+ * @param {Object} td a tab's entry in the terminals state
+ * @returns {Array<Object>}
+ */
+function openReports(td) {
+  return Array.isArray(td?.pilotReports) ? td.pilotReports.filter((r) => r && !r.held) : [];
+}
+
+/**
  * What one session of a topic is doing, the way its tab draws it:
  * `waiting` on the user (a permission, a question, a plan, an action only
- * they can do, or a dated wait whose date has come: the blinking mark),
+ * they can do, a pilot's reports to deal with, or a dated wait whose date
+ * has come: the blinking mark),
  * `error` (a turn that failed), `working` (a turn running, or background work
  * it wakes for), `unread` (a turn that finished while the tab was not on
  * screen: the ring), else `resting`. Null for a tab that is not a Claude
@@ -112,7 +163,9 @@ function isClaudeSession(termData) {
 function sessionState(td) {
   if (!isClaudeSession(td)) return null;
   if (td.status === 'error' || td.attention === 'error') return 'error';
-  if (td.pendingPermission || td.attention === 'input') return 'waiting';
+  // A pilot holding reports waits on the user whatever it is doing: each
+  // waits for them to say what becomes of it.
+  if (td.pendingPermission || td.attention === 'input' || openReports(td).length) return 'waiting';
   if (td.status === 'working' || td.status === 'loading' || td.backgroundTasks > 0) return 'working';
   // On hold until a date: resting until then, the user's move once it has come.
   if (td.wait) return isWaitDue(td.wait) ? 'waiting' : 'resting';
@@ -224,10 +277,12 @@ function topicForSpawn(request, terminals) {
  * @param {(topic: Object) => void} deps.onMove
  * @param {() => void} deps.onNew
  * @param {() => void} deps.onRemove
+ * @param {() => void} [deps.onPilot] makes the tab its topic's pilot; no entry without it
+ * @param {() => void} [deps.onStopPilot] the pilot stops piloting; no entry without it
  * @param {(topic: Object) => boolean} [deps.inProject] whether a topic has a tab in this tab's project
  * @returns {Array<Object>} ContextMenu items, empty for a tab that cannot hold one
  */
-function topicMenuItems(termData, topics, { t, onMove, onNew, onRemove, inProject = () => true }) {
+function topicMenuItems(termData, topics, { t, onMove, onNew, onRemove, onPilot = null, onStopPilot = null, inProject = () => true }) {
   if (!canHoldTopic(termData)) return [];
   const current = normalizeTopic(termData.topic);
   const others = topics.filter(tp => !current || tp.id !== current.id);
@@ -250,37 +305,58 @@ function topicMenuItems(termData, topics, { t, onMove, onNew, onRemove, inProjec
     items.push({ label: t(current ? 'tabs.topicMoveToMenu' : 'tabs.topicAddToMenu'), icon, submenu, filterPlaceholder: t('tabs.topicFilter') });
   }
   items.push({ label: t('tabs.topicNew'), icon, onClick: onNew });
-  if (current) items.push({ label: t('tabs.topicRemove', { name: current.name }), icon, onClick: onRemove });
+  if (current) {
+    // The session that runs the topic: the one that plans it.
+    // The pilot is opt-in both ways: made from here or from the new topic
+    // dialog, and given back from here.
+    if (termData.topicRole === 'pilot') {
+      if (onStopPilot) items.push({ label: t('tabs.topicStopPilot'), icon: PILOT_ICON, onClick: onStopPilot });
+    } else if (onPilot && canPilot(termData)) {
+      items.push({ label: t('tabs.topicMakePilot'), icon: PILOT_ICON, onClick: onPilot });
+    }
+    items.push({ label: t('tabs.topicRemove', { name: current.name }), icon, onClick: onRemove });
+  }
   return items;
 }
 
 /**
  * The tab to show when the one on screen closes, inside its group (its topic,
  * or the sessions outside any), so closing a session never lands the user in
- * another topic: the one of the group last used, else the tab beside it, the
- * next one first, as Chrome does inside a tab group. Null when nothing of the
- * group is left; the caller then falls back to the project's last used tab.
+ * another topic: the one of the group last used, else its pilot, else the tab
+ * beside it, the next one first, as Chrome does inside a tab group. Null when
+ * nothing of the group is left; the caller then falls back to the project's
+ * last used tab.
  * @param {Object} p
  * @param {Array} p.candidates the group's tabs still open and shown, the closed one excluded
  * @param {Array} [p.history] tab ids by activation, oldest first
+ * @param {*} [p.pilot] the group's pilot
  * @param {*} [p.after] the group's tab right after the closed one in the bar
  * @param {*} [p.before] the group's tab right before it
  * @returns {*} a tab id from candidates, or null
  */
-function successorInGroup({ candidates, history = [], after = null, before = null }) {
+function successorInGroup({ candidates, history = [], pilot = null, after = null, before = null }) {
   const find = (id) => (id == null ? undefined : candidates.find(c => String(c) === String(id)));
   for (let i = history.length - 1; i >= 0; i--) {
     const hit = find(history[i]);
     if (hit !== undefined) return hit;
   }
-  for (const id of [after, before]) {
+  for (const id of [pilot, after, before]) {
     const hit = find(id);
     if (hit !== undefined) return hit;
   }
   return candidates.length ? candidates[0] : null;
 }
 
+/**
+ * The pilot's mark on the menu entry that makes one: a pilot's wings with a
+ * star, the badge an aviator wears. On the tab bar a pilot is set apart by
+ * its place and its bold name instead (terminal.css), which a row of tabs
+ * reads faster than one more icon.
+ */
+const PILOT_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M10 9C6.5 8.6 3.6 6.6 1.2 3.2C1.4 6.8 2.8 9.4 4.6 10.6C3.4 10.7 2.4 10.5 1.6 10.1C2.6 12.7 4.6 14.1 6.8 14.3C6 14.9 5.2 15.2 4.4 15.3C6.4 16.9 8.4 17.3 10 16.6Z"/><path d="M14 9C17.5 8.6 20.4 6.6 22.8 3.2C22.6 6.8 21.2 9.4 19.4 10.6C20.6 10.7 21.6 10.5 22.4 10.1C21.4 12.7 19.4 14.1 17.2 14.3C18 14.9 18.8 15.2 19.6 15.3C17.6 16.9 15.6 17.3 14 16.6Z"/><path d="M12 8.6l1.15 2.35 2.6.38-1.88 1.83.44 2.59L12 14.53l-2.31 1.22.44-2.59-1.88-1.83 2.6-.38z"/></svg>';
+
 module.exports = {
+  PILOT_ICON,
   NAME_MAX,
   COLORS,
   pickColor,
@@ -289,6 +365,9 @@ module.exports = {
   ticketTopic,
   canHoldTopic,
   isClaudeSession,
+  canPilot,
+  pilotChildren,
+  openReports,
   sessionState,
   topicRowRank,
   topicActivity,
