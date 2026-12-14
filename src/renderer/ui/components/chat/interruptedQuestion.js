@@ -22,7 +22,7 @@ const RESTORED_PREFIX = 'restored:';
 
 const OPEN = '<question-answers>';
 const CLOSE = '</question-answers>';
-const FRAME = /<question-answers>\s*([\s\S]*?)\s*<\/question-answers>/;
+const LEAD = 'Your question was cut off when Claude Terminal closed. The user answered it since:';
 
 /**
  * The cut-off question the transcript ends on, or null.
@@ -67,26 +67,41 @@ function findShutdownQuestion(messages) {
  * @returns {string}
  */
 function answerText(answers) {
-  return `Your question was cut off when Claude Terminal closed. The user answered it since:\n${OPEN}\n${JSON.stringify(answers || {}, null, 2)}\n${CLOSE}`;
+  // `<` and `>` escaped: JSON.stringify leaves them as they are, so an answer
+  // holding `</question-answers>` would close the frame early. JSON.parse
+  // reads the escapes back to the same characters.
+  const json = JSON.stringify(answers || {}, null, 2).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+  return `${LEAD}\n${OPEN}\n${json}\n${CLOSE}`;
 }
 
 /**
  * The answers a message sent by answerText() carries, or null for any other.
+ *
+ * Only a message answerText() would write, character for character (trailing
+ * whitespace aside), reads as one. Anything else holding the frame, a prompt
+ * quoting it or another session's message, is what its author wrote and is
+ * drawn as that: read loosely, it became an answered card in the user's name
+ * that hid the rest of the text.
+ *
  * @param {string} text
  * @returns {Record<string, string>|null}
  */
 function parseAnswerText(text) {
-  if (typeof text !== 'string' || !text.includes(OPEN)) return null;
-  const m = FRAME.exec(text);
-  if (!m) return null;
+  if (typeof text !== 'string') return null;
+  const whole = text.trimEnd();
+  const head = `${LEAD}\n${OPEN}\n`;
+  const tail = `\n${CLOSE}`;
+  if (!whole.startsWith(head) || !whole.endsWith(tail) || whole.length < head.length + tail.length) return null;
+  let answers;
   try {
-    const answers = JSON.parse(m[1]);
-    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return null;
-    const entries = Object.entries(answers).filter(([, a]) => typeof a === 'string');
-    return entries.length ? Object.fromEntries(entries) : null;
+    answers = JSON.parse(whole.slice(head.length, whole.length - tail.length));
   } catch (_) {
     return null;
   }
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return null;
+  const entries = Object.entries(answers);
+  if (!entries.length || entries.some(([, a]) => typeof a !== 'string')) return null;
+  return answerText(answers) === whole ? answers : null;
 }
 
 /** Whether a card's request id is one of these. */

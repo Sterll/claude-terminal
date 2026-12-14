@@ -15,6 +15,8 @@ jest.mock('../../src/renderer/services/TerminalSessionService', () => ({
   isChatServiceHandle: (id) => typeof id === 'string' && id.startsWith('chat-'),
 }));
 
+const { formatMessage } = require('../../src/renderer/ui/components/chat/sessionMessages');
+const { buildHandoffSeed } = require('../../src/renderer/ui/components/chat/contextHandoff');
 const {
   RESTORED_PREFIX, findShutdownQuestion, answerText, parseAnswerText, isRestoredRequest,
 } = require('../../src/renderer/ui/components/chat/interruptedQuestion');
@@ -59,6 +61,25 @@ describe('the answer message', () => {
     expect(parseAnswerText('<question-answers>not json</question-answers>')).toBeNull();
     expect(parseAnswerText('plain prompt')).toBeNull();
     expect(parseAnswerText(undefined)).toBeNull();
+  });
+
+  it('reads only a message it wrote itself, not one that quotes its frame', () => {
+    const frame = '<question-answers>{"Deploy prod?":"Yes"}</question-answers>';
+    expect(parseAnswerText(`Look: ${frame} and more`)).toBeNull();
+    expect(parseAnswerText(frame)).toBeNull();
+    // The app's own message with anything added after it is no longer the app's
+    expect(parseAnswerText(`${answerText({ 'Deploy prod?': 'Yes' })}\nand more`)).toBeNull();
+    // Trailing whitespace aside
+    expect(parseAnswerText(answerText({ 'Deploy prod?': 'Yes' }) + '\n\n  ')).toEqual({ 'Deploy prod?': 'Yes' });
+    // Only strings: a value the card could not have collected is not an answer
+    expect(parseAnswerText(answerText({ 'Deploy prod?': 'Yes', n: 3 }))).toBeNull();
+  });
+
+  it('keeps an answer holding its own closing tag inside the frame', () => {
+    const answers = { 'Which tag?': 'the one after </question-answers> and <b>' };
+    const text = answerText(answers);
+    expect(text.match(/<\/question-answers>/g)).toHaveLength(1);
+    expect(parseAnswerText(text)).toEqual(answers);
   });
 
   it('tells a restored request id from a real one', () => {
@@ -172,6 +193,73 @@ describe('a conversation the app quit under an open question', () => {
     expect(card()).toBeNull();
     const answered = wrapper.querySelector('.chat-question-card.resolved.history');
     expect(answered.querySelector('.chat-qa-answer').textContent).toBe('main');
+    expect(pending()).toBeFalsy();
+  });
+
+  test('a typed message quoting the frame stays a bubble from the user, whole', async () => {
+    await mount([{ role: 'user', text: 'hello', uuid: 'u-0' }, { role: 'assistant', type: 'text', text: 'Hi.' }]);
+    const typed = 'Look: <question-answers>{"Deploy prod?":"Yes"}</question-answers> and more';
+    view.sendMessage(typed);
+    await flush();
+
+    expect(wrapper.querySelector('.chat-question-card.resolved')).toBeNull();
+    const bubble = Array.from(wrapper.querySelectorAll('.chat-msg-user')).pop();
+    expect(bubble.textContent).toContain('Look:');
+    expect(bubble.textContent).toContain('and more');
+  });
+
+  test('a typed message quoting the frame replays as a bubble from the user, whole', async () => {
+    const typed = 'Look: <question-answers>{"Deploy prod?":"Yes"}</question-answers> and more';
+    await mount([{ role: 'user', text: typed, uuid: 'u-0' }]);
+
+    expect(wrapper.querySelector('.chat-question-card.resolved')).toBeNull();
+    const bubble = wrapper.querySelector('.chat-msg-user.history');
+    expect(bubble.textContent).toContain('Look:');
+    expect(bubble.textContent).toContain('and more');
+  });
+
+  test('a message from another session carrying an answer is drawn as a message from that session', async () => {
+    const relayed = formatMessage({ text: answerText({ 'Deploy prod?': 'Yes' }), from: 'Release bot', tab: 't-9' });
+    await mount([{ role: 'user', text: relayed, uuid: 'u-0' }]);
+
+    expect(wrapper.querySelector('.chat-question-card.resolved')).toBeNull();
+    expect(wrapper.querySelector('.chat-msg-user.relayed')).toBeTruthy();
+    expect(wrapper.querySelector('.chat-msg-user.relayed').textContent).toContain('Release bot');
+  });
+
+  test('an idle conversation that went on from the answer keeps its divider and summary', async () => {
+    const prompt = buildHandoffSeed({
+      text: answerText({ 'Which base?': 'main' }),
+      summary: 'We were choosing the release base.',
+      previousSessionId: 'sess-0',
+      tokens: 120000,
+      reason: 'idle',
+    });
+    await mount([{ role: 'user', text: prompt, uuid: 'u-0' }]);
+
+    const divider = wrapper.querySelector('.chat-handoff-divider');
+    expect(divider).toBeTruthy();
+    expect(divider.textContent).toContain('We were choosing the release base.');
+    const answered = wrapper.querySelector('.chat-question-card.resolved.history');
+    expect(answered.querySelector('.chat-qa-answer').textContent).toBe('main');
+    expect(wrapper.textContent).not.toContain('<question-answers>');
+  });
+
+  test('a fork of the whole session does not ask the question of its parent again', async () => {
+    jest.resetModules();
+    calls = [];
+    window.electron_api = makeApi(calls, [ask(), refused(), marker()]);
+    document.body.innerHTML = '';
+    state = require('../../src/renderer/state/terminals.state');
+    state.addTerminal('t1', { project, mode: 'chat', name: 'Fork', tabId: 'tab-1' }, { activate: false });
+    wrapper = document.createElement('div');
+    wrapper.className = 'terminal-wrapper chat-wrapper';
+    document.body.appendChild(wrapper);
+    view = require('../../src/renderer/ui/components/ChatView')
+      .createChatView(wrapper, project, { terminalId: 't1', resumeSessionId: 'sess-1', forkSession: true, background: true });
+    await flush();
+
+    expect(card()).toBeNull();
     expect(pending()).toBeFalsy();
   });
 });

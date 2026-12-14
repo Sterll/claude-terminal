@@ -3810,8 +3810,9 @@ class ChatView extends BaseComponent {
    * the tab, the topic, the board and a pilot's held reports all read).
    */
   function restoreShutdownQuestion(msgs) {
-    // A fork from an earlier point, or a message that already went out
-    if (destroyed || resumeSessionAt || sessionId || project.isCloud) return;
+    // A fork, from an earlier point or of the whole session (the question is
+    // the parent's, still asked there), or a message that already went out
+    if (destroyed || forkSession || resumeSessionAt || sessionId || project.isCloud) return;
     const found = findShutdownQuestion(msgs);
     if (!found) return;
     const requestId = RESTORED_PREFIX + found.toolUseId;
@@ -4902,8 +4903,9 @@ class ChatView extends BaseComponent {
   function appendUserMessage(text, images = [], mentions = [], queued = false, originalText = null, uuid = null) {
     const welcome = messagesEl.querySelector('.chat-welcome');
     if (welcome) welcome.remove();
-    // The answer to a question the app's quit cut off: the card it answers
-    const answered = parseAnswerText(text);
+    // The answer to a question the app's quit cut off: the card it answers.
+    // Never a message another session sent, whatever it quotes.
+    const answered = !parseMessages(text) && !parseReports(text) && parseAnswerText(text);
     if (answered) {
       const card = document.createElement('div');
       card.className = 'chat-question-card resolved';
@@ -10551,13 +10553,6 @@ class ChatView extends BaseComponent {
           el.classList.add('history');
           fragment.appendChild(el);
 
-        } else if (msg.role === 'user' && parseAnswerText(msg.text)) {
-          // The answer to a question the quit cut off: the card it answered
-          const el = document.createElement('div');
-          el.className = 'chat-question-card resolved history';
-          el.innerHTML = resolvedQuestionHtml(parseAnswerText(msg.text));
-          fragment.appendChild(el);
-
         } else if (msg.role === 'user' && parseHandoffRequest(msg.text)) {
           // The old session's last prompt, which the user never typed
           const { tokens, reason } = parseHandoffRequest(msg.text);
@@ -10575,6 +10570,20 @@ class ChatView extends BaseComponent {
             fragment.appendChild(divider);
             if (!handoff.text && !(msg.images && msg.images.length)) continue;
           }
+          const shownText = handoff ? handoff.text : msg.text;
+          const fromSession = relayedHtml(shownText);
+          // The answer to a question the quit cut off: the card it answered.
+          // Read after the handoff seed, since an idle conversation's new
+          // session opens on the answer followed by the summary (the divider
+          // above), and after another session's message, which it never is.
+          const answered = !fromSession && !(msg.images && msg.images.length) && parseAnswerText(shownText);
+          if (answered) {
+            const card = document.createElement('div');
+            card.className = 'chat-question-card resolved history';
+            card.innerHTML = resolvedQuestionHtml(answered);
+            fragment.appendChild(card);
+            continue;
+          }
           const el = document.createElement('div');
           el.className = 'chat-msg chat-msg-user history';
           el.dataset.serializable = '1';
@@ -10585,8 +10594,6 @@ class ChatView extends BaseComponent {
               return `<img src="${dataUrl}" alt="image" class="chat-msg-image" />`;
             }).join('')}</div>`;
           }
-          const shownText = handoff ? handoff.text : msg.text;
-          const fromSession = relayedHtml(shownText);
           if (fromSession) {
             el.classList.add('relayed');
             userHtml += fromSession;
