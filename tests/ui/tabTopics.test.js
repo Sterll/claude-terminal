@@ -1387,6 +1387,13 @@ describe('TerminalManager tab topics', () => {
       manager.setTabTopic('t2', A);
       manager.setTopicPilot('t1');
     };
+    /** What main is told a tab owes (services/PilotReports.js tellMain). */
+    const spyPilotOwes = () => {
+      const pilotOwes = jest.fn(async () => {});
+      const base = window.electron_api;
+      window.electron_api = new Proxy({}, { get: (_t, ns) => (ns === 'chat' ? { pilotOwes } : base[ns]) });
+      return pilotOwes;
+    };
 
     test('the tab becomes a session like the others: no role, not bold, its toggle back, and it closes', async () => {
       seedPilot();
@@ -1464,6 +1471,28 @@ describe('TerminalManager tab topics', () => {
       seedPilot();
       manager.setTabTopic('t1', B);
       expect(state.getTerminal('t1')).toMatchObject({ topicRole: null, nameCustom: false, topic: { id: 'b' } });
+    });
+
+    test('its sessions owe it nothing any more, here and in main: a pilot made later did not give them that work', () => {
+      seedPilot();
+      const pilotOwes = spyPilotOwes();
+      state.updateTerminal('t2', { owesPilotSince: 1 });
+      manager.stopPiloting('t1');
+      expect(state.getTerminal('t2').owesPilotSince).toBeNull();
+      expect(pilotOwes).toHaveBeenCalledWith({ tabId: 'tab-2', owes: false });
+    });
+
+    test('a session moved to another topic owes the pilot it left nothing; one joining its first topic keeps what its brief brought', () => {
+      seedPilot();
+      const pilotOwes = spyPilotOwes();
+      state.updateTerminal('t2', { owesPilotSince: 1 });
+      manager.setTabTopic('t2', B);
+      expect(state.getTerminal('t2').owesPilotSince).toBeNull();
+      expect(pilotOwes).toHaveBeenCalledWith({ tabId: 'tab-2', owes: false });
+      // A tab opened with its pilot's brief is filed in the topic after the brief went.
+      seedTab('t6', { tabId: 'tab-6', owesPilotSince: 2 });
+      manager.setTabTopic('t6', A);
+      expect(state.getTerminal('t6').owesPilotSince).toBe(2);
     });
   });
 

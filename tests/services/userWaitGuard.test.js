@@ -92,6 +92,8 @@ describe('a topic\'s session that ends its turn owing its pilot a word', () => {
     expect(REPORT_REASON).toMatch(/- ready: .*waits on the pilot/);
     expect(REPORT_REASON).toMatch(/- question: /);
     expect(REPORT_REASON).toMatch(/something will wake you, end your turn again/);
+    // A pilot's "thanks, stand by" marks the session too: it ends there, without a second report.
+    expect(REPORT_REASON).toMatch(/gave you no new work \(an acknowledgement of your report, a "stand by"\).*end your turn again without writing anything/);
     // The second stop of the turn always ends it: no loop, and the renderer is not asked again.
     owesReport.mockClear();
     expect(await stop({ stop_hook_active: true, last_assistant_message: SUMMARY })).toEqual({});

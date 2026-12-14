@@ -36,7 +36,7 @@ beforeEach(() => {
     [4, { project, mode: 'chat', name: 'Import retry', tabId: 't-relaunched', topic }],
   ]) });
   TM.pilotOf.mockImplementation((topicId) => (topicId === 'tp1' ? 1 : null));
-  api = { chat: { onPilotChildQuery: jest.fn(), onPilotReport: jest.fn(), answerPilotChild: jest.fn() } };
+  api = { chat: { onPilotChildQuery: jest.fn(), onPilotReport: jest.fn(), answerPilotChild: jest.fn(), pilotOwes: jest.fn(async () => {}) } };
   window.electron_api = api;
   Reports._reset();
 });
@@ -261,6 +261,48 @@ describe('a session that owes its pilot a word', () => {
     expect(Reports.answerFor('t-12')).toMatchObject({ owes: true });
     Reports.deliver({ tabId: 't-12', report: { kind, title: 'Review of PR 87: two LOW findings', details: 'findings.md' } });
     expect(Reports.answerFor('t-12')).not.toHaveProperty('owes');
+  });
+
+  test('main hears what only the renderer decides: a ticket handed out owes, the user taking over settles; a pilot\'s message it reads itself', () => {
+    // Told as it is queued, the pilot's message would make the turn running
+    // owe a word on a message it has not read: main marks it as it is read.
+    Reports.noteMessage(2, fromPilot('Review PR 87.'), { fromOutside: true });
+    expect(api.chat.pilotOwes).not.toHaveBeenCalled();
+    Reports.noteMessage(2, 'where are you at?');
+    expect(api.chat.pilotOwes).toHaveBeenLastCalledWith({ tabId: 't-12', owes: false });
+    Reports.owe(2);
+    expect(api.chat.pilotOwes).toHaveBeenLastCalledWith({ tabId: 't-12', owes: true });
+    api.chat.pilotOwes.mockClear();
+    // Nothing owed, nothing to say.
+    Reports.settle(4);
+    expect(api.chat.pilotOwes).not.toHaveBeenCalled();
+  });
+
+  test('a session it opened or wrote to, still at work, will wake it: what it sends back when done', () => {
+    // A session waiting on sessions of its own was sent back at every turn end.
+    Reports.owe(2);
+    terminalsState.get().terminals.set(5, { project, mode: 'chat', name: 'Helper', tabId: 't-help', openedBy: 't-12', status: 'working' });
+    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', owes: true, woken: true });
+    // At rest, it will send nothing more on its own.
+    updateTerminal(5, { status: 'ready' });
+    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', owes: true });
+    // A prompt open, or a background task, is still at work.
+    updateTerminal(5, { backgroundTasks: 1 });
+    expect(Reports.answerFor('t-12')).toMatchObject({ woken: true });
+    updateTerminal(5, { backgroundTasks: 0, openedBy: null, briefedBy: 't-12', status: 'loading' });
+    expect(Reports.answerFor('t-12')).toMatchObject({ woken: true });
+    // One another session opened says nothing about this one.
+    updateTerminal(5, { briefedBy: 't-relaunched' });
+    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', owes: true });
+  });
+
+  test('its pilot stopping settles every session of the topic', () => {
+    Reports.owe(2);
+    Reports.owe(4);
+    Reports.settleTopic('tp1');
+    expect(getTerminal(2).owesPilotSince).toBeNull();
+    expect(getTerminal(4).owesPilotSince).toBeNull();
+    expect(api.chat.pilotOwes).toHaveBeenCalledWith({ tabId: 't-relaunched', owes: false });
   });
 });
 

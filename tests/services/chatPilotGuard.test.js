@@ -19,8 +19,20 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 function load() {
   const module = { exports: {} };
+  // What the CLI streams back, fed by the test (streamOut): nothing unless it says so.
+  const out = [];
+  let waiter = null;
+  const streamOut = async (message) => {
+    if (waiter) { const w = waiter; waiter = null; w({ value: message, done: false }); } else out.push(message);
+    await new Promise((r) => setImmediate(r));
+  };
   const stream = {
-    [Symbol.asyncIterator]() { return { next: () => new Promise(() => {}), return: async () => ({ done: true }) }; },
+    [Symbol.asyncIterator]() {
+      return {
+        next: () => (out.length ? Promise.resolve({ value: out.shift(), done: false }) : new Promise((r) => { waiter = r; })),
+        return: async () => ({ done: true }),
+      };
+    },
     initializationResult: () => Promise.resolve({ models: [] }),
     interrupt() {},
     close() {},
@@ -58,7 +70,7 @@ function load() {
   service._emitEvent = () => {};
   service._emitLifecycle = () => {};
   service.mainWindow = { isDestroyed: () => false };
-  return { service, query, sent };
+  return { service, query, sent, streamOut };
 }
 
 const REPORT_TOOL = 'mcp__claude-terminal__pilot_report';
@@ -261,38 +273,101 @@ test('a part reported ready: the tab asking the user for its next step is refuse
   expect(await ask(ASK)).toEqual({});
 });
 
-test('a session its pilot briefed is sent back once to report when its turn ends without a word, until it reports', async () => {
-  // A review the pilot briefed wrote its findings to a file and stopped: the
-  // pilot was never told, and nothing said its work was over.
+describe('a session its pilot briefed, as its turn ends', () => {
   const { REPORT_REASON } = require('../../src/main/services/UserWaitGuard');
-  const { service, query, sent } = load();
-  await service.startSession({ cwd: dir, prompt: 'hi', sessionId: 's1', tabId: 't-12' });
-  const { hooks } = query.mock.calls[0][0].options;
-  const pre = reportHook(hooks);
-  const stop = hooks.Stop[0].hooks[0];
+  const BRIEF = '<session-message sender="pilot" from="Checkout plan" tab="t-pilot">\nReview PR 87, write the findings to findings.md.\n</session-message>';
+  const NEXT = '<session-message sender="pilot" from="Checkout plan" tab="t-pilot">\nLook at the follow-up head 9c0d1e2 too.\n</session-message>';
   const OWES = { pilot: 'Checkout plan', owes: true };
-  const answered = async (promise, child = OWES) => {
-    await new Promise((r) => setImmediate(r));
-    const q = sent.filter((e) => e.channel === 'chat-pilot-child-query').pop();
-    service.resolveChildQuery(q.data.requestId, child);
-    return promise;
-  };
   const END = { stop_hook_active: false, last_assistant_message: 'Review written to findings.md: two LOW findings.' };
+  const RESULT = { type: 'result', subtype: 'success', is_error: false, result: '' };
+  const ASSISTANT = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'On it.' }] } };
 
-  expect(await answered(stop(END))).toEqual({ decision: 'block', reason: REPORT_REASON });
-  // Something will wake it (a background task): it may rest.
-  expect(await answered(stop(END), { ...OWES, woken: true })).toEqual({});
-  // A topic without a pilot, or a session the pilot gave nothing to: it rests.
-  expect(await answered(stop(END), null)).toEqual({});
-  expect(await answered(stop(END), { pilot: 'Checkout plan' })).toEqual({});
-  // It reports done: its next stop is let through without asking the renderer,
-  // which may not have taken the report in yet.
-  await answered(pre({ tool_name: REPORT_TOOL, tool_input: { title: 'Review of PR 87: two LOW findings', details: 'findings.md', done: true } }));
-  const queries = sent.filter((e) => e.channel === 'chat-pilot-child-query').length;
-  expect(await stop(END)).toEqual({});
-  expect(sent.filter((e) => e.channel === 'chat-pilot-child-query')).toHaveLength(queries);
+  async function open(prompt = BRIEF) {
+    const env = load();
+    await env.service.startSession({ cwd: dir, prompt, sessionId: 's1', tabId: 't-12' });
+    await new Promise((r) => setImmediate(r));
+    const { hooks } = env.query.mock.calls[0][0].options;
+    const queries = () => env.sent.filter((e) => e.channel === 'chat-pilot-child-query');
+    const answered = async (promise, child = OWES) => {
+      await new Promise((r) => setImmediate(r));
+      const q = queries().pop();
+      env.service.resolveChildQuery(q.data.requestId, child);
+      return promise;
+    };
+    return { ...env, pre: reportHook(hooks), stop: hooks.Stop[0].hooks[0], queries, answered };
+  }
 
-  // The pilot sends it more work: it owes a word on that.
-  service.sendMessage('s1', '<session-message sender="pilot" from="Checkout plan" tab="t-pilot">\nLook at the follow-up head 9c0d1e2 too.\n</session-message>');
-  expect(await answered(stop(END))).toEqual({ decision: 'block', reason: REPORT_REASON });
+  test('sent back once to report when its turn ends without a word, until it reports', async () => {
+    // A review the pilot briefed wrote its findings to a file and stopped: the
+    // pilot was never told, and nothing said its work was over.
+    const { service, stop, pre, queries, answered, streamOut } = await open();
+    expect(await answered(stop(END))).toEqual({ decision: 'block', reason: REPORT_REASON });
+    // Something will wake it (a background task): it may rest.
+    expect(await answered(stop(END), { ...OWES, woken: true })).toEqual({});
+    // A topic without a pilot (any more), or a session the user took over: it rests.
+    expect(await answered(stop(END), null)).toEqual({});
+    expect(await answered(stop(END), { pilot: 'Checkout plan' })).toEqual({});
+    // It reports done: its next stop is let through without asking the renderer,
+    // which may not have taken the report in yet.
+    await answered(pre({ tool_name: REPORT_TOOL, tool_input: { title: 'Review of PR 87: two LOW findings', details: 'findings.md', done: true } }));
+    const asked = queries().length;
+    expect(await stop(END)).toEqual({});
+    expect(queries()).toHaveLength(asked);
+    await streamOut(RESULT);
+
+    // The pilot sends it more work, read by the turn it opens: it owes a word on that.
+    service.sendMessage('s1', NEXT);
+    expect(await answered(stop(END))).toEqual({ decision: 'block', reason: REPORT_REASON });
+  });
+
+  test('the pilot\'s next brief queued while the turn that reported done runs: that turn ends without being sent back, the next one owes', async () => {
+    // It used to be sent back for a brief it had not read, and report done a
+    // second time: the pilot started its next step twice.
+    const { service, stop, pre, queries, answered, streamOut } = await open();
+    await streamOut(ASSISTANT);
+    await answered(pre({ tool_name: REPORT_TOOL, tool_input: { title: 'Review of PR 87', details: 'findings.md', done: true } }));
+    service.sendMessage('s1', NEXT);
+    const asked = queries().length;
+    expect(await stop(END)).toEqual({});
+    expect(queries()).toHaveLength(asked);
+    // The turn's result, then the next turn, which reads the brief.
+    await streamOut(RESULT);
+    await streamOut(ASSISTANT);
+    expect(await answered(stop(END))).toEqual({ decision: 'block', reason: REPORT_REASON });
+  });
+
+  test('a session no pilot\'s message reached ends its turns without a word to the renderer', async () => {
+    const { stop, queries } = await open('Fix the export of empty carts.');
+    expect(await stop(END)).toEqual({});
+    expect(queries()).toHaveLength(0);
+  });
+
+  test.each([
+    ['a context handoff\'s summary', () => require('../../src/renderer/ui/components/chat/contextHandoff').buildHandoffRequest(412000)],
+    ['an account switch\'s summary', () => require('../../src/renderer/ui/components/chat/contextHandoff').buildHandoffRequest(412000, { reason: 'account' })],
+    ['an idle compaction', () => require('../../src/renderer/ui/components/chat/idleCompact').IDLE_COMPACT_COMMAND],
+  ])('%s, sent at the end of a turn that owes a word, is never sent back to report', async (_what, prompt) => {
+    // Sent back, the summary turn ended without writing, and the handoff
+    // took an empty result for its summary.
+    const { service, stop, queries, answered, streamOut } = await open();
+    await streamOut(RESULT);
+    service.sendMessage('s1', prompt());
+    const asked = queries().length;
+    expect(await stop({ stop_hook_active: false, last_assistant_message: '## Goal\nReview PR 87.' })).toEqual({});
+    expect(queries()).toHaveLength(asked);
+    // The turn after is the session's own again.
+    await streamOut(RESULT);
+    service.sendMessage('s1', 'Carry on.');
+    expect(await answered(stop(END))).toEqual({ decision: 'block', reason: REPORT_REASON });
+  });
+
+  test('the renderer\'s word reaches the guard: a ticket\'s brief owes, the user taking over settles', async () => {
+    const { service, stop, queries, answered } = await open('Work on DEMO-102.');
+    service.notePilotOwes('t-12', true);
+    expect(await answered(stop(END))).toEqual({ decision: 'block', reason: REPORT_REASON });
+    service.notePilotOwes('t-12', false);
+    const asked = queries().length;
+    expect(await stop(END)).toEqual({});
+    expect(queries()).toHaveLength(asked);
+  });
 });

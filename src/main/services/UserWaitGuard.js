@@ -75,13 +75,19 @@ const BLOCK_REASON = [
 /**
  * A topic's session whose pilot gave it work, ending its turn without a word
  * to it (PilotGuard.owesReport). The pilot is not told when a session rests.
+ *
+ * Any message from the pilot marks the session, including one that gives it
+ * nothing to do: a "thanks, stand by" answering its report. Telling such a
+ * message apart from a brief would be a guess on the pilot's wording, so the
+ * last line leaves it to the model, which read it: reporting again there
+ * would only start the pilot on the same step twice.
  */
 const REPORT_REASON = [
   'Your topic\'s pilot gave you this work and is not told when you stop: it waits on your report. Before you end your turn, report with the pilot_report tool:',
   '- done: your work landed, or nothing is left for you to do (a review or a check written up, an answer found);',
   '- ready: your part is ready and waits on the pilot (a pull request to review or merge);',
   '- question: a decision for the user that changes the topic\'s plan, and that your work waits on.',
-  'If you already told your pilot, or your work goes on and something will wake you, end your turn again without writing anything.',
+  'If you already told your pilot, if its last message gave you no new work (an acknowledgement of your report, a "stand by"), or if your work goes on and something will wake you, end your turn again without writing anything: do not report the same thing twice.',
 ].join('\n');
 
 /** How much of the end of a reply is read: its last two paragraphs, outside code. */

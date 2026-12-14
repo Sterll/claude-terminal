@@ -1830,6 +1830,10 @@ if (api.mcpTab) {
       // Tickets tab does. Its Tickets tab knows it, and a report it sends a
       // pilot can become a ticket in the same tracker (services/TicketSessions.js).
       if (ticket.link) require('./src/renderer/services/TicketSessions').markTicket(createdId, ticket.link.ref, ticket.link.connectionId);
+      // Who opened it: while it works, what it sends back will wake its
+      // opener, which may rest meanwhile (services/PilotReports.js wakesItself).
+      // Read only as a turn ends, never drawn: no redraw to notify.
+      if (data.callerTabId) created.openedBy = data.callerTabId;
       // The tab tools read tabs.json: the new tab is in it before the caller
       // learns its id, or a tab_send sent right away finds nothing.
       _writeTabsSnapshot({ sync: true });
@@ -1867,6 +1871,13 @@ if (api.mcpTab) {
       // (`callerTabId`, stamped by that session's hook, main/services/SessionCallerStamp.js).
       const hold = typeof data.hold === 'string' && data.hold.trim() ? { reason: data.hold, by: data.callerTabId || null } : null;
       const result = TerminalManager.sendToTab(data.tabId, content, { background: true, ...(hold ? { hold } : {}) });
+      // Who wrote to it last: while it works on that, what it sends back will
+      // wake the sender, which may rest meanwhile (services/PilotReports.js wakesItself).
+      // Read only as a turn ends, never drawn: no redraw to notify.
+      if (result?.ok && data.callerTabId && data.callerTabId !== data.tabId) {
+        const target = TerminalManager.getTabByTabId(data.tabId)?.data;
+        if (target) target.briefedBy = data.callerTabId;
+      }
       _writeTabResponse(requestId, result);
     } catch (e) {
       console.error('[MCP Tab] send error:', e);

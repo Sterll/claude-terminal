@@ -84,6 +84,13 @@ function registerChatHandlers() {
     return chatService.resolveChildQuery(requestId, child);
   });
 
+  // Whether a tab owes its pilot a word, where the renderer decides it: a
+  // ticket handed out with its brief, the user taking the session over, the
+  // pilot stopping, the tab changing topic (PilotGuard.setOwes)
+  ipcMain.handle('chat-pilot-owes', (_event, { tabId, owes } = {}) => {
+    chatService.notePilotOwes(tabId, owes);
+  });
+
   // Interrupt current turn (stop button)
   ipcMain.on('chat-interrupt', (_event, { sessionId }) => {
     chatService.interrupt(sessionId);
