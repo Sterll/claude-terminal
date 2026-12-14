@@ -1021,6 +1021,84 @@ mark.chat-search-hit.current {
   word-break: break-word;
 }
 
+/* /compact's hook reports: one summary line, the hooks folded under it */
+.chat-compact-hooks {
+  align-items: flex-start;
+}
+
+.chat-compact-hooks.has-failure {
+  border-left-color: var(--warning);
+}
+
+.chat-compact-hooks-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-compact-hooks-details > summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.chat-compact-hooks.has-failure .chat-compact-hooks-details > summary {
+  color: var(--warning);
+}
+
+.chat-compact-hooks-list {
+  list-style: none;
+  margin: 8px 0 2px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-compact-hook-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-compact-hook-event {
+  color: var(--text-primary);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.chat-compact-hook-status {
+  color: var(--success);
+  flex-shrink: 0;
+}
+
+.chat-compact-hook.failed .chat-compact-hook-status {
+  color: var(--warning);
+}
+
+/* The command is the hook's whole command line, a page of shell for some
+   tools: one line here, all of it in the tooltip */
+.chat-compact-hook-command {
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.chat-compact-hook-output {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 160px;
+  overflow: auto;
+}
+
 /* ── Context handoff: the line between the old session and the new one ── */
 .chat-handoff-divider {
   margin: 18px 0 10px;

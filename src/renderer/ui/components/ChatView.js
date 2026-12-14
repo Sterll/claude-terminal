@@ -35,6 +35,7 @@ const { createTranscriptPruner } = require('./TranscriptPruner');
 const { previewPanes, showSelectedPreview } = require('./chat/questionPreview');
 const { ensureBgTaskSubscription, ensureWakeupTicker } = require('./chat/liveCards');
 const { extractResultText, parseResultJson, parseCreatedTaskId } = require('./chat/resultParsing');
+const { parseCompactReport, buildCompactReport } = require('./chat/compactReport');
 const { isCardFrame: isSubagentCardFrame, opensCard: opensOrphanCard, describeOrphan } = require('./chat/orphanSubagents');
 const { createContextSuggestions } = require('./chat/contextSuggestions');
 const { createFollowupChips } = require('./chat/followupChips');
@@ -4996,6 +4997,12 @@ class ChatView extends BaseComponent {
       model: '&#10022;',    // ✦
       handoff: '&#8644;',   // ⇄
     };
+    // /compact's output lists every hook it ran, each with its whole command
+    // line: fold that under one summary line (live and replayed alike)
+    if (icon === 'command') {
+      const report = parseCompactReport(text);
+      if (report) return buildCompactReport(report, { t, escapeHtml, icon: icons.command });
+    }
     const el = document.createElement('div');
     el.className = 'chat-system-notice';
     el.innerHTML = `<span class="chat-system-notice-icon">${icons[icon] || icons.info}</span><span class="chat-system-notice-text">${escapeHtml(text)}</span>`;
