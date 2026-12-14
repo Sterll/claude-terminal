@@ -16,6 +16,7 @@ const remoteControlService = require('./RemoteControlService');
 const { createUserWaitGuard, mergeHooks, PROMPT: USER_WAIT_PROMPT, PROMPT_REMOTE: USER_WAIT_PROMPT_REMOTE } = require('./UserWaitGuard');
 const { createSessionWaitGuard } = require('./SessionWaitGuard');
 const { createSessionCallerStamp } = require('./SessionCallerStamp');
+const { createPilotGuard } = require('./PilotGuard');
 const { isUserActionTool } = require('../../shared/user-action');
 const { getSdkCliPath, getSdkCliVersion } = require('../utils/sdkCli');
 const { isCliFailureText } = require('../../shared/cli-failure-text');
@@ -408,6 +409,14 @@ class ChatService {
     this._sessionWaitGuard = createSessionWaitGuard({ waits: require('./SessionWaitService') });
     // Which tab a tab_send or terminal_create comes from: the MCP server cannot tell.
     this._callerStamp = createSessionCallerStamp();
+    /** Questions to the renderer about a tab's topic, keyed by request id (see _askChild). */
+    this._childQueries = new Map();
+    // What a topic's sessions report to its pilot, and the question a session
+    // sent through its pilot, asked once.
+    this._pilotGuard = createPilotGuard({
+      askChild: (tabId, opts) => this._askChild(tabId, opts),
+      emit: (data) => this._send('chat-pilot-report', data),
+    });
     /** @type {Map<string, { abortController: AbortController, type: string }>} */
     this.backgroundGenerations = new Map();
     /** @type {BrowserWindow|null} */
@@ -779,6 +788,8 @@ class ChatService {
         session_id: sessionId,
         ...(userMessageUuid ? { uuid: userMessageUuid } : {})
       });
+      // A message reached the tab's session: it no longer waits on its pilot.
+      this._pilotGuard.messageReached(session.tabId);
       // Relay initial user message to remote clients. The uuid travels with it:
       // it is the transcript identity of this prompt, and the claude.ai mirror
       // needs it to recognise its own write when the relay echoes it back.
@@ -849,8 +860,9 @@ class ChatService {
           // app's MCP tools, which a remote CLI never has: asking a remote
           // session for it would only cost it a turn. Its tab menu still sets one.
           // Nor can it reach tab_send, so it has no caller to stamp either.
+          // Nor pilot_report: a remote session has no pilot to report to.
           hooks: remote ? this._userWaitGuard.hooks() : mergeHooks(
-            this._userWaitGuard.hooks(),
+            this._userWaitGuard.hooks({ waitsElsewhere: () => this._pilotGuard.waitsOnPilot(session.tabId) }),
             this._sessionWaitGuard.hooksFor(() => ({
               tabId: session.tabId,
               cwd: session.cwd || cwd,
@@ -858,6 +870,7 @@ class ChatService {
               cliSessionId: session.sdkSessionId || session.resumedCliSessionId || null,
             })),
             this._callerStamp.hooksFor(() => ({ tabId: session.tabId })),
+            this._pilotGuard.hooksFor(() => ({ tabId: session.tabId })),
           ),
           systemPrompt: this._appendSystemPrompt(systemPrompt || { type: 'preset', preset: 'claude_code' }, remote ? USER_WAIT_PROMPT_REMOTE : USER_WAIT_PROMPT),
         } : {}),
@@ -1090,6 +1103,9 @@ class ChatService {
         session_id: sessionId,
         ...(userMessageUuid ? { uuid: userMessageUuid } : {})
       });
+      // The pilot relaying the user's answer, or the user writing here: the
+      // session no longer waits on its pilot (PilotGuard).
+      this._pilotGuard.messageReached(session.tabId);
       // Relay user message to remote clients so mobile sees it. See startSession
       // for why the uuid rides along.
       this._emitEvent('chat-user-message', { sessionId, text, images: images.length, uuid: userMessageUuid || null });
@@ -1283,6 +1299,38 @@ class ChatService {
   }
 
   /**
+   * Ask the renderer whether a tab has a pilot to report to, and which: the
+   * pilot of its topic, or for a tab outside any topic, the pilot of the open
+   * topic named `topic`. Answered by `resolveChildQuery`; a renderer that
+   * does not answer in time is a "no", so a hook never holds a session up.
+   * @returns {Promise<{ pilot: string }|null>}
+   */
+  _askChild(tabId, { timeoutMs = 3000, topic = null } = {}) {
+    if (!this.mainWindow || this.mainWindow.isDestroyed?.()) return Promise.resolve(null);
+    const requestId = `child-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this._childQueries.delete(requestId);
+        resolve(null);
+      }, timeoutMs);
+      this._childQueries.set(requestId, (child) => {
+        clearTimeout(timer);
+        this._childQueries.delete(requestId);
+        resolve(child && typeof child === 'object' ? { pilot: String(child.pilot || '') } : null);
+      });
+      this._send('chat-pilot-child-query', { requestId, tabId, ...(topic ? { topic } : {}) });
+    });
+  }
+
+  /** The renderer's answer to `_askChild`. */
+  resolveChildQuery(requestId, child) {
+    const done = this._childQueries.get(requestId);
+    if (!done) return false;
+    done(child);
+    return true;
+  }
+
+  /**
    * Resolve a pending permission request (called from IPC, the remote server
    * and the Control Tower).
    * @returns {boolean} false when nothing was pending under that id — it timed
@@ -1299,6 +1347,15 @@ class ChatService {
     if (!session) {
       console.warn(`[ChatService] Permission ${requestId} resolved but session ${pending.sessionId} already closed, ignoring`);
       return false;
+    }
+    // The user answered the session's question (on its card, the Control
+    // Tower or the remote): a ticket it files on that answer is the user's
+    // decision, not one for its pilot (PilotGuard). Every caller here answers
+    // for the user, since nothing in the app answers a question on its own
+    // (chat_respond_permission only reaches permission and plan cards). One
+    // that did would have to stay out of this: a ticket is the user's call.
+    if (pending.toolName === 'AskUserQuestion' && result?.behavior === 'allow') {
+      this._pilotGuard.userAnswered(session.tabId);
     }
     pending.resolve(result);
     this._notifyPermissionResolved(pending.sessionId, requestId, pending.toolName, 'answered', result);

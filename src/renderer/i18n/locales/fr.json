@@ -51,7 +51,9 @@
     "resumes": "Elle reprend au prochain message qu’elle reçoit, de cette session ou de toi.",
     "since": "depuis {time}",
     "open": "Voir",
-    "openTitle": "Aller à {name}"
+    "openTitle": "Aller à {name}",
+    "question": "Attend la réponse de {name}",
+    "questionNoName": "Attend la réponse de son pilote"
   },
   "sessionWait": {
     "until": "En attente jusqu’au {date}",
@@ -690,7 +692,8 @@
         "input": "Attend ta réponse",
         "result": "Résultat à lire",
         "due": "Date atteinte",
-        "dueTitled": "Date atteinte : {title}"
+        "dueTitled": "Date atteinte : {title}",
+        "report": "Remontée à traiter"
       }
     },
     "views": {
@@ -1238,7 +1241,8 @@
       "draftIntro": "Travaille sur le ticket {key}. Le voici :",
       "branchFailed": "La branche n'a pas pu être activée",
       "noProject": "Ajoutez d'abord un projet : une session tourne dans un projet.",
-      "worktree": "Dans son propre worktree, sur"
+      "worktree": "Dans son propre worktree, sur",
+      "pilotTopic": "{name} (avec sa pilote)"
     }
   },
   "settings": {
@@ -2451,6 +2455,10 @@
     "compacting": "Compaction de la conversation...",
     "compacted": "Conversation compactée ({tokens} tokens avant)",
     "compactedSimple": "Conversation compactée",
+    "compactHooksOk": "Hooks de compaction : succès {total}/{total}",
+    "compactHooksFailed": "Hooks de compaction : échec {failed}/{total}",
+    "compactHookOk": "réussi",
+    "compactHookFailed": "en échec",
     "handoffStarting": "Contexte à {tokens} (seuil {threshold}) : Claude rédige un résumé de passation, puis la conversation continue dans une nouvelle session.",
     "handoffSummarizing": "Rédaction du résumé de passation...",
     "handoffDivider": "Nouvelle session · suite d'un contexte de {tokens}",
@@ -2719,7 +2727,18 @@
       "filterPlaceholder": "Filtrer par clé ou titre",
       "filterAll": "Tous",
       "filterNone": "Aucun ticket ne correspond au filtre.",
-      "filterClear": "Effacer le filtre"
+      "filterClear": "Effacer le filtre",
+      "openSession": "Ouvrir une session sur ce ticket, dans son propre worktree",
+      "showSession": "Afficher sa session",
+      "openAll": "Ouvrir {count} sessions",
+      "openAllHint": "Chaque ticket lié sans session reçoit la sienne, dans son propre worktree, lancée aussitôt",
+      "openAllTitle": "Ouvrir {count} sessions ?",
+      "openAllMessage": "Chaque ticket reçoit sa propre session, dans son propre worktree git, dans le topic de cette session, et se met au travail aussitôt.",
+      "openAllNewTopic": "Vous nommez leur topic ensuite, et cette session en devient la pilote.",
+      "openAllPilot": "Cette session devient la pilote de son topic.",
+      "openAllConfirm": "Les ouvrir",
+      "opened": "Sessions ouvertes : {count}",
+      "openFailed": "Impossible d’ouvrir une session pour {keys}"
     },
     "tabTickets": "Tickets",
     "mentionTickets": "Tickets",
@@ -3474,7 +3493,13 @@
     "closeTitle": "Fermer le topic",
     "closeMessage": "Fermer toutes les sessions de « {name} » ({count}) ? Le topic disparaît avec elles.",
     "closeWorking": "Encore au travail : {count}.",
-    "closeConfirm": "Tout fermer"
+    "closeConfirm": "Tout fermer",
+    "pilot": "Session pilote : elle planifie le topic et confie ses parties aux autres sessions",
+    "pilotOption": "Ce topic a une session pilote",
+    "pilotOptionHint": "Cette session planifie le topic et reçoit ce que ses autres sessions remontent. Elle prend le nom du topic, reste en chat et se ferme après elles.",
+    "pilotStaysOpenTitle": "« {name} » reste ouverte",
+    "pilotStaysOpen": "Une session pilote se ferme après les sessions qu'elle dirige. Encore ouvertes : {count}. Ferme-les d'abord, ou ferme tout le topic.",
+    "pilotStaysChat": "Une session pilote reste en chat : les remontées des sessions qu'elle dirige n'arrivent que là."
   },
   "tabs": {
     "topicMoveTo": "Déplacer vers le topic « {name} »",
@@ -3528,9 +3553,12 @@
         "permission": "Permission : {tool}",
         "input": "Attend ta réponse",
         "due": "Date atteinte",
-        "dueTitled": "Date atteinte : {title}"
+        "dueTitled": "Date atteinte : {title}",
+        "report": "Remontée à traiter"
       }
-    }
+    },
+    "topicMakePilot": "En faire la pilote du topic",
+    "topicStopPilot": "Ne plus piloter"
   },
   "telemetry": {
     "noticeTitle": "La télémétrie anonyme est activée",
@@ -6050,13 +6078,72 @@
     "added": "Projets ajoutés : {count}"
   },
   "ticketSessions": {
-    "worktreeFailed": "Impossible d’ouvrir le worktree du ticket"
+    "worktreeFailed": "Impossible d’ouvrir le worktree du ticket",
+    "unreadable": "Le ticket {key} n’a pas pu être lu",
+    "hasSession": "{key} a déjà une session : {name}",
+    "worktreeBusy": "Une session travaille déjà dans {dir} : {name}"
   },
   "sessionMessages": {
     "from": "De",
     "to": "À",
     "notSent": "Non envoyé",
     "otherSession": "une autre session",
-    "otherTab": "un autre onglet"
+    "otherTab": "un autre onglet",
+    "fromPilot": "Pilote"
+  },
+  "pilotReports": {
+    "toast": {
+      "report": "{session} a remonté quelque chose à la pilote",
+      "done": "{session} a atterri : {pilot} prend la suite",
+      "ready": "{session} est prête : {pilot} prend la suite",
+      "question": "{session} a une question pour toi : {pilot} te la pose"
+    },
+    "show": "Voir",
+    "relayed": {
+      "done": "Livré",
+      "ready": "Prêt",
+      "question": "Question",
+      "report": "Travail trouvé",
+      "group": "{count} remontées"
+    },
+    "head": {
+      "report": "Remonté par {session}, hors de son propre travail. Que fait la pilote ?",
+      "done": "{session} dit que son travail a atterri. Que doit faire la pilote ensuite ?",
+      "ready": "{session} dit que sa part est prête, pas encore livrée, et attend la pilote. Que doit faire la pilote ensuite ?",
+      "question": "{session} attend ta décision. Claude ici te la demande, puis lui transmet ta réponse"
+    },
+    "from": {
+      "report": "hors de son propre travail",
+      "done": "terminée",
+      "ready": "prête, attend la pilote",
+      "question": "te pose une question"
+    },
+    "more": "Voir plus",
+    "less": "Voir moins",
+    "held": "Pas encore transmis à Claude : il attend d'abord ta réponse",
+    "heldGroup": "{count} remontées attendent ta réponse à Claude",
+    "answerIt": "Y répondre",
+    "dismissAll": "Tout ignorer",
+    "others": "+{count} autres",
+    "sendToPilot": "Demander à Claude ici",
+    "nextStep": "Lancer la suite",
+    "dismiss": "Ignorer",
+    "failed": "Impossible : {error}",
+    "gone": "Cette remontée n'existe plus",
+    "openSession": "Nouveau ticket et session",
+    "opened": "{key} créé, sa session démarre",
+    "openedFiled": "La session de {key} démarre",
+    "openFiledSession": "Ouvrir la session de {key}",
+    "sessionFailed": "{key} a été créé, mais sa session ne s’est pas ouverte",
+    "noTracker": "Aucun outil de tickets n'est connecté",
+    "severalTrackers": "Plusieurs outils de tickets sont connectés, et cette session n'a pas de ticket qui dise lequel",
+    "containerNeeded": "Choisissez où va le ticket depuis le bouton de la carte",
+    "pickContainer": "Nouveau ticket dans",
+    "createFailed": "L'outil de tickets n'a pas créé le ticket",
+    "step": {
+      "ticket": "Création du ticket…",
+      "worktree": "Création du worktree…",
+      "session": "Démarrage de la session…"
+    }
   }
 }

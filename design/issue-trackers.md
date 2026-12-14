@@ -48,7 +48,7 @@ module.exports = {
     labels: true,
     estimate: true,
     comments: true,
-    write: ['state', 'assignee', 'priority', 'comment'],  // empty: read-only
+    write: ['state', 'assignee', 'priority', 'comment', 'create'],  // empty: read-only
   },
   createClient({ secret, fetch }) { /* returns the client, does no I/O */ },
   refs: {
@@ -63,11 +63,14 @@ The client:
 | Method | Returns | Required |
 |--------|---------|----------|
 | `whoAmI()` | `{ user, workspace: { id, name, url? } }` | always |
-| `metadata()` | `{ keys, people, states, labels, facets }` | always |
+| `metadata()` | `{ keys, people, states, labels, facets, containers? }`; `containers` lists where a new ticket can go (`{ id, name }`: a team, a repository) | always |
 | `listIssues(query, cursor)` | `{ issues, next }`, `next` an opaque string or null | always |
 | `getIssue(key)` | issue + `description`, `comments`, `children` | always |
 | `updateIssue(key, patch)` | the updated issue | when `write` has `state`, `assignee` or `priority` |
 | `addComment(key, body)` | the comment | when `write` has `comment` |
+| `createIssue({ title, description, containerId })` | the new issue | when `write` has `create`. With no `containerId` it takes the only container there is, or rejects with `PROVIDER`: it never guesses between several |
+
+`create` is a new ticket rather than a field. The service refuses it before any request when the adapter does not declare it, or when the title is empty or too long; the title arrives trimmed, its runs of whitespace folded.
 
 Every method is async. Failures reject with an `Error` whose `code` is one of `AUTH`, `RATE_LIMITED` (with `retryAfterMs` when known), `NOT_FOUND`, `NETWORK` or `PROVIDER`; build them with `trackerError()` from `_contract.js`. The UI branches on the code: `AUTH` asks for a new key, `RATE_LIMITED` waits, `NOT_FOUND` shows the ticket as gone without unlinking it. Messages are in English, like every main-process error.
 

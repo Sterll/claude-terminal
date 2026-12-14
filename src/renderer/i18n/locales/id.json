@@ -51,7 +51,9 @@
     "resumes": "Sesi ini lanjut saat menerima pesan berikutnya, dari sesi itu atau darimu.",
     "since": "sejak {time}",
     "open": "Lihat",
-    "openTitle": "Buka {name}"
+    "openTitle": "Buka {name}",
+    "question": "Menunggu jawaban {name}",
+    "questionNoName": "Menunggu jawaban pilotnya"
   },
   "sessionWait": {
     "until": "Menunggu hingga {date}",
@@ -595,7 +597,8 @@
         "input": "Menunggu jawabanmu",
         "result": "Hasil untuk dibaca",
         "due": "Tanggalnya sudah tiba",
-        "dueTitled": "Tanggalnya sudah tiba: {title}"
+        "dueTitled": "Tanggalnya sudah tiba: {title}",
+        "report": "Laporan untuk ditangani"
       }
     },
     "views": {
@@ -1143,7 +1146,8 @@
       "draftIntro": "Kerjakan tiket {key}. Ini isinya:",
       "branchFailed": "Gagal pindah ke branch",
       "noProject": "Tambahkan proyek terlebih dahulu: sesi berjalan di dalam proyek.",
-      "worktree": "Di worktree-nya sendiri, pada"
+      "worktree": "Di worktree-nya sendiri, pada",
+      "pilotTopic": "{name} (dengan pilotnya)"
     }
   },
   "settings": {
@@ -2451,6 +2455,10 @@
     "compacting": "Meringkas percakapan...",
     "compacted": "Percakapan diringkas (sebelumnya {tokens} token)",
     "compactedSimple": "Percakapan diringkas",
+    "compactHooksOk": "Hook pemadatan: {total}/{total} berhasil",
+    "compactHooksFailed": "Hook pemadatan: {failed}/{total} gagal",
+    "compactHookOk": "berhasil",
+    "compactHookFailed": "gagal",
     "handoffStarting": "Konteks di {tokens} (ambang {threshold}): Claude sedang menulis ringkasan serah terima, lalu percakapan berlanjut di sesi baru.",
     "handoffSummarizing": "Menulis ringkasan serah terima...",
     "handoffDivider": "Sesi baru · lanjutan dari konteks {tokens}",
@@ -2719,7 +2727,18 @@
       "filterPlaceholder": "Filter menurut kunci atau judul",
       "filterAll": "Semua",
       "filterNone": "Tidak ada tiket yang cocok dengan filter.",
-      "filterClear": "Hapus filter"
+      "filterClear": "Hapus filter",
+      "openSession": "Buka sesi untuk tiket ini, di worktree-nya sendiri",
+      "showSession": "Tampilkan sesinya",
+      "openAll": "Buka {count} sesi",
+      "openAllHint": "Setiap tiket tertaut tanpa sesi mendapat sesinya sendiri, di worktree-nya sendiri, langsung dimulai",
+      "openAllTitle": "Buka {count} sesi?",
+      "openAllMessage": "Setiap tiket mendapat sesinya sendiri, di worktree git-nya sendiri, di topik sesi ini, dan langsung mulai bekerja.",
+      "openAllNewTopic": "Anda memberi nama topiknya setelah ini, dan sesi ini menjadi pilotnya.",
+      "openAllPilot": "Sesi ini menjadi pilot topiknya.",
+      "openAllConfirm": "Buka",
+      "opened": "Sesi dibuka: {count}",
+      "openFailed": "Tidak dapat membuka sesi untuk {keys}"
     },
     "tabTickets": "Tiket",
     "mentionTickets": "Tiket",
@@ -3474,7 +3493,13 @@
     "closeTitle": "Tutup topik",
     "closeMessage": "Tutup semua sesi di “{name}” ({count})? Topik berakhir bersama sesi-sesi itu.",
     "closeWorking": "Masih bekerja: {count}.",
-    "closeConfirm": "Tutup semua"
+    "closeConfirm": "Tutup semua",
+    "pilot": "Sesi pilot: merencanakan topik dan membagikan bagian-bagiannya ke sesi lain",
+    "pilotOption": "Topik ini punya sesi pilot",
+    "pilotOptionHint": "Sesi ini merencanakan topik dan menerima laporan dari sesi-sesi lainnya. Sesi ini memakai nama topik, tetap berupa chat, dan ditutup setelah sesi-sesi itu.",
+    "pilotStaysOpenTitle": "“{name}” tetap terbuka",
+    "pilotStaysOpen": "Sesi pilot ditutup setelah sesi-sesi yang dijalankannya. Masih terbuka: {count}. Tutup dulu sesi-sesi itu, atau tutup seluruh topik.",
+    "pilotStaysChat": "Sesi pilot tetap berupa chat: laporan dari sesi-sesi yang dijalankannya hanya sampai di sana."
   },
   "tabs": {
     "topicMoveTo": "Pindahkan ke topik “{name}”",
@@ -3528,9 +3553,12 @@
         "permission": "Izin: {tool}",
         "input": "Menunggu jawabanmu",
         "due": "Tanggalnya sudah tiba",
-        "dueTitled": "Tanggalnya sudah tiba: {title}"
+        "dueTitled": "Tanggalnya sudah tiba: {title}",
+        "report": "Laporan untuk ditangani"
       }
-    }
+    },
+    "topicMakePilot": "Jadikan pilot topik",
+    "topicStopPilot": "Berhenti menjadi pilot"
   },
   "telemetry": {
     "noticeTitle": "Telemetri anonim aktif",
@@ -6050,13 +6078,72 @@
     "added": "Proyek ditambahkan: {count}"
   },
   "ticketSessions": {
-    "worktreeFailed": "Tidak dapat membuka worktree tiket"
+    "worktreeFailed": "Tidak dapat membuka worktree tiket",
+    "unreadable": "Tiket {key} tidak dapat dibaca",
+    "hasSession": "{key} sudah punya sesi: {name}",
+    "worktreeBusy": "Sudah ada sesi yang bekerja di {dir}: {name}"
   },
   "sessionMessages": {
     "from": "Dari",
     "to": "Ke",
     "notSent": "Tidak terkirim",
     "otherSession": "sesi lain",
-    "otherTab": "tab lain"
+    "otherTab": "tab lain",
+    "fromPilot": "Pilot"
+  },
+  "pilotReports": {
+    "toast": {
+      "report": "{session} mengirim sesuatu ke pilot",
+      "done": "{session} sudah mendarat: {pilot} mengambil langkah berikutnya",
+      "ready": "{session} siap: {pilot} melanjutkannya",
+      "question": "{session} punya pertanyaan untukmu: {pilot} yang menanyakannya"
+    },
+    "show": "Lihat",
+    "relayed": {
+      "done": "Selesai",
+      "ready": "Siap",
+      "question": "Pertanyaan",
+      "report": "Pekerjaan ditemukan",
+      "group": "{count} laporan"
+    },
+    "head": {
+      "report": "Dari {session}, di luar pekerjaannya sendiri. Apa yang dilakukan pilot dengan ini?",
+      "done": "{session} melaporkan pekerjaannya sudah mendarat. Apa yang harus dilakukan pilot selanjutnya?",
+      "ready": "{session} melaporkan bagiannya sudah siap, belum mendarat, dan menunggu pilot. Apa yang harus dilakukan pilot selanjutnya?",
+      "question": "{session} menunggu keputusanmu. Claude di sini menanyakannya, lalu mengirim jawabanmu ke sesi itu"
+    },
+    "from": {
+      "report": "di luar pekerjaannya sendiri",
+      "done": "selesai",
+      "ready": "siap, menunggu pilot",
+      "question": "mengajukan pertanyaan"
+    },
+    "more": "Lihat lebih",
+    "less": "Lihat lebih sedikit",
+    "held": "Belum dikirim ke Claude: Claude menunggu jawabanmu dulu",
+    "heldGroup": "{count} laporan menunggu jawabanmu untuk Claude",
+    "answerIt": "Jawab",
+    "dismissAll": "Abaikan semua",
+    "others": "+{count} lagi",
+    "sendToPilot": "Tanya Claude di sini",
+    "nextStep": "Mulai langkah berikutnya",
+    "dismiss": "Abaikan",
+    "failed": "Tidak bisa dilakukan: {error}",
+    "gone": "Laporan ini sudah tidak ada",
+    "openSession": "Tiket dan sesi baru",
+    "opened": "{key} dibuat, sesinya sedang dimulai",
+    "openedFiled": "Sesi untuk {key} sedang dimulai",
+    "openFiledSession": "Buka sesi untuk {key}",
+    "sessionFailed": "{key} sudah dibuat, tetapi sesinya tidak terbuka",
+    "noTracker": "Tidak ada pelacak tiket yang terhubung",
+    "severalTrackers": "Beberapa pelacak tiket terhubung, dan sesi ini tidak punya tiket yang menunjukkan yang mana",
+    "containerNeeded": "Pilih tujuan tiket dari tombol di kartu",
+    "pickContainer": "Tiket baru di",
+    "createFailed": "Pelacak tidak membuat tiketnya",
+    "step": {
+      "ticket": "Membuat tiket…",
+      "worktree": "Membuat worktree…",
+      "session": "Memulai sesi…"
+    }
   }
 }

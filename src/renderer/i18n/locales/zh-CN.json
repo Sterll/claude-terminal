@@ -51,7 +51,9 @@
     "resumes": "收到下一条消息（来自该会话或你）后继续。",
     "since": "自 {time} 起",
     "open": "查看",
-    "openTitle": "前往 {name}"
+    "openTitle": "前往 {name}",
+    "question": "等待 {name} 的答复",
+    "questionNoName": "等待其领航会话的答复"
   },
   "sessionWait": {
     "until": "等待至 {date}",
@@ -595,7 +597,8 @@
         "input": "等待你的回复",
         "result": "待查看的结果",
         "due": "日期已到",
-        "dueTitled": "日期已到：{title}"
+        "dueTitled": "日期已到：{title}",
+        "report": "待处理的汇报"
       }
     },
     "views": {
@@ -1143,7 +1146,8 @@
       "draftIntro": "处理工单 {key}。内容如下：",
       "branchFailed": "无法切换到该分支",
       "noProject": "请先添加项目：会话需要在项目中运行。",
-      "worktree": "在独立的工作树中，分支"
+      "worktree": "在独立的工作树中，分支",
+      "pilotTopic": "{name}（含领航会话）"
     }
   },
   "settings": {
@@ -2451,6 +2455,10 @@
     "compacting": "压缩对话...",
     "compacted": "对话已压缩（之前为 {tokens} 令牌）",
     "compactedSimple": "对话紧凑",
+    "compactHooksOk": "压缩钩子：{total}/{total} 成功",
+    "compactHooksFailed": "压缩钩子：{failed}/{total} 失败",
+    "compactHookOk": "成功",
+    "compactHookFailed": "失败",
     "handoffStarting": "上下文已达 {tokens}（阈值 {threshold}）：Claude 正在撰写交接摘要，之后对话将在新会话中继续。",
     "handoffSummarizing": "正在撰写交接摘要...",
     "handoffDivider": "新会话 · 接续 {tokens} 的上下文",
@@ -2719,7 +2727,18 @@
       "filterPlaceholder": "按编号或标题筛选",
       "filterAll": "全部",
       "filterNone": "没有符合筛选条件的工单。",
-      "filterClear": "清除筛选"
+      "filterClear": "清除筛选",
+      "openSession": "为此工单打开会话，在其独立的工作树中",
+      "showSession": "显示其会话",
+      "openAll": "打开 {count} 个会话",
+      "openAllHint": "每个没有会话的已关联工单都会获得自己的会话，在独立的工作树中，立即开始",
+      "openAllTitle": "打开 {count} 个会话？",
+      "openAllMessage": "每个工单都会在此会话的主题中获得自己的会话，位于独立的 git 工作树中，并立即开始工作。",
+      "openAllNewTopic": "接下来由你为它们的主题命名，此会话将成为该主题的领航会话。",
+      "openAllPilot": "此会话将成为其主题的领航会话。",
+      "openAllConfirm": "打开",
+      "opened": "已打开的会话：{count}",
+      "openFailed": "无法为 {keys} 打开会话"
     },
     "tabTickets": "工单",
     "mentionTickets": "工单",
@@ -3474,7 +3493,13 @@
     "closeTitle": "关闭主题",
     "closeMessage": "关闭“{name}”中的全部会话（{count} 个）？主题将随之结束。",
     "closeWorking": "仍在工作：{count} 个。",
-    "closeConfirm": "全部关闭"
+    "closeConfirm": "全部关闭",
+    "pilot": "领航会话：规划主题，并把各部分交给其他会话",
+    "pilotOption": "此主题设有领航会话",
+    "pilotOptionHint": "此会话规划主题，并接收其他会话的汇报。它改用主题的名称，始终是聊天，并在那些会话之后关闭。",
+    "pilotStaysOpenTitle": "“{name}”保持打开",
+    "pilotStaysOpen": "领航会话要在它带领的会话之后关闭。仍开着：{count} 个。请先关闭它们，或关闭整个主题。",
+    "pilotStaysChat": "领航会话始终是聊天：它带领的会话的汇报只会送到那里。"
   },
   "tabs": {
     "topicMoveTo": "移到主题“{name}”",
@@ -3528,9 +3553,12 @@
         "permission": "权限：{tool}",
         "input": "等待你的回复",
         "due": "日期已到",
-        "dueTitled": "日期已到：{title}"
+        "dueTitled": "日期已到：{title}",
+        "report": "待处理的汇报"
       }
-    }
+    },
+    "topicMakePilot": "设为主题的领航会话",
+    "topicStopPilot": "不再领航"
   },
   "telemetry": {
     "noticeTitle": "匿名遥测已启用",
@@ -6050,13 +6078,72 @@
     "added": "已添加项目：{count}"
   },
   "ticketSessions": {
-    "worktreeFailed": "无法打开工单的工作树"
+    "worktreeFailed": "无法打开工单的工作树",
+    "unreadable": "无法读取工单 {key}",
+    "hasSession": "{key} 已有会话：{name}",
+    "worktreeBusy": "已有会话在 {dir} 中工作：{name}"
   },
   "sessionMessages": {
     "from": "来自",
     "to": "发给",
     "notSent": "未发送",
     "otherSession": "另一个会话",
-    "otherTab": "另一个标签页"
+    "otherTab": "另一个标签页",
+    "fromPilot": "领航会话"
+  },
+  "pilotReports": {
+    "toast": {
+      "report": "{session} 向领航会话发送了一项内容",
+      "done": "{session} 已落地：{pilot} 接手下一步",
+      "ready": "{session} 已就绪：由 {pilot} 接手",
+      "question": "{session} 有个问题要问你：由 {pilot} 来问"
+    },
+    "show": "查看",
+    "relayed": {
+      "done": "已上线",
+      "ready": "已就绪",
+      "question": "问题",
+      "report": "发现的工作",
+      "group": "{count} 条汇报"
+    },
+    "head": {
+      "report": "来自 {session}，超出其自身工作范围。领航会话要怎么处理？",
+      "done": "{session} 报告其工作已落地。领航会话接下来该做什么？",
+      "ready": "{session} 报告其部分已就绪但尚未落地，正在等待领航会话。领航会话接下来该做什么？",
+      "question": "{session} 在等你的决定。这里的 Claude 会问你，再把你的回答转给它"
+    },
+    "from": {
+      "report": "超出其自身工作范围",
+      "done": "已完成",
+      "ready": "已就绪，等待领航会话",
+      "question": "向你提问"
+    },
+    "more": "显示更多",
+    "less": "收起",
+    "held": "尚未发给 Claude：它要先等你回复",
+    "heldGroup": "{count} 条汇报在等你先回复 Claude",
+    "answerIt": "去回复",
+    "dismissAll": "全部忽略",
+    "others": "另外 {count} 条",
+    "sendToPilot": "在这里问 Claude",
+    "nextStep": "开始下一步",
+    "dismiss": "忽略",
+    "failed": "无法完成：{error}",
+    "gone": "此汇报已不存在",
+    "openSession": "新建工单和会话",
+    "opened": "已创建 {key}，其会话正在启动",
+    "openedFiled": "{key} 的会话正在启动",
+    "openFiledSession": "打开 {key} 的会话",
+    "sessionFailed": "已创建 {key}，但其会话未能打开",
+    "noTracker": "未连接任何工单系统",
+    "severalTrackers": "已连接多个工单系统，而此会话没有工单可说明使用哪一个",
+    "containerNeeded": "请从卡片的按钮选择工单的去处",
+    "pickContainer": "新建工单于",
+    "createFailed": "工单系统未创建该工单",
+    "step": {
+      "ticket": "正在创建工单…",
+      "worktree": "正在创建工作树…",
+      "session": "正在启动会话…"
+    }
   }
 }

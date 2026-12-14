@@ -385,6 +385,8 @@ const COMMAND_ARGS_RE = /<command-args>([\s\S]*?)<\/command-args>/;
 const LOCAL_STDOUT_RE = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/g;
 // Injected by the CLI around a real prompt, or standing alone as a whole line
 const INJECTED_BLOCK_RE = /<(system-reminder|task-notification|local-command-caveat)>[\s\S]*?<\/\1>/g;
+// How ChatService._buildContent opens the text block of a resolved mention.
+const MENTION_BLOCK_PREFIX = '[Context: ';
 
 /**
  * What a user-side transcript line actually was in the chat: a typed prompt, a
@@ -452,12 +454,20 @@ function collectLineMessages(obj) {
   // User message
   if (obj.type === 'user' && obj.message && !isTranscriptOnlyLine(obj)) {
     let text = '';
+    let typed = null;
     const images = [];
     const content = obj.message.content;
     if (typeof content === 'string') {
       text = content;
     } else if (Array.isArray(content)) {
-      text = content.filter(b => b.type === 'text').map(b => b.text).join('\n');
+      const texts = content.filter(b => b.type === 'text').map(b => b.text);
+      text = texts.join('\n');
+      // A resolved mention is a text block of its own ahead of the typed one
+      // (ChatService._buildContent), carrying the whole file or project it
+      // names. Joined, the two cannot be told apart, so what the user typed
+      // is kept beside the joined text for whoever needs only that.
+      const own = texts.filter(t => typeof t !== 'string' || !t.startsWith(MENTION_BLOCK_PREFIX));
+      if (own.length !== texts.length) typed = own.join('\n');
       for (const block of content) {
         if (block.type === 'image' && block.source?.type === 'base64') {
           images.push({
@@ -475,6 +485,7 @@ function collectLineMessages(obj) {
       push({ role: 'notice', icon: 'command', text: parsed.text });
     } else if (parsed.text || images.length > 0) {
       const msg = { role: 'user', text: parsed.text || '' };
+      if (typed !== null) msg.typedText = interpretUserText(typed).text || '';
       if (images.length > 0) msg.images = images;
       // Carried so a fork can name the turn it discards (resumeDropsTurn)
       if (obj.uuid) msg.uuid = obj.uuid;

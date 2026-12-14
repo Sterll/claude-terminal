@@ -544,3 +544,20 @@ describe('status is one filter', () => {
       .toEqual(['DES-31', 'ENG-128', 'ENG-137', 'ENG-148', 'ENG-151']);
   });
 });
+
+describe('a new ticket', () => {
+  test('is one request: born a moment ago, it has no sub-issues worth asking about', async () => {
+    const operations = [];
+    const fetch = (url, init) => {
+      operations.push(JSON.parse(init.body).operationName);
+      return fixture.fetch(url, init);
+    };
+    const c = linear.createClient({ secret: fixture.secret, fetch });
+    const team = (await c.metadata()).containers[0];
+    operations.length = 0;
+    const issue = await c.createIssue({ title: 'Made from a report', description: null, containerId: team.id });
+    expect(operations).toEqual(['IssueCreate']);
+    expect(issue.title).toBe('Made from a report');
+    expect(issue.subIssues).toBeNull();
+  });
+});

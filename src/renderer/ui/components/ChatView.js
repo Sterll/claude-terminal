@@ -32,12 +32,15 @@ const { formatDuration: fmtDur } = require('../../utils/toolRegistry');
 const { formatDuration: formatIdle } = require('../../utils/format');
 const { heartbeat, skillsAgentsState, getProjectAccount } = require('../../state');
 const { createTranscriptPruner } = require('./TranscriptPruner');
+const { previewPanes, showSelectedPreview } = require('./chat/questionPreview');
 const { ensureBgTaskSubscription, ensureWakeupTicker } = require('./chat/liveCards');
 const { extractResultText, parseResultJson, parseCreatedTaskId } = require('./chat/resultParsing');
+const { parseCompactReport, buildCompactReport } = require('./chat/compactReport');
 const { isCardFrame: isSubagentCardFrame, opensCard: opensOrphanCard, describeOrphan } = require('./chat/orphanSubagents');
 const { createContextSuggestions } = require('./chat/contextSuggestions');
 const { createFollowupChips } = require('./chat/followupChips');
 const { createWaitBanner } = require('./chat/waitBanner');
+const { createPilotReports } = require('./chat/pilotReports');
 const { makeHold } = require('./terminal/sessionHold');
 const { createGitTab, ciStatusText } = require('./chat/gitTab');
 const { createElapsedTimer } = require('./chat/elapsedTimer');
@@ -52,7 +55,8 @@ const { createTicketsTab } = require('./chat/ticketsTab');
 const { createTicketsWiring } = require('./chat/ticketsWiring');
 const { formatTokenCount, contextSummaryText, contextSummaryHtml, contextUsageRows } = require('./chat/contextUsage');
 const { createContextHandoff, normalizeHandoffThreshold, autoCompactWindowFor, buildHandoffSeed, parseHandoffSeed, parseHandoffRequest } = require('./chat/contextHandoff');
-const { parseMessages, promptText, messagesHtml } = require('./chat/sessionMessages');
+const { parseMessages, promptText: messagePromptText, messagesHtml } = require('./chat/sessionMessages');
+const { parseReports, promptText: reportPromptText, reportsHtml } = require('./chat/relayedReports');
 const { carryWorthOffering } = require('./accountSwitchCarry');
 const { createIdleHibernation, hibernateDelayMs } = require('./chat/idleHibernation');
 const { createWarmCompaction, planSend: planIdleSend, idleFor, isMainApiCall, isIdleCompactCommand, bypassesGuard, IDLE_COMPACT_COMMAND } = require('./chat/idleCompact');
@@ -65,7 +69,7 @@ const { createSideTickets } = require('./chat/sideTickets');
 const ATTACHMENT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>';
 
 const { getSetting, setSetting, isNotificationsEnabled, settingsState } = require('../../state/settings.state');
-const { updateTerminal, getTerminal } = require('../../state/terminals.state');
+const { updateTerminal, getTerminal, logChatMessage, chatTextOf, seedChatMessages } = require('../../state/terminals.state');
 const { isTextEntry } = require('../../utils/focusGuard');
 const { saveTerminalSessions } = require('../../services/TerminalSessionService');
 
@@ -98,6 +102,28 @@ const ArtifactService = require('../../services/ArtifactService');
 
 function renderMarkdown(text) {
   return MarkdownRenderer.render(text);
+}
+
+/**
+ * A user message another session wrote, drawn apart from the user's prompts:
+ * a session's message (chat/sessionMessages.js), open under who sent it, or
+ * the reports a topic's sessions sent their pilot (chat/relayedReports.js),
+ * folded. Null for anything the user typed.
+ * @param {string} text
+ * @returns {string|null}
+ */
+function relayedHtml(text) {
+  if (!text) return null;
+  const deps = { escapeHtml, renderMarkdown, t };
+  const messages = parseMessages(text);
+  if (messages) return messagesHtml(messages, deps);
+  const reports = parseReports(text);
+  return reports ? reportsHtml(reports, deps) : null;
+}
+
+/** What a user message asked, for naming its tab: without the frame another session's text comes in. */
+function promptText(text) {
+  return reportPromptText(messagePromptText(text));
 }
 
 function unescapeHtml(html) {
@@ -437,6 +463,8 @@ class ChatView extends BaseComponent {
       <div class="chat-input-area">
         <div class="chat-mention-dropdown" style="display:none"></div>
         <div class="chat-slash-dropdown" style="display:none"></div>
+        <!-- On a topic's pilot: what its sessions reported (chat/pilotReports.js). -->
+        <div class="chat-pilot-reports" hidden></div>
         <!-- This conversation's dated wait (chat/waitBanner.js). -->
         <div class="chat-wait-banner" hidden></div>
         <div class="chat-followup-suggestions" style="display:none"></div>
@@ -614,6 +642,8 @@ class ChatView extends BaseComponent {
     // A fork is a new session: it starts provisional too and copies its parent's links.
     initialKey: (!forkSession && resumeSessionId) || `tab:${terminalId ?? Math.random().toString(36).slice(2, 10)}`,
     parentKey: forkSession ? resumeSessionId : null,
+    // A session per ticket, handed out from this one (services/TicketSessions.js).
+    ticketSessions: terminalId != null ? require('../../services/TicketSessions').forTab(() => terminalId) : null,
     getProjectId: () => project?.id || null,
     onAvailable: () => {
       ticketsTabBtn.hidden = false;
@@ -2013,6 +2043,35 @@ class ChatView extends BaseComponent {
   const followupChips = createFollowupChips(api, followupSuggestionsEl, inputAdapter, project, () => projectMentions.mayRead(project));
   // On hold until a date: until when, and Resume once it has come.
   const waitBanner = createWaitBanner({ hostEl: chatView.querySelector('.chat-wait-banner'), getTerminalId: () => terminalId });
+  // On a topic's pilot: what its sessions reported (services/PilotReports.js).
+  const pilotReports = createPilotReports({
+    hostEl: chatView.querySelector('.chat-pilot-reports'),
+    getTerminalId: () => terminalId,
+    revealPrompt: revealPendingCard,
+  });
+
+  /**
+   * The open prompt (a question, a plan, a permission) of this conversation,
+   * scrolled into view and flashed: what the held reports' "Answer it" leads
+   * to. The pruner may hold it out of the DOM when it is far enough up.
+   * @returns {boolean} whether it was found
+   */
+  function revealPendingCard(requestId) {
+    const id = CSS.escape(requestId);
+    const selector = `.chat-perm-card[data-request-id="${id}"], .chat-plan-card[data-request-id="${id}"], .chat-question-card[data-request-id="${id}"]`;
+    let card = messagesEl.querySelector(selector);
+    if (!card && (transcriptPruner?.prunedCount || transcriptPruner?.prunedBelowCount)) {
+      transcriptPruner.mountAll();
+      card = messagesEl.querySelector(selector);
+    }
+    if (!card) return false;
+    card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    card.classList.remove('chat-reveal-flash');
+    void card.offsetWidth;
+    card.classList.add('chat-reveal-flash');
+    card.addEventListener('animationend', () => card.classList.remove('chat-reveal-flash'), { once: true });
+    return true;
+  }
 
   // ── Turn elapsed time (the footer's wall clock) ──
   const elapsedTimer = createElapsedTimer(statusElapsedEl);
@@ -3554,11 +3613,7 @@ class ChatView extends BaseComponent {
         group?.querySelectorAll('.chat-question-option').forEach(b => b.classList.remove('selected'));
         optionBtn.classList.add('selected');
       }
-      // Update markdown preview if present
-      const preview = group?.querySelector('.chat-question-preview');
-      if (preview && optionBtn.dataset.markdown) {
-        preview.innerHTML = renderMarkdown(optionBtn.dataset.markdown);
-      }
+      showSelectedPreview(group);
       return;
     }
 
@@ -3948,6 +4003,8 @@ class ChatView extends BaseComponent {
     // Past every early return: this message reaches the session. Before the
     // first await, while outsideHold still belongs to it.
     applyHold(outsideHold);
+    // What it is told, for an agent reading this tab (tab_read_output).
+    if (terminalId != null) logChatMessage(terminalId, { role: 'user', content: text });
     // The first prompt is the moment the premium notice has done its job.
     if (!hasSentPrompt) {
       hasSentPrompt = true;
@@ -3983,7 +4040,7 @@ class ChatView extends BaseComponent {
     // another session sent goes as written, in the frame that says who it is from.
     let enhancedText = text;
     let wasEnhanced = false;
-    if (text && getSetting('enhancePrompts') && !text.startsWith('/') && !parseMessages(text)) {
+    if (text && getSetting('enhancePrompts') && !text.startsWith('/') && !parseMessages(text) && !parseReports(text)) {
       try {
         const enhanceNotice = appendSystemNotice(t('settings.enhancingPrompt') || 'Enhancing prompt...', 'command');
         const res = await api.chat.enhancePrompt({ text });
@@ -4788,11 +4845,11 @@ class ChatView extends BaseComponent {
       html += `<div class="chat-msg-original" style="display:none"><div class="chat-msg-original-label">${escapeHtml(t('settings.originalPrompt') || 'Original prompt')}</div><div class="chat-msg-content">${renderMarkdown(originalText)}</div></div>`;
     }
     // What another session sent this one, drawn apart from the user's prompts
-    // (chat/sessionMessages.js), open under who sent it.
-    const fromSession = text ? parseMessages(text) : null;
+    // (relayedHtml): a message, or a report to its pilot.
+    const fromSession = relayedHtml(text);
     if (fromSession) {
       el.classList.add('relayed');
-      html += messagesHtml(fromSession, { escapeHtml, renderMarkdown, t });
+      html += fromSession;
     } else if (text) {
       html += `<div class="chat-msg-content">${renderMarkdown(text)}</div>`;
     }
@@ -4940,6 +4997,12 @@ class ChatView extends BaseComponent {
       model: '&#10022;',    // ✦
       handoff: '&#8644;',   // ⇄
     };
+    // /compact's output lists every hook it ran, each with its whole command
+    // line: fold that under one summary line (live and replayed alike)
+    if (icon === 'command') {
+      const report = parseCompactReport(text);
+      if (report) return buildCompactReport(report, { t, escapeHtml, icon: icons.command });
+    }
     const el = document.createElement('div');
     el.className = 'chat-system-notice';
     el.innerHTML = `<span class="chat-system-notice-icon">${icons[icon] || icons.info}</span><span class="chat-system-notice-text">${escapeHtml(text)}</span>`;
@@ -7045,21 +7108,17 @@ class ChatView extends BaseComponent {
 
     let questionsHtml = '';
     questions.forEach((q, i) => {
-      const hasMarkdown = (q.options || []).some(opt => opt.markdown);
       const optionsHtml = (q.options || []).map(opt =>
-        `<button class="chat-question-option" data-label="${escapeHtml(opt.label)}"${opt.markdown ? ` data-markdown="${escapeHtml(opt.markdown)}"` : ''}>
+        `<button class="chat-question-option" data-label="${escapeHtml(opt.label)}">
           <span class="chat-qo-label">${escapeHtml(opt.label)}</span>
           <span class="chat-qo-desc">${escapeHtml(opt.description || '')}</span>
         </button>`
       ).join('');
 
-      const firstMarkdown = q.options?.find(o => o.markdown)?.markdown || '';
-      const previewHtml = hasMarkdown
-        ? `<div class="chat-question-preview">${renderMarkdown(firstMarkdown)}</div>`
-        : '';
+      const previewHtml = previewPanes(q.options, renderMarkdown);
 
       questionsHtml += `
-        <div class="chat-question-group${i === 0 ? ' active' : ''}${hasMarkdown ? ' has-preview' : ''}" data-step="${i}">
+        <div class="chat-question-group${i === 0 ? ' active' : ''}${previewHtml ? ' has-preview' : ''}" data-step="${i}">
           <p class="chat-question-text">${escapeHtml(q.question)}</p>
           <div class="chat-question-split">
             <div class="chat-question-options">${optionsHtml}</div>
@@ -8205,6 +8264,7 @@ class ChatView extends BaseComponent {
       // frame is what the conversation came down to
       if (idleResume?.divider && frameTokens > 0) noteIdleResumeSize(frameTokens);
       handleAssistantMessage(message);
+      logAnswer(message, frameTokens);
       return;
     }
 
@@ -8788,6 +8848,21 @@ class ChatView extends BaseComponent {
 
     completeToolCard(matchedCard);
     if (matchedIdx !== null) toolCards.delete(matchedIdx);
+  }
+
+  /**
+   * The main thread's words, for an agent reading this tab (tab_read_output).
+   * The CLI sends one frame per content block, so a frame is logged once, by
+   * its message id and text; a subagent's frames are its card's, not the tab's.
+   */
+  let lastLoggedFrame = null;
+  function logAnswer(message, tokens) {
+    if (terminalId == null || message.parent_tool_use_id) return;
+    const text = chatTextOf(message);
+    const key = `${message.message?.id || ''}|${text}`;
+    if (!text || key === lastLoggedFrame) return;
+    lastLoggedFrame = key;
+    logChatMessage(terminalId, { role: 'assistant', content: text, ...(tokens > 0 ? { tokensUsed: tokens } : {}) });
   }
 
   function handleAssistantMessage(msg) {
@@ -10211,6 +10286,8 @@ class ChatView extends BaseComponent {
       });
     }
 
+    // Read now, before anything this view sends or receives is logged.
+    const logEmptyAtOpen = terminalId != null && !getTerminal(terminalId)?.chatMessages?.length;
     fetchHistory(historyLimit).then(result => {
       if (destroyed) return;
       if (welcomeEl) welcomeEl.remove();
@@ -10236,6 +10313,19 @@ class ChatView extends BaseComponent {
         if (cutIdx >= 0) msgs = msgs.slice(0, cutIdx + 1);
       }
       oldestUserUuid = firstUserUuid(msgs);
+      // A restored tab's conversation so far, for an agent reading it: what
+      // was said before the restart is in the transcript, not in memory. Only
+      // when the log held nothing as this view opened: entries already there
+      // came from an earlier view of the same tab, which seeded it. Anything
+      // logged since (a tab_send that beat this fetch) is newer, so the
+      // history goes in ahead of it. A user line holds every resolved mention
+      // in full (a whole @project, a whole @file); `typedText` is what was
+      // typed, the only part the live path logs.
+      if (terminalId != null && logEmptyAtOpen) {
+        seedChatMessages(terminalId, msgs
+          .filter(m => m.role === 'user' || (m.role === 'assistant' && m.type === 'text'))
+          .map(m => ({ role: m.role, content: m.role === 'user' && typeof m.typedText === 'string' ? m.typedText : m.text })));
+      }
 
       if (msgs.length === 0) {
         appendHistoryDivider();
@@ -10384,10 +10474,10 @@ class ChatView extends BaseComponent {
             }).join('')}</div>`;
           }
           const shownText = handoff ? handoff.text : msg.text;
-          const fromSession = shownText ? parseMessages(shownText) : null;
+          const fromSession = relayedHtml(shownText);
           if (fromSession) {
             el.classList.add('relayed');
-            userHtml += messagesHtml(fromSession, { escapeHtml, renderMarkdown, t });
+            userHtml += fromSession;
           } else if (shownText) {
             userHtml += `<div class="chat-msg-content">${renderMarkdown(shownText)}</div>`;
           }
@@ -10647,6 +10737,7 @@ class ChatView extends BaseComponent {
       warmCompaction?.destroy();
       abandonIdleCompaction();
       waitBanner.destroy();
+      pilotReports.destroy();
       if (sessionId) api.chat.close({ sessionId });
       remoteChat.destroy();
       // Persist whatever the debounce was still holding, before the view goes.
