@@ -33,6 +33,9 @@ const ASKS = chat('t-ask', 'ENG-31 billing export', {
 const ACTS = chat('t-act', 'ENG-32 invoice webhook', {
   requestId: 'perm-2', tool: 'mcp__claude-terminal__request_user_action', summary: '{"title":"Sign in to the staging dashboard"}',
 });
+const PLANS = chat('t-plan', 'ENG-35 search reindex', {
+  requestId: 'perm-4', tool: 'ExitPlanMode', summary: '{"plan":"Reindex in batches of 500"}',
+});
 const PERMISSION = chat('t-bash', 'ENG-33 cleanup', {
   requestId: 'perm-3', tool: 'Bash', summary: 'rm -rf build',
 });
@@ -65,7 +68,7 @@ beforeEach(() => {
   process.env.CT_DATA_DIR = dataDir;
   jest.resetModules();
   tabs = require('../../resources/mcp-servers/tools/tabs.js');
-  writeSnapshot({ tabs: [ASKS, ACTS, PERMISSION, IDLE], closed: [] });
+  writeSnapshot({ tabs: [ASKS, ACTS, PLANS, PERMISSION, IDLE], closed: [] });
 });
 
 afterEach(() => {
@@ -91,6 +94,33 @@ describe('tab_status', () => {
     expect(sentence).toMatch(/do not ask them again yourself and do not relay it/);
   });
 
+  it('says the same of a plan the session waits on the user to approve', async () => {
+    const [sentence] = textOf(await tabs.handle('tab_status', { tabId: 't-plan' })).split('\n\n');
+
+    expect(sentence).toMatch(/^Tab "ENG-35 search reindex" waits on the user to approve its plan \(ExitPlanMode\)\./);
+    expect(sentence).toMatch(/do not ask them about this plan yourself and do not relay it/);
+  });
+
+  it('advises a wait that does not match the tab it describes at once', async () => {
+    // A wait checks the current status first, and the default statuses
+    // include awaiting_permission: advising a plain tab_wait sent the agent
+    // round in circles, one turn per round, and a tab_wait_any listing the tab
+    // answered with it every time.
+    const { tabWaitMatches } = require('../../src/renderer/state/terminals.state.js');
+    for (const tab of [ASKS, ACTS, PLANS]) {
+      const [sentence] = textOf(await tabs.handle('tab_status', { tabId: tab.tabId })).split('\n\n');
+      const advised = JSON.parse(sentence.match(/tab_wait with targetStatuses (\[[^\]]*\])/)[1]);
+      expect(sentence).toMatch(/In a tab_wait_any, leave this tab out of tabIds or pass the same targetStatuses/);
+
+      const waiting = { mode: 'chat', status: 'ready', pendingPermission: tab.details.pendingPermission };
+      expect(tabWaitMatches(waiting, ['idle', 'awaiting_permission', 'error']).matched).toBe(true);
+      expect(tabWaitMatches(waiting, advised).matched).toBe(false);
+      // Once the user answered, the advised wait ends.
+      expect(tabWaitMatches({ mode: 'chat', status: 'ready' }, advised)).toEqual({ matched: true, status: 'idle', settleAt: null });
+      expect(tabWaitMatches({ mode: 'chat', status: 'error' }, advised).matched).toBe(true);
+    }
+  });
+
   it('adds nothing to a tool permission prompt or a tab at rest', async () => {
     for (const tabId of ['t-bash', 't-idle']) {
       const text = textOf(await tabs.handle('tab_status', { tabId }));
@@ -114,6 +144,7 @@ describe('tab_list', () => {
 
     expect(block('t-ask')).toMatch(/waits on: the user to answer its question, in that tab \(theirs to answer there: do not ask them again\)/);
     expect(block('t-act')).toMatch(/waits on: the user to do what it asked, in that tab/);
+    expect(block('t-plan')).toMatch(/waits on: the user to approve its plan, in that tab/);
     expect(block('t-bash')).not.toMatch(/waits on:/);
     expect(block('t-idle')).not.toMatch(/waits on:/);
   });

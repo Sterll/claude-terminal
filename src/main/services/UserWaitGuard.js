@@ -59,7 +59,7 @@ const BLOCK_REASON = [
   // A session that pointed at a question another session asks in its own
   // tab was sent here, and asked the question again itself: the user then
   // answered it twice, once in each tab.
-  '- a question or an action another tab already puts to the user (it waits on them there): leave it to that tab, do not ask it again;',
+  '- a question or an action another tab already puts to the user (it waits on them there): leave it to that tab, do not ask it again, and end your turn again without writing anything;',
   '- if you are not waiting on the user after all, end your turn again without writing anything.',
 ].join('\n');
 
