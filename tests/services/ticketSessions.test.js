@@ -160,6 +160,17 @@ describe('launching a ticket\'s session', () => {
     expect(brief).toContain('`done: true`');
   });
 
+  test('sent at once in a topic with a pilot, the session owes the pilot a word on it; left in the composer, or with no pilot, it does not', async () => {
+    const topic = { id: 'tp1', name: 'Checkout', color: 'blue' };
+    const sent = await TicketSessions.launch({ project, topic, connectionId: 'c1', issue: issue(), send: true });
+    expect(getTerminal(sent.id).owesPilotSince).toBeUndefined();
+    TM.pilotOf.mockReturnValue(1);
+    const handedOut = await TicketSessions.launch({ project, topic, connectionId: 'c1', issue: issue({ key: 'DEMO-102', ref: 'fake:DEMO-102' }), send: true });
+    expect(getTerminal(handedOut.id).owesPilotSince).toEqual(expect.any(Number));
+    const drafted = await TicketSessions.launch({ project, topic, connectionId: 'c1', issue: issue({ key: 'DEMO-103', ref: 'fake:DEMO-103' }) });
+    expect(getTerminal(drafted.id).owesPilotSince).toBeUndefined();
+  });
+
   test('a ticket that has a session already, in any topic, opens nothing: the error names it and carries its tab', async () => {
     terminalsState.set({ terminals: new Map([
       [7, { project, mode: 'chat', status: 'ready', name: 'DEMO-101 Fix', topic: { id: 'tp9', name: 'Elsewhere' }, ticketRef: 'fake:DEMO-101' }],

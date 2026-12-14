@@ -181,6 +181,18 @@ describe('tab_send right after terminal_create', () => {
     expect(res.content[0].text).toBe(`Sent to tab ${tabId} (chat): "demo".`);
     // Framed as the calling session's message (chat/sessionMessages.js).
     expect(sent).toEqual([{ tabId, content: '<session-message from="demo" tab="tab-own">\nRun the nightly evals\n</session-message>', opts: { background: true } }]);
+    // Written to by the agent's tab: while it works, its answer will wake that tab
+    // (services/PilotReports.js wakesItself). Nobody stamped the creation here.
+    const td = [...terminals.values()].find((t) => t.tabId === tabId);
+    expect(td.briefedBy).toBe('tab-own');
+    expect(td).not.toHaveProperty('openedBy');
+  }, 15000);
+
+  test('a tab opened by a chat session records its opener, whose rest the new session\'s work will end', async () => {
+    startApp();
+    const created = await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own' });
+    const { tabId } = JSON.parse(created.content[0].text);
+    expect([...terminals.values()].find((t) => t.tabId === tabId).openedBy).toBe('tab-own');
   }, 15000);
 
   test('cannot close its frame early nor arrive from someone else', async () => {

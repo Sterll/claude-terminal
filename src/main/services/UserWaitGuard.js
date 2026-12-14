@@ -25,10 +25,19 @@
  *     the user there, or for the next step of a part it reported ready,
  *     which the pilot asks the user for.
  *
+ * The same Stop hook holds a topic's session to one more word: a session its
+ * pilot gave work to, ending its turn without reporting, is sent back once
+ * to report with `pilot_report` (PilotGuard.owesReport), since the pilot is
+ * not told when a session rests. One reason per turn: a wait on the user in
+ * prose comes first, and a date in prose is the dated wait's
+ * (SessionWaitGuard), so the report waits for the next turn. In a topic
+ * without a pilot nothing is owed, and nothing changes.
+ *
  * A failure here never holds a session up: the hook then lets it through.
  */
 
 const { isUserActionTool } = require('../../shared/user-action');
+const { futureDatesIn } = require('../../shared/session-wait');
 
 // The tool is services/SessionWaitGuard.js's; the line sits in this list so the
 // section reads as one, ending on its "otherwise".
@@ -65,6 +74,24 @@ const BLOCK_REASON = [
   // answered it twice, once in each tab.
   '- a question or an action another tab already puts to the user (it waits on them there): leave it to that tab, do not ask it again, and end your turn again without writing anything;',
   '- if you are not waiting on the user after all, end your turn again without writing anything.',
+].join('\n');
+
+/**
+ * A topic's session whose pilot gave it work, ending its turn without a word
+ * to it (PilotGuard.owesReport). The pilot is not told when a session rests.
+ *
+ * Any message from the pilot marks the session, including one that gives it
+ * nothing to do: a "thanks, stand by" answering its report. Telling such a
+ * message apart from a brief would be a guess on the pilot's wording, so the
+ * last line leaves it to the model, which read it: reporting again there
+ * would only start the pilot on the same step twice.
+ */
+const REPORT_REASON = [
+  'Your topic\'s pilot gave you this work and is not told when you stop: it waits on your report. Before you end your turn, report with the pilot_report tool:',
+  '- done: your work landed, or nothing is left for you to do (a review or a check written up, an answer found);',
+  '- ready: your part is ready and waits on the pilot (a pull request to review or merge);',
+  '- question: a decision for the user that changes the topic\'s plan, and that your work waits on.',
+  'If you already told your pilot, if its last message gave you no new work (an acknowledgement of your report, a "stand by"), or if your work goes on and something will wake you, end your turn again without writing anything: do not report the same thing twice.',
 ].join('\n');
 
 /** How much of the end of a reply is read: its last two paragraphs, outside code. */
@@ -146,12 +173,23 @@ function createUserWaitGuard({ log = (...a) => console.warn(...a) } = {}) {
     }
   }
 
-  async function stop(input, waitsElsewhere) {
+  /**
+   * One reason at most to send a turn back: a wait on the user in prose
+   * first, then a word owed to the pilot. A date in prose is
+   * SessionWaitGuard's reason, so the report waits for the next turn.
+   */
+  async function stop(input, waitsElsewhere, owesReport) {
     try {
       if (input?.stop_hook_active) return {};
-      if (!waitsOnUser(input?.last_assistant_message)) return {};
-      if (waitsElsewhere?.()) return {};
-      return { decision: 'block', reason: BLOCK_REASON };
+      const text = input?.last_assistant_message;
+      if (waitsOnUser(text)) {
+        if (waitsElsewhere?.()) return {};
+        return { decision: 'block', reason: BLOCK_REASON };
+      }
+      if (typeof owesReport !== 'function') return {};
+      if (futureDatesIn(tailOf(text), Date.now()).length) return {};
+      if (!(await owesReport())) return {};
+      return { decision: 'block', reason: REPORT_REASON };
     } catch (e) {
       log('[UserWaitGuard] Stop failed, letting the turn end:', e?.message || e);
       return {};
@@ -160,13 +198,14 @@ function createUserWaitGuard({ log = (...a) => console.warn(...a) } = {}) {
 
   /**
    * The SDK hooks of one tab's session.
-   * @param {{ waitsElsewhere?: () => boolean }} [opts] whether the session's
-   *   wait on the user already goes through someone else (its pilot)
+   * @param {{ waitsElsewhere?: () => boolean, owesReport?: () => Promise<boolean> }} [opts]
+   *   whether the session's wait on the user already goes through someone
+   *   else (its pilot), and whether it ends its turn owing its pilot a word
    */
-  function hooks({ waitsElsewhere = null } = {}) {
+  function hooks({ waitsElsewhere = null, owesReport = null } = {}) {
     return {
       PreToolUse: [{ matcher: 'mcp__.*', hooks: [pre] }],
-      Stop: [{ hooks: [(input) => stop(input, waitsElsewhere)] }],
+      Stop: [{ hooks: [(input) => stop(input, waitsElsewhere, owesReport)] }],
     };
   }
 
@@ -187,4 +226,4 @@ function mergeHooks(...maps) {
   return out;
 }
 
-module.exports = { createUserWaitGuard, mergeHooks, waitsOnUser, tailOf, PROMPT, PROMPT_REMOTE, BLOCK_REASON };
+module.exports = { createUserWaitGuard, mergeHooks, waitsOnUser, tailOf, PROMPT, PROMPT_REMOTE, BLOCK_REASON, REPORT_REASON };
