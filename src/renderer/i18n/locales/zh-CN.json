@@ -619,6 +619,10 @@
       "metrics": {
         "costWeek": "本周费用",
         "timeWeek": "本周时间",
+        "waitedWeek": "代理等待你的时间",
+        "waitedTitle": "本周 Claude 会话因等待你而受阻的时间，每个会话单独计算：计划、问题、权限，或只有你能完成的操作。等待次数：{count}，最长 {longest}",
+        "vsLastWeek": "较上周 {change}",
+        "vsLastWeekTitle": "与上周同期（周一至今天）相比",
         "commitsWeek": "本周提交"
       },
       "ci": {
@@ -2287,6 +2291,8 @@
     "forkGuardFallback": "该分叉还会丢弃中途排队的消息。无论如何分叉。",
     "subagentModelSwap": "模型切换",
     "questionFromClaude": "Claude 有一个问题",
+    "questionInterrupted": "Claude Terminal 关闭时中断的问题",
+    "interruptedByShutdown": "Claude Terminal 关闭时中断",
     "questionAnswered": "已回答",
     "answeredExternally": "控制塔回答",
     "otherPlaceholder": "或者输入您自己的答案...",

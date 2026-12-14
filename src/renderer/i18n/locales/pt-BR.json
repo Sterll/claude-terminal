@@ -619,6 +619,10 @@
       "metrics": {
         "costWeek": "Custo nesta semana",
         "timeWeek": "Tempo nesta semana",
+        "waitedWeek": "Agentes que esperaram por você",
+        "waitedTitle": "Tempo que as sessões do Claude passaram bloqueadas esperando por você nesta semana, cada sessão contada à parte: um plano, uma pergunta, uma permissão, algo que só você pode fazer. Esperas: {count}, a mais longa {longest}",
+        "vsLastWeek": "{change} vs. semana passada",
+        "vsLastWeekTitle": "Em relação aos mesmos dias da semana passada, de segunda a hoje",
         "commitsWeek": "Commits nesta semana"
       },
       "ci": {
@@ -2287,6 +2291,8 @@
     "forkGuardFallback": "Este fork também descarta uma mensagem enfileirada no meio do turno. Criando o fork mesmo assim.",
     "subagentModelSwap": "modelo trocado",
     "questionFromClaude": "O Claude tem uma pergunta",
+    "questionInterrupted": "Pergunta interrompida quando o Claude Terminal fechou",
+    "interruptedByShutdown": "Interrompido quando o Claude Terminal fechou",
     "questionAnswered": "Respondida",
     "answeredExternally": "respondida pela Control Tower",
     "otherPlaceholder": "Ou digite sua própria resposta...",

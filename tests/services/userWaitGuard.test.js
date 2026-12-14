@@ -63,6 +63,8 @@ describe('the hooks of a tab session', () => {
     expect(res).toEqual({ decision: 'block', reason: BLOCK_REASON });
     expect(BLOCK_REASON).toMatch(/AskUserQuestion/);
     expect(BLOCK_REASON).toMatch(/request_user_action/);
+    // A question another tab asks stays there: re-asking it is how the user answered twice.
+    expect(BLOCK_REASON).toMatch(/another tab already puts to the user .*leave it to that tab, do not ask it again, and end your turn again without writing anything;/);
     // The second stop of the turn always ends it: no loop.
     expect(await stop({ stop_hook_active: true, last_assistant_message: 'On merge ?' })).toEqual({});
     expect(await stop({ stop_hook_active: false, last_assistant_message: 'Merged.' })).toEqual({});

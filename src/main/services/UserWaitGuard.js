@@ -69,6 +69,10 @@ const BLOCK_REASON = [
   'Your reply ends by waiting on the user in prose (a question, a decision, or something for them to do). Claude Terminal cannot see that, so the session looks at rest and nobody knows it waits. Fix it now, without repeating your message:',
   '- a question or a decision: ask it with the AskUserQuestion tool;',
   '- something only the user can do (create a key, run a command on their machine, sign in, change a setting): call the request_user_action tool;',
+  // A session that pointed at a question another session asks in its own
+  // tab was sent here, and asked the question again itself: the user then
+  // answered it twice, once in each tab.
+  '- a question or an action another tab already puts to the user (it waits on them there): leave it to that tab, do not ask it again, and end your turn again without writing anything;',
   '- if you are not waiting on the user after all, end your turn again without writing anything.',
 ].join('\n');
 
