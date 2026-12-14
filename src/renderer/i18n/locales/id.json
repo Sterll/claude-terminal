@@ -619,6 +619,10 @@
       "metrics": {
         "costWeek": "Biaya minggu ini",
         "timeWeek": "Waktu minggu ini",
+        "waitedWeek": "Agen menunggumu",
+        "waitedTitle": "Waktu sesi Claude terhambat menunggumu minggu ini, setiap sesi dihitung sendiri: rencana, pertanyaan, izin, atau hal yang hanya bisa kamu lakukan. Kali menunggu: {count}, terlama {longest}",
+        "vsLastWeek": "{change} dibanding minggu lalu",
+        "vsLastWeekTitle": "Dibanding hari yang sama minggu lalu, Senin sampai hari ini",
         "commitsWeek": "Commit minggu ini"
       },
       "ci": {

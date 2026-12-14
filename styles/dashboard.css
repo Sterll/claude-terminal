@@ -3339,6 +3339,22 @@
   white-space: nowrap;
 }
 
+/* A figure's change against last week. Its own tone, not the tile's: the
+   figure stays neutral while the change says whether it went the right way. */
+.dash-metric-delta {
+  margin-top: 2px;
+  font-size: var(--font-2xs);
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dash-metric-delta.tone-success { color: var(--success); }
+.dash-metric-delta.tone-danger { color: var(--danger); }
+
 /* The tone tints the icon slot as well as the figure: a failing CI reads at a
    glance instead of asking the reader to find one red word. */
 .dash-metric.tone-success .dash-metric-value { color: var(--success); }
@@ -4239,6 +4255,16 @@
   flex-direction: column;
   gap: 18px;
   padding-bottom: 24px;
+}
+
+/* The week's waits above the board: one tile at its usual width, not
+   stretched across the page. The view's gap already spaces it. */
+.cockpit-week {
+  margin-bottom: 0;
+}
+
+.cockpit-week .dash-metrics {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 260px));
 }
 
 .cockpit-board-empty {

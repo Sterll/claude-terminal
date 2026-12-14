@@ -108,6 +108,50 @@ describe('the all-projects dashboard', () => {
   });
 });
 
+describe('how long sessions waited on the user this week', () => {
+  const MIN = 60e3;
+  const waitLog = require('../../src/renderer/services/dashboard/waitLog');
+  const week = (summary) => jest.spyOn(waitLog, 'summary').mockReturnValue({ ms: 0, count: 0, longestMs: 0, lastWeekMs: 0, change: null, ...summary });
+  const tile = () => container.querySelector('.cockpit-view [data-metric="waited"]');
+
+  afterEach(() => jest.restoreAllMocks());
+
+  test('sits above the board on the all-projects Cockpit, with the change against last week', () => {
+    week({ ms: 85 * MIN, count: 6, longestMs: 32 * MIN, lastWeekMs: 131 * MIN, change: -35 });
+    DashboardService.renderOverview(container, [alpha, beta], { dataMap: {}, timesMap: {} });
+    expect(tile().querySelector('.dash-metric-value').textContent).toBe('1h 25m');
+    expect(tile().querySelector('.dash-metric-label').textContent).toBe('Agents waited on you');
+    expect(tile().title).toContain('Waits: 6, the longest 32m');
+    const delta = tile().querySelector('.dash-metric-delta');
+    expect(delta.textContent).toBe('-35% vs last week');
+    // Less waiting is the good direction.
+    expect(delta.classList.contains('tone-success')).toBe(true);
+    expect(tile().closest('.cockpit-week').nextElementSibling.classList.contains('move-board-host')).toBe(true);
+  });
+
+  test('more than last week reads as a rise, and a week after one without any shows no change', () => {
+    week({ ms: 90 * MIN, count: 3, longestMs: 40 * MIN, lastWeekMs: 60 * MIN, change: 50 });
+    DashboardService.renderOverview(container, [alpha, beta], { dataMap: {}, timesMap: {} });
+    expect(tile().querySelector('.dash-metric-delta').textContent).toBe('+50% vs last week');
+    expect(tile().querySelector('.dash-metric-delta').classList.contains('tone-danger')).toBe(true);
+
+    week({ ms: 90 * MIN, count: 3, longestMs: 40 * MIN, change: null });
+    DashboardService.renderOverview(container, [alpha, beta], { dataMap: {}, timesMap: {} });
+    expect(tile().querySelector('.dash-metric-delta')).toBeNull();
+  });
+
+  test("is not on a project's Cockpit, nor on Projects: the figure is every project's", async () => {
+    await DashboardService.renderDashboard(container, alpha, {});
+    expect(container.querySelector('.cockpit-view')).not.toBeNull();
+    expect(tile()).toBeNull();
+    DashboardService.renderOverview(container, [alpha, beta], { dataMap: {}, timesMap: {} });
+    container.querySelector('.dashboard-view-tab[data-view="projects"]').click();
+    expect(container.querySelector('.dash-overview')).not.toBeNull();
+    expect(container.querySelector('[data-metric="waited"]')).toBeNull();
+    DashboardService.focusCockpit();
+  });
+});
+
 describe('leaving the dashboard', () => {
   // The Dashboard tab's deactivate is cancelRender on #dashboard-content,
   // which stays in the page, hidden, with the board still in it.

@@ -2964,10 +2964,12 @@ const TONE_ORDER = { danger: 0, warning: 1, purple: 2, info: 3, muted: 4 };
  * move, grouped by topic (MoveBoard). A project's Cockpit shows that
  * project's sessions alone.
  * @param {HTMLElement} container
- * @param {{ projectId: string|null, tabsHtml: string, onView: (view: string) => void }} opts
+ * @param {{ projectId: string|null, tabsHtml: string, headHtml?: string, onView: (view: string) => void }} opts
+ *   `headHtml` sits above the board.
  */
-function renderCockpitView(container, { projectId, tabsHtml, onView }) {
+function renderCockpitView(container, { projectId, tabsHtml, headHtml = '', onView }) {
   container.innerHTML = `${tabsHtml}<div class="cockpit-view">
+    ${headHtml}
     <section class="move-board-host" hidden></section>
     <div class="cockpit-board-empty" hidden>${escapeHtml(t('dashboard.views.noSessions'))}</div>
   </div>`;
@@ -2981,6 +2983,29 @@ function renderCockpitView(container, { projectId, tabsHtml, onView }) {
   const syncEmpty = () => { if (empty) empty.hidden = !boardHost.hidden; };
   syncEmpty();
   if (typeof MutationObserver !== 'undefined') new MutationObserver(syncEmpty).observe(boardHost, { attributes: true, attributeFilter: ['hidden'] });
+}
+
+/**
+ * How long Claude sessions waited on the user this week (dashboard/waitLog),
+ * against the same days of last week. Less is better, so a fall is green.
+ * Above the board on the all-projects Cockpit: the board says who has the
+ * move now, this says how long sessions waited for it over the week.
+ */
+function waitedMetric() {
+  const w = require('./dashboard/waitLog').summary();
+  const delta = w.change === null ? null : {
+    text: t('dashboard.brief.metrics.vsLastWeek', { change: `${w.change > 0 ? '+' : ''}${w.change}%` }),
+    title: t('dashboard.brief.metrics.vsLastWeekTitle'),
+    tone: w.change > 0 ? 'danger' : 'success',
+  };
+  return {
+    key: 'waited',
+    icon: 'wait',
+    value: formatDuration(w.ms),
+    label: t('dashboard.brief.metrics.waitedWeek'),
+    title: t('dashboard.brief.metrics.waitedTitle', { count: w.count, longest: formatDuration(w.longestMs) }),
+    delta,
+  };
 }
 
 /** The week across every project: what it cost, what it took, what waits. */
@@ -3165,6 +3190,7 @@ function renderOverview(container, projects, options = {}) {
     renderCockpitView(container, {
       projectId: null,
       tabsHtml,
+      headHtml: `<div class="dash-brief cockpit-week">${Brief.buildMetricsHtml([waitedMetric()])}</div>`,
       onView: (view) => { setView(OVERVIEW_KEY, view); renderOverview(container, projects, options); },
     });
     return;
