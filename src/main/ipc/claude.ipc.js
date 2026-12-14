@@ -489,6 +489,9 @@ function collectLineMessages(obj) {
       if (images.length > 0) msg.images = images;
       // Carried so a fork can name the turn it discards (resumeDropsTurn)
       if (obj.uuid) msg.uuid = obj.uuid;
+      // The CLI's "[Request interrupted by user…]" line, written when the app
+      // quit under the turn rather than when the user stopped it.
+      if (obj.interruptedByShutdown === true) msg.interruptedByShutdown = true;
       push(msg);
     }
   }
@@ -568,6 +571,9 @@ function collectLineMessages(obj) {
           // rather than as a tool call named after nothing the user saw.
           const answers = obj.toolUseResult?.answers;
           if (answers && typeof answers === 'object' && !Array.isArray(answers)) msg.answers = answers;
+          // Refused because the app quit while it waited, not by the user: a
+          // question cut off that way is asked again (chat/interruptedQuestion.js).
+          if (obj.interruptedByShutdown === true) msg.interruptedByShutdown = true;
           push(msg);
         }
       }

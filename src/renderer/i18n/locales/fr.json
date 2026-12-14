@@ -2287,6 +2287,8 @@
     "forkGuardFallback": "Cette branche supprime aussi un message mis en file pendant le tour. Branchement quand même.",
     "subagentModelSwap": "modèle changé",
     "questionFromClaude": "Claude a une question",
+    "questionInterrupted": "Question interrompue par la fermeture de Claude Terminal",
+    "interruptedByShutdown": "Interrompu par la fermeture de Claude Terminal",
     "questionAnswered": "Répondu",
     "answeredExternally": "répondu depuis le Control Tower",
     "otherPlaceholder": "Ou tapez votre propre réponse...",
