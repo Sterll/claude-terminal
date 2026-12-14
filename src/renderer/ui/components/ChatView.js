@@ -3749,6 +3749,10 @@ class ChatView extends BaseComponent {
   // another session putting this one on hold), read by handleSend where the
   // message goes out. Set only for the span of that synchronous call.
   let outsideHold = null;
+  // Whether the message handleSend takes came from outside the composer (an
+  // agent's tab_send, a brief, a dated wait coming back): what the user types
+  // is theirs, the rest is not. Set for the same span.
+  let sendingFromOutside = false;
 
   /**
    * A message is going out to the session: it puts it on hold, or it is the
@@ -3791,12 +3795,14 @@ class ChatView extends BaseComponent {
     }
     keepUserSelection = inBackground;
     outsideHold = hold || null;
+    sendingFromOutside = true;
     try {
       setInputText(text);
       handleSend();
     } finally {
       keepUserSelection = false;
       outsideHold = null;
+      sendingFromOutside = false;
     }
   }
 
@@ -4005,6 +4011,9 @@ class ChatView extends BaseComponent {
     // Past every early return: this message reaches the session. Before the
     // first await, while outsideHold still belongs to it.
     applyHold(outsideHold);
+    // Work from the topic's pilot, or the user taking the session over:
+    // whether it owes its pilot a word when its turn ends (services/PilotReports.js).
+    if (terminalId != null) require('../../services/PilotReports').noteMessage(terminalId, text, { fromOutside: sendingFromOutside });
     // What it is told, for an agent reading this tab (tab_read_output).
     if (terminalId != null) logChatMessage(terminalId, { role: 'user', content: text });
     // The first prompt is the moment the premium notice has done its job.
@@ -10701,11 +10710,15 @@ class ChatView extends BaseComponent {
         }
       }
       keepUserSelection = openedInBackground;
+      // Not typed in this composer: a brief from the session that opened the
+      // tab, a ticket's brief, a prompt from Remote Control.
+      sendingFromOutside = true;
       try {
         setInputText(initialPrompt);
         handleSend();
       } finally {
         keepUserSelection = false;
+        sendingFromOutside = false;
       }
     } else if (draftPrompt) {
       // Prefilled, not sent: the user reads it and adds their own instructions.

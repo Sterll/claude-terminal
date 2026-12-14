@@ -52,6 +52,19 @@
  * as waiting on the user meanwhile, since it is the user's answer that lets
  * the reports through (terminal/topics.js sessionState).
  *
+ * A session its pilot gave work to owes the pilot a word until it reports
+ * its own work (done, ready or a question): from the pilot's brief or any
+ * message framed as the pilot's (chat/sessionMessages.js, `sender="pilot"`),
+ * or a ticket the pilot's topic hands out with its brief sent
+ * (services/TicketSessions.js). The user typing into it makes it theirs, and
+ * it owes the pilot nothing then (`owesPilotSince`, noteMessage). The pilot
+ * is not told when a session's turn ends, so main asks here, as that turn
+ * ends, whether the session owes that word and whether something will wake
+ * it (answerFor); a turn that ends owing it with nothing to wake it is sent
+ * back once to report (main/services/UserWaitGuard.js). A review the pilot
+ * briefed used to write its findings to a file and stop, and the pilot
+ * waited on a word that never came.
+ *
  * A found-work report's ticket goes in the reporting session's own tracker
  * and its ticket's team, when the session was opened for a ticket
  * (`ticketRef`, services/TicketSessions.js): what it found is an offshoot of
@@ -67,6 +80,7 @@
 
 const { t } = require('../i18n');
 const { formatReport } = require('../ui/components/chat/relayedReports');
+const { parseMessages } = require('../ui/components/chat/sessionMessages');
 const { makeHold } = require('../ui/components/terminal/sessionHold');
 
 const api = () => window.electron_api;
@@ -147,14 +161,73 @@ function pilotFor(found, topicName) {
 }
 
 /**
+ * Whether something will wake a session that ends its turn: a prompt open, a
+ * background task, a dated wait, a scheduled job, a hold.
+ */
+function wakesItself(td) {
+  return !!td?.pendingPermission
+    || td?.backgroundTasks > 0
+    || !!td?.wait
+    || (Array.isArray(td?.crons) && td.crons.length > 0)
+    || !!td?.onHold;
+}
+
+/**
  * Main's question, for the tab its stable id names: `{ pilot }` (the
  * pilot's name), or null when it has none to report to.
+ *
+ * A session of the topic also says whether it owes its pilot a word
+ * (`owes`) and whether something will wake it (`woken`): main sends a turn
+ * that ends owing that word back once, to report. One outside the topic,
+ * reporting to the topic it names, owes it nothing.
  */
 function answerFor(tabId, { topic = null } = {}) {
   const found = terminals().getTerminalByTabId(tabId);
   if (!found) return null;
   const child = pilotFor(found, topic);
-  return child ? { pilot: child.pilotTd.name || '' } : null;
+  if (!child) return null;
+  const td = found.data;
+  const own = !!td?.topic?.id;
+  return {
+    pilot: child.pilotTd.name || '',
+    ...(own && td.owesPilotSince ? { owes: true } : {}),
+    ...(own && wakesItself(td) ? { woken: true } : {}),
+  };
+}
+
+/**
+ * The pilot gave the session work: it owes the pilot a word from now, until
+ * it reports its own work or the user takes it over. Kept for the app's
+ * run, not saved with the tab: a restored session starts no turn before a
+ * message reaches it, and one from its pilot marks it again.
+ */
+function owe(id) {
+  if (id == null || !terminals().getTerminal(id)) return;
+  terminals().updateTerminal(id, { owesPilotSince: Date.now() });
+}
+
+/** It reported its own work, or the user took it over: it owes nothing. */
+function settle(id) {
+  if (id == null || !terminals().getTerminal(id)?.owesPilotSince) return;
+  terminals().updateTerminal(id, { owesPilotSince: null });
+}
+
+/**
+ * A message reaching a chat session (ChatView's send). One framed as its
+ * pilot's (a brief, a tab_send) is work it owes the pilot a word on; one the
+ * user types in its composer makes the session theirs. Anything else sent
+ * from outside (another session's message, a dated wait or a scheduled job
+ * coming back) leaves it as it was.
+ * @param {{ fromOutside?: boolean }} [how] whether it came from outside the composer
+ */
+function noteMessage(id, text, { fromOutside = false } = {}) {
+  if (id == null) return;
+  const messages = parseMessages(text);
+  if (fromOutside) {
+    if (messages?.some((m) => m.pilot)) owe(id);
+    return;
+  }
+  if (!messages) settle(id);
 }
 
 function save() {
@@ -206,6 +279,9 @@ function deliver({ tabId, report } = {}) {
     updateTerminal(found.id, { onHold: makeHold({ kind: 'question', reason: entry.title, by: target.tabId || null, bySession: target.claudeSessionId || null, byName: target.name || '', at: entry.at }) });
     save();
   }
+  // Its own work reported: the session no longer owes its pilot a word.
+  // Found work is someone else's and settles nothing.
+  if (STRAIGHT.has(kind) && child) settle(found.id);
   // The handoff: a session whose work landed tells its pilot, which carries
   // on with the topic at once (queued behind its turn if it is working), or
   // once the user has answered it (held on its card until then). Work ready
@@ -619,7 +695,7 @@ function _reset() {
 }
 
 module.exports = {
-  init, childOf, answerFor, deliver, show, reportsOf, remove, messageFor, sendToPilot, releaseHeld,
+  init, childOf, answerFor, owe, noteMessage, deliver, show, reportsOf, remove, messageFor, sendToPilot, releaseHeld,
   openSession, targetFor, offersTicket, stepOf, onChange,
   _reset,
 };

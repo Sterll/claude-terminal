@@ -860,9 +860,13 @@ class ChatService {
           // app's MCP tools, which a remote CLI never has: asking a remote
           // session for it would only cost it a turn. Its tab menu still sets one.
           // Nor can it reach tab_send, so it has no caller to stamp either.
-          // Nor pilot_report: a remote session has no pilot to report to.
+          // Nor pilot_report: a remote session has no pilot to report to,
+          // so it is not sent back to report to one either.
           hooks: remote ? this._userWaitGuard.hooks() : mergeHooks(
-            this._userWaitGuard.hooks({ waitsElsewhere: () => this._pilotGuard.waitsOnPilot(session.tabId) }),
+            this._userWaitGuard.hooks({
+              waitsElsewhere: () => this._pilotGuard.waitsOnPilot(session.tabId),
+              owesReport: () => this._pilotGuard.owesReport(session.tabId),
+            }),
             this._sessionWaitGuard.hooksFor(() => ({
               tabId: session.tabId,
               cwd: session.cwd || cwd,
@@ -1303,7 +1307,9 @@ class ChatService {
    * pilot of its topic, or for a tab outside any topic, the pilot of the open
    * topic named `topic`. Answered by `resolveChildQuery`; a renderer that
    * does not answer in time is a "no", so a hook never holds a session up.
-   * @returns {Promise<{ pilot: string }|null>}
+   * A session of the topic also says whether it owes its pilot a word and
+   * whether something will wake it (PilotGuard.owesReport).
+   * @returns {Promise<{ pilot: string, owes?: true, woken?: true }|null>}
    */
   _askChild(tabId, { timeoutMs = 3000, topic = null } = {}) {
     if (!this.mainWindow || this.mainWindow.isDestroyed?.()) return Promise.resolve(null);
@@ -1316,7 +1322,13 @@ class ChatService {
       this._childQueries.set(requestId, (child) => {
         clearTimeout(timer);
         this._childQueries.delete(requestId);
-        resolve(child && typeof child === 'object' ? { pilot: String(child.pilot || '') } : null);
+        resolve(child && typeof child === 'object'
+          ? {
+            pilot: String(child.pilot || ''),
+            ...(child.owes === true ? { owes: true } : {}),
+            ...(child.woken === true ? { woken: true } : {}),
+          }
+          : null);
       });
       this._send('chat-pilot-child-query', { requestId, tabId, ...(topic ? { topic } : {}) });
     });

@@ -127,6 +127,19 @@ test('the answer keeps the pilot\'s name and nothing else', async () => {
   expect(await pending).toEqual({ pilot: 'Checkout plan' });
 });
 
+test('the answer says whether the session owes its pilot a word, and whether something will wake it, only when it does', async () => {
+  const { service, sent } = load();
+  const ask = async (child) => {
+    const pending = service._askChild('t-12');
+    await new Promise((r) => setImmediate(r));
+    const q = sent.filter((e) => e.channel === 'chat-pilot-child-query').pop();
+    service.resolveChildQuery(q.data.requestId, child);
+    return pending;
+  };
+  expect(await ask({ pilot: 'Checkout plan', owes: true, woken: true })).toEqual({ pilot: 'Checkout plan', owes: true, woken: true });
+  expect(await ask({ pilot: 'Checkout plan', owes: 'yes', woken: 1 })).toEqual({ pilot: 'Checkout plan' });
+});
+
 test('a report naming a topic: the name goes to the renderer with the question', async () => {
   const { service, sent } = load();
   const pending = service._askChild('t-loose', { topic: 'Billing revamp' });
@@ -246,4 +259,40 @@ test('a part reported ready: the tab asking the user for its next step is refuse
   expect(await stop(WAIT)).toMatchObject({ decision: 'block' });
   expect(await act(ACTION)).toEqual({});
   expect(await ask(ASK)).toEqual({});
+});
+
+test('a session its pilot briefed is sent back once to report when its turn ends without a word, until it reports', async () => {
+  // A review the pilot briefed wrote its findings to a file and stopped: the
+  // pilot was never told, and nothing said its work was over.
+  const { REPORT_REASON } = require('../../src/main/services/UserWaitGuard');
+  const { service, query, sent } = load();
+  await service.startSession({ cwd: dir, prompt: 'hi', sessionId: 's1', tabId: 't-12' });
+  const { hooks } = query.mock.calls[0][0].options;
+  const pre = reportHook(hooks);
+  const stop = hooks.Stop[0].hooks[0];
+  const OWES = { pilot: 'Checkout plan', owes: true };
+  const answered = async (promise, child = OWES) => {
+    await new Promise((r) => setImmediate(r));
+    const q = sent.filter((e) => e.channel === 'chat-pilot-child-query').pop();
+    service.resolveChildQuery(q.data.requestId, child);
+    return promise;
+  };
+  const END = { stop_hook_active: false, last_assistant_message: 'Review written to findings.md: two LOW findings.' };
+
+  expect(await answered(stop(END))).toEqual({ decision: 'block', reason: REPORT_REASON });
+  // Something will wake it (a background task): it may rest.
+  expect(await answered(stop(END), { ...OWES, woken: true })).toEqual({});
+  // A topic without a pilot, or a session the pilot gave nothing to: it rests.
+  expect(await answered(stop(END), null)).toEqual({});
+  expect(await answered(stop(END), { pilot: 'Checkout plan' })).toEqual({});
+  // It reports done: its next stop is let through without asking the renderer,
+  // which may not have taken the report in yet.
+  await answered(pre({ tool_name: REPORT_TOOL, tool_input: { title: 'Review of PR 87: two LOW findings', details: 'findings.md', done: true } }));
+  const queries = sent.filter((e) => e.channel === 'chat-pilot-child-query').length;
+  expect(await stop(END)).toEqual({});
+  expect(sent.filter((e) => e.channel === 'chat-pilot-child-query')).toHaveLength(queries);
+
+  // The pilot sends it more work: it owes a word on that.
+  service.sendMessage('s1', '<session-message sender="pilot" from="Checkout plan" tab="t-pilot">\nLook at the follow-up head 9c0d1e2 too.\n</session-message>');
+  expect(await answered(stop(END))).toEqual({ decision: 'block', reason: REPORT_REASON });
 });

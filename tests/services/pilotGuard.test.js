@@ -352,3 +352,56 @@ describe('a part reported ready', () => {
     expect(pilotTool.tools[0].description).toContain('the pilot asks the user for what comes next (a review, an approval) and answers with a message, so do not ask the user for it yourself');
   });
 });
+
+describe('a session ending its turn owing its pilot a word', () => {
+  const OWES = { ...CHILD, owes: true };
+
+  test('owes it while the renderer says the pilot gave it work and nothing will wake it', async () => {
+    const { guard, askChild } = setup({ child: OWES });
+    expect(await guard.owesReport('t-12')).toBe(true);
+    expect(askChild).toHaveBeenCalledWith('t-12');
+    // A background task, a dated wait, a scheduled job or a hold will wake it.
+    askChild.mockResolvedValueOnce({ ...OWES, woken: true });
+    expect(await guard.owesReport('t-12')).toBe(false);
+    // Never given work by the pilot, or the user typed into it since.
+    askChild.mockResolvedValueOnce({ ...CHILD });
+    expect(await guard.owesReport('t-12')).toBe(false);
+    // No pilot (the default), or the tab is the pilot, or a renderer that did not answer.
+    askChild.mockResolvedValueOnce(null);
+    expect(await guard.owesReport('t-12')).toBe(false);
+    expect(await guard.owesReport(null)).toBe(false);
+  });
+
+  test.each([
+    ['done', { done: true }],
+    ['ready', { ready: true }],
+    ['question', { question: true }],
+  ])('a %s report settles it until a message reaches the session again', async (_kind, flags) => {
+    const { guard, pre, askChild } = setup({ child: OWES });
+    await pre(REPORT_TOOL, { title: 'Review of PR 87', details: 'Two LOW findings.', ...flags });
+    askChild.mockClear();
+    expect(await guard.owesReport('t-12')).toBe(false);
+    expect(askChild).not.toHaveBeenCalled();
+    // The pilot gives it more work: it owes a word on that.
+    guard.messageReached('t-12');
+    expect(await guard.owesReport('t-12')).toBe(true);
+  });
+
+  test('found work does not settle it: the session still owes a word on its own', async () => {
+    const { guard, pre } = setup({ child: OWES });
+    await pre(REPORT_TOOL, { title: 'Flaky retry test in billing', details: 'Fails one run in ten.' });
+    expect(await guard.owesReport('t-12')).toBe(true);
+  });
+
+  test('a report no pilot took does not count', async () => {
+    const { guard, pre, askChild } = setup({ child: null });
+    await pre(REPORT_TOOL, { title: 'Review of PR 87', details: 'Two LOW findings.', done: true });
+    askChild.mockResolvedValue(OWES);
+    expect(await guard.owesReport('t-12')).toBe(true);
+  });
+
+  test('the tool says a review or a check reports done once its result is written', () => {
+    expect(pilotTool.tools[0].description).toContain('or, for work without a pull request (a review, a check, an investigation), once its result is written and nothing is left for you to do');
+    expect(pilotTool.tools[0].inputSchema.properties.done.description).toContain('without a pull request, that its result is written');
+  });
+});

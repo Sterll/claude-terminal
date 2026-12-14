@@ -210,6 +210,60 @@ describe('a report', () => {
   });
 });
 
+describe('a session that owes its pilot a word', () => {
+  const { formatMessage } = require('../../src/renderer/ui/components/chat/sessionMessages');
+  const fromPilot = (text) => formatMessage({ text, from: 'Checkout plan', tab: 't-pilot', pilot: true });
+
+  test('main hears whether it owes one, and whether something will wake it', () => {
+    Reports.owe(2);
+    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', owes: true });
+    const wakers = [
+      { pendingPermission: { requestId: 'r1' } },
+      { backgroundTasks: 1 },
+      { wait: { at: 1_800_000_100_000 } },
+      { crons: [{ id: 'c1' }] },
+      { onHold: { reason: 'A review reads its worktree' } },
+    ];
+    for (const waker of wakers) {
+      updateTerminal(2, waker);
+      expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', owes: true, woken: true });
+      updateTerminal(2, { pendingPermission: null, backgroundTasks: 0, wait: null, crons: [], onHold: null });
+    }
+    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', owes: true });
+    // Only a member of the topic: one outside it, naming the topic, owes its pilot nothing.
+    Reports.owe(3);
+    expect(Reports.answerFor('t-loose', { topic: 'checkout' })).toEqual({ pilot: 'Checkout plan' });
+    // No pilot (the default): nothing to owe, nothing said.
+    TM.pilotOf.mockReturnValue(null);
+    expect(Reports.answerFor('t-12')).toBeNull();
+  });
+
+  test('from its pilot\'s message; another session\'s or a plain one from outside leaves it as it was', () => {
+    Reports.noteMessage(2, 'The check "lint" fails on #41.', { fromOutside: true });
+    Reports.noteMessage(2, formatMessage({ text: 'Can you rebase?', from: 'Import retry', tab: 't-relaunched' }), { fromOutside: true });
+    expect(getTerminal(2).owesPilotSince).toBeUndefined();
+    Reports.noteMessage(2, fromPilot('Review PR 87, write the findings to findings.md.'), { fromOutside: true });
+    expect(getTerminal(2).owesPilotSince).toEqual(expect.any(Number));
+    // A dated wait coming back, or another session writing: still owed.
+    Reports.noteMessage(2, 'Time to check the rollout.', { fromOutside: true });
+    expect(getTerminal(2).owesPilotSince).toEqual(expect.any(Number));
+  });
+
+  test('the user typing into it makes it theirs', () => {
+    Reports.noteMessage(2, fromPilot('Review PR 87.'), { fromOutside: true });
+    Reports.noteMessage(2, 'where are you at?');
+    expect(getTerminal(2).owesPilotSince).toBeNull();
+  });
+
+  test.each(['done', 'ready', 'question'])('a %s report settles it; found work does not', (kind) => {
+    Reports.owe(2);
+    Reports.deliver({ tabId: 't-12', report: REPORT });
+    expect(Reports.answerFor('t-12')).toMatchObject({ owes: true });
+    Reports.deliver({ tabId: 't-12', report: { kind, title: 'Review of PR 87: two LOW findings', details: 'findings.md' } });
+    expect(Reports.answerFor('t-12')).not.toHaveProperty('owes');
+  });
+});
+
 describe('a pilot holding reports waits on the user', () => {
   const { sessionMove } = require('../../src/renderer/services/dashboard/moves');
   const { sessionState, topicActivity, topicRowRank } = require('../../src/renderer/ui/components/terminal/topics');

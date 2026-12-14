@@ -51,6 +51,15 @@
  * head"), and ask the user to approve it in its own tab while the pilot
  * asked the same thing in its tab: the user marked both done.
  *
+ * A session its pilot gave work to (its brief, a message from the pilot, a
+ * ticket handed out from the pilot's Tickets tab) owes the pilot a word
+ * until it reports (renderer/services/PilotReports.js), and a pilot is not
+ * told when a session's turn ends. A turn that ends owing it, with nothing
+ * to wake the session, is sent back once by UserWaitGuard's Stop hook to
+ * report (`owesReport`). A review that wrote its findings to a file and
+ * stopped used to leave its pilot waiting on a word that never came: without
+ * a pull request to land, a `done` report is what says its work is over.
+ *
  * Which tab writes to which is not this hook's business: SessionCallerStamp
  * stamps `tab_send` and `terminal_create`, on the same sessions.
  *
@@ -104,9 +113,11 @@ const deny = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', p
 
 /**
  * @param {object} deps
- * @param {(tabId: string, opts?: { topic?: string }) => Promise<{ pilot: string }|null>} deps.askChild
+ * @param {(tabId: string, opts?: { topic?: string }) => Promise<{ pilot: string, owes?: true, woken?: true }|null>} deps.askChild
  *   the renderer's answer: is this tab in a topic with a pilot (or, for a
- *   report naming one, is there an open topic of that name), and which pilot
+ *   report naming one, is there an open topic of that name), and which pilot;
+ *   for a session of the topic, whether it owes that pilot a word and whether
+ *   something will wake it
  * @param {(report: { tabId: string, report: object }) => void} deps.emit hands a report to the renderer
  * @param {(...args: any[]) => void} [deps.log]
  */
@@ -124,6 +135,14 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
    * @type {Map<string, number>}
    */
   const answered = new Map();
+  /**
+   * Tabs whose session reported on its own work to its pilot (done, ready or
+   * a question) since the last message reached it: its turn may end without
+   * being sent back to report. Found work does not count: it is someone
+   * else's, and the session still owes a word on its own.
+   * @type {Set<string>}
+   */
+  const reported = new Set();
 
   /**
    * The hooks for one session.
@@ -148,6 +167,8 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
         const prs = Array.isArray(toolInput.prs) ? toolInput.prs.filter((p) => typeof p === 'string' && p.trim()).slice(0, 5).map((p) => clip(p, 300)) : [];
         const proof = clip(String(toolInput.proof || ''), 200);
         emit({ tabId: ctx.tabId, report: { kind, title, details: clip(String(toolInput.details || '')), ...(prs.length ? { prs } : {}), ...(proof ? { proof } : {}), ...(topic ? { topic } : {}) } });
+        // Found work is someone else's: the session still owes a word on its own.
+        if (kind !== 'report') reported.add(ctx.tabId);
         if (kind === 'question' || kind === 'ready') waiting.set(ctx.tabId, { kind, title, at: Date.now(), topic });
         return allow({ ...toolInput, delivered: true, pilot: child.pilot || '' });
       } catch (e) {
@@ -226,6 +247,7 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
     if (!tabId) return;
     waiting.delete(tabId);
     answered.delete(tabId);
+    reported.delete(tabId);
   }
 
   /**
@@ -246,7 +268,24 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
     return !!tabId && waiting.has(tabId);
   }
 
-  return { hooksFor, messageReached, userAnswered, waitsOnPilot };
+  /**
+   * Whether the tab's session ends its turn owing its pilot a word: the pilot
+   * gave it work it has not reported on since, and nothing will wake it (a
+   * prompt open, a background task, a dated wait, a scheduled job, a hold).
+   * Its pilot is not told when it rests, so the turn is sent back once to
+   * report (UserWaitGuard). Not once it reported since its last message, nor
+   * while it waits on its pilot; not the pilot, nor a session the user typed
+   * into (it is theirs then), nor one whose topic has no pilot. Asked of the
+   * renderer, which keeps those marks; no answer is a no.
+   * @param {string|null} tabId
+   */
+  async function owesReport(tabId) {
+    if (!tabId || reported.has(tabId) || waiting.has(tabId)) return false;
+    const child = await askChild(tabId);
+    return !!child && child.owes === true && child.woken !== true;
+  }
+
+  return { hooksFor, messageReached, userAnswered, waitsOnPilot, owesReport };
 }
 
 module.exports = { createPilotGuard, isReportTool, filesTicket, MATCHER, ASK_MATCHER, ACTION_MATCHER, TICKET_MATCHER };
