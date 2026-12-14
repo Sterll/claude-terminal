@@ -2269,9 +2269,12 @@ class TerminalManager extends BaseComponent {
    * Put back what a saved tab held as its topic's pilot: the role, and the
    * reports still waiting on its card (services/PilotReports.js). And for a
    * session opened for a ticket, the ticket it works on, which its pilot's
-   * Tickets tab and its reports read (services/TicketSessions.js).
+   * Tickets tab and its reports read (services/TicketSessions.js). And for a
+   * session another session of its topic opened, that one, which leads it
+   * again once restored too: found by its conversation, since both tabs have
+   * new tab ids (topics.js leadOf).
    * @param {string|number} id the restored tab
-   * @param {{ topic?: Object, topicRole?: string, pilotReports?: Array, ticketRef?: string, ticketConnectionId?: string }} saved its saved entry
+   * @param {{ topic?: Object, topicRole?: string, pilotReports?: Array, ticketRef?: string, ticketConnectionId?: string, ledBy?: Object }} saved its saved entry
    */
   restorePilot(id, saved) {
     if (!saved || !getTerminal(id)) return;
@@ -2280,6 +2283,8 @@ class TerminalManager extends BaseComponent {
     }
     if (Array.isArray(saved.pilotReports) && saved.pilotReports.length) updateTerminal(id, { pilotReports: saved.pilotReports });
     if (typeof saved.ticketRef === 'string' && saved.ticketRef) updateTerminal(id, { ticketRef: saved.ticketRef, ticketConnectionId: saved.ticketConnectionId || null });
+    const ledBy = saved.topic && saved.topicRole !== 'pilot' ? tabTopics.normalizeLedBy(saved.ledBy) : null;
+    if (ledBy) updateTerminal(id, { ledBy });
   }
 
   /** A topic's pilot tab id, or null. */
@@ -4357,7 +4362,9 @@ class TerminalManager extends BaseComponent {
       // A pilot's role, and whether its name lock is piloting's, so a resume
       // can give both back (_restoreSessionTopic).
       const pilot = termData.topicRole === 'pilot' ? { role: 'pilot', ...(termData.pilotNameLock ? { nameLock: true } : {}) } : {};
-      topics[sessionId] = { topic, ...pilot, at: Date.now() };
+      // And the session of the topic that leads it (topics.js leadOf).
+      const ledBy = tabTopics.normalizeLedBy(termData.ledBy);
+      topics[sessionId] = { topic, ...pilot, ...(ledBy ? { ledBy } : {}), at: Date.now() };
       // Bounded: the oldest go first.
       const ids = Object.keys(topics);
       if (ids.length > SESSION_TOPICS_MAX) {
@@ -4393,8 +4400,8 @@ class TerminalManager extends BaseComponent {
 
   /**
    * A resumed conversation goes back to its topic: the topic as it stands now
-   * if still open (renamed or recoloured since), else as it was, and its pilot
-   * again when the topic has none.
+   * if still open (renamed or recoloured since), else as it was, its pilot
+   * again when the topic has none, and under the session that led it there.
    */
   async _restoreSessionTopic(id, sessionId) {
     const entry = (await this._loadSessionTopics())?.[sessionId];
@@ -4407,6 +4414,9 @@ class TerminalManager extends BaseComponent {
     if (entry.role === 'pilot' && this.pilotOf(topic.id) == null && this.setTopicPilot(id) && entry.nameLock) {
       updateTerminal(id, { pilotNameLock: true });
     }
+    // Led again by its lead, once that one is open in the topic (topics.js leadOf).
+    const ledBy = getTerminal(id).topicRole === 'pilot' ? null : tabTopics.normalizeLedBy(entry.ledBy);
+    if (ledBy) updateTerminal(id, { ledBy });
     return true;
   }
 

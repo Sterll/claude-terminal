@@ -668,6 +668,20 @@ describe('TerminalManager tab topics', () => {
       expect(await manager._restoreSessionTopic('t2', 'unknown')).toBe(false);
     });
 
+    test('a session another session of its topic leads keeps its lead across a close and a resume', async () => {
+      jest.spyOn(require('../../src/renderer/utils/fs-async'), 'atomicWrite').mockResolvedValue();
+      manager._topicsCache = {};
+      const lead = { tabId: 'tab-design', sessionId: 'sess-design', name: 'Design pass' };
+      seedTab('t1', { mode: 'chat', claudeSessionId: 'sess-1', ledBy: lead });
+      manager.setTabTopic('t1', A);
+      manager.closeTerminal('t1');
+      await new Promise((r) => setTimeout(r, 0));
+      expect(manager._topicsCache['sess-1'].ledBy).toEqual(lead);
+      seedTab('t2', { mode: 'chat' });
+      expect(await manager._restoreSessionTopic('t2', 'sess-1')).toBe(true);
+      expect(state.getTerminal('t2').ledBy).toEqual(lead);
+    });
+
     test('resumeSession puts the resumed tab back in its topic', async () => {
       manager._topicsCache = { 'sess-9': { topic: { ...B, color: 'red' }, at: 1 } };
       jest.spyOn(manager, '_resumeSessionTab').mockImplementation(() => {
@@ -1238,6 +1252,26 @@ describe('TerminalManager tab topics', () => {
       manager.restorePilot('t2', { topic: A, ticketRef: 'fake:DEMO-12', ticketConnectionId: 'c1' });
       expect(state.getTerminal('t2')).toMatchObject({ ticketRef: 'fake:DEMO-12', ticketConnectionId: 'c1' });
       expect(state.getTerminal('t2').topicRole).toBeUndefined();
+    });
+
+    test('a session another session of its topic opened comes back led by it, found by its conversation', () => {
+      // Saved before the restart, when the lead's tab had another id.
+      const lead = { tabId: 'tab-before', sessionId: 'sess-design', name: 'Design pass' };
+      seedTab('t0', { name: 'Auth' });
+      manager.setTabTopic('t0', A, { restore: true });
+      manager.restorePilot('t0', { topic: A, topicRole: 'pilot' });
+      seedTab('t1', { name: 'Design pass', claudeSessionId: 'sess-design' });
+      manager.setTabTopic('t1', A, { restore: true });
+      manager.restorePilot('t1', { topic: A });
+      seedTab('t2', { name: 'Mockups' });
+      manager.setTabTopic('t2', A, { restore: true });
+      manager.restorePilot('t2', { topic: A, ledBy: lead });
+      expect(state.getTerminal('t2').ledBy).toEqual(lead);
+      expect(topics.leadOf(state.terminalsState.get().terminals, 't2')).toBe('t1');
+      // Outside a topic, or as its pilot, a tab is led by nobody.
+      seedTab('t3');
+      manager.restorePilot('t3', { ledBy: lead });
+      expect(state.getTerminal('t3').ledBy).toBeUndefined();
     });
 
     test("renaming the topic renames its pilot, unless the user has named it otherwise since", () => {

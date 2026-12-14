@@ -25,6 +25,11 @@
  * stays open while the sessions it runs are (pilotChildren). Only when the
  * user makes one: a topic is a group of tabs first, and most have no pilot.
  *
+ * In a topic that has a pilot, a session that opens sessions of its own there
+ * leads them (`termData.ledBy` on each, leadOf): it briefed them, so they
+ * report to it rather than to the topic's pilot, which never heard of them.
+ * A lead that closed or left the topic hands them back to the topic's pilot.
+ *
  * Pure: no DOM, no state module, so the rules are testable on their own.
  */
 
@@ -135,6 +140,105 @@ function pilotChildren(terminals, id) {
     if (String(tabId) !== String(id) && normalizeTopic(td?.topic)?.id === topic.id && isClaudeSession(td)) children.push(tabId);
   }
   return children;
+}
+
+/**
+ * Whether a topic has a pilot among the open tabs. Leading is part of
+ * piloting: in a topic without one (most of them, since a pilot is the
+ * user's choice), no session leads another, whatever a tab recorded when it
+ * was opened.
+ * @param {Map<string|number, Object>} terminals
+ * @param {string|null|undefined} topicId
+ * @returns {boolean}
+ */
+function hasPilot(terminals, topicId) {
+  if (!terminals || !topicId) return false;
+  for (const td of terminals.values()) {
+    if (td?.topicRole === 'pilot' && normalizeTopic(td.topic)?.id === topicId) return true;
+  }
+  return false;
+}
+
+/**
+ * A session's lead, as a tab stores it (`termData.ledBy`): the session of its
+ * topic that opened it and gave it its brief, when that session is not the
+ * topic's pilot. The child reports to its lead (services/PilotReports.js),
+ * and what its lead sends it is framed as its pilot's
+ * (chat/sessionMessages.js).
+ *
+ * Both of the lead's ids are kept: its tab id names it while the app runs,
+ * and its conversation's id names it after a restart, when every tab is
+ * given a new tab id. The name is only for what a reader is told.
+ * @param {*} raw
+ * @returns {{ tabId: string|null, sessionId: string|null, name: string }|null}
+ */
+function normalizeLedBy(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const tabId = typeof raw.tabId === 'string' && raw.tabId ? raw.tabId : null;
+  const sessionId = typeof raw.sessionId === 'string' && raw.sessionId ? raw.sessionId : null;
+  if (!tabId && !sessionId) return null;
+  return { tabId, sessionId, name: typeof raw.name === 'string' ? raw.name.slice(0, NAME_MAX) : '' };
+}
+
+/** What a child keeps of the session that leads it. */
+function ledByOf(leadTd) {
+  return normalizeLedBy({ tabId: leadTd?.tabId, sessionId: leadTd?.claudeSessionId, name: leadTd?.name || '' });
+}
+
+/**
+ * Whether `leadTd` leads `childTd`: it is the session the child's `ledBy`
+ * names, a Claude session in the chat (canPilot), and in the child's topic
+ * still. A lead that left the topic, or closed, leads nothing: its children
+ * fall back on the topic's pilot. Whether the topic has a pilot is the
+ * caller's to check (hasPilot), since that needs every open tab.
+ */
+function leads(leadTd, childTd) {
+  const by = normalizeLedBy(childTd?.ledBy);
+  if (!by || !leadTd || leadTd === childTd || !canPilot(leadTd)) return false;
+  const topic = normalizeTopic(childTd.topic);
+  if (!topic || normalizeTopic(leadTd.topic)?.id !== topic.id) return false;
+  return (!!by.tabId && leadTd.tabId === by.tabId) || (!!by.sessionId && leadTd.claudeSessionId === by.sessionId);
+}
+
+/**
+ * The tab that leads a session, or null: none recorded, its lead closed or
+ * left the topic, or the topic has no pilot (hasPilot). The topic's pilot
+ * leads everything else in its topic, which callers read from the pilot
+ * itself.
+ * @param {Map<string|number, Object>} terminals
+ * @param {string|number} id
+ * @returns {string|number|null}
+ */
+function leadOf(terminals, id) {
+  if (!terminals) return null;
+  const td = [...terminals.entries()].find(([tabId]) => String(tabId) === String(id))?.[1];
+  if (!td?.ledBy || td.topicRole === 'pilot') return null;
+  if (!hasPilot(terminals, normalizeTopic(td.topic)?.id)) return null;
+  for (const [tabId, other] of terminals) {
+    if (leads(other, td)) return tabId;
+  }
+  return null;
+}
+
+/**
+ * What a session another one opens (the MCP `terminal_create` tool) records
+ * of its lead, or null. A chat session of a topic that has a pilot, opening
+ * a chat session in its own topic, leads it: it wrote its brief and waits on
+ * its work, so the new session reports to it. Nothing is recorded when the
+ * caller is the topic's pilot (it leads its topic's sessions anyway), when
+ * the new session joins another topic or none, when the topic has no pilot,
+ * or for a session in the terminal, which has no hook to report through.
+ * @param {Object|null|undefined} callerTd the calling tab
+ * @param {Object|null} topic the topic the new session joins (topicForSpawn)
+ * @param {string} mode the new session's: 'chat' or 'terminal'
+ * @param {Map<string|number, Object>} terminals
+ * @returns {{ tabId: string|null, sessionId: string|null, name: string }|null}
+ */
+function ledByForSpawn(callerTd, topic, mode, terminals) {
+  const topicId = normalizeTopic(topic)?.id;
+  if (mode !== 'chat' || !topicId || !canPilot(callerTd) || callerTd.topicRole === 'pilot') return null;
+  if (normalizeTopic(callerTd.topic)?.id !== topicId || !hasPilot(terminals, topicId)) return null;
+  return ledByOf(callerTd);
 }
 
 /**
@@ -367,6 +471,12 @@ module.exports = {
   isClaudeSession,
   canPilot,
   pilotChildren,
+  hasPilot,
+  normalizeLedBy,
+  ledByOf,
+  leads,
+  leadOf,
+  ledByForSpawn,
   openReports,
   sessionState,
   topicRowRank,

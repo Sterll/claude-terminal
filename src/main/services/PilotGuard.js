@@ -11,10 +11,11 @@
  * is asked in the session), or work it found outside its own (a bug, a
  * follow-up). The MCP server cannot tell which session called it; an SDK hook
  * on every chat session can. On `pilot_report` the hook asks the renderer,
- * which knows the topics, whether the tab has a pilot to report to (its
- * topic's, or for a session outside any topic, the pilot of the topic it
- * names); if so the report is handed to the renderer and the call goes
- * through marked delivered, so the tool can say where it went.
+ * which knows the topics, whether the tab has a pilot to report to (the
+ * session of its topic that opened it and leads it, else its topic's, or
+ * for a session outside any topic, the pilot of the topic it names); if so
+ * the report is handed to the renderer and the call goes through marked
+ * delivered, so the tool can say where it went.
  *
  * A topic's session does not file tickets either: whether found work becomes
  * a ticket, and a session of its own, is decided at the pilot, where the

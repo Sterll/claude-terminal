@@ -34,7 +34,7 @@ const terminalTool = require('../../resources/mcp-servers/tools/terminal.js');
 const tabs = require('../../resources/mcp-servers/tools/tabs.js');
 const { deriveTabStatus } = require('../../src/renderer/state/terminals.state');
 const { messageForTab } = require('../../src/renderer/ui/components/chat/sessionMessages');
-const { topicForSpawn, normalizeTopic } = require('../../src/renderer/ui/components/terminal/topics');
+const { topicForSpawn, ledByForSpawn, leadOf, normalizeTopic } = require('../../src/renderer/ui/components/terminal/topics');
 
 const RENDERER_SRC = fs.readFileSync(path.join(__dirname, '..', '..', 'renderer.js'), 'utf8');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -119,6 +119,8 @@ function startApp() {
     },
     sessionMessageFor: messageForTab,
     topicForSpawn,
+    ledByForSpawn,
+    updateTerminal: (id, patch) => Object.assign(terminals.get(id), patch),
     // What the caller is about to learn, and whether tabs.json already says it.
     _writeTabResponse: (requestId, payload) => {
       if (payload?.tabId && fs.existsSync(TABS_FILE)) {
@@ -371,5 +373,60 @@ describe('the topic of the tab terminal_create opens', () => {
     delete terminals.get(1).topicRole;
     await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own', prompt: 'Run them again' });
     expect(createdWith.at(-1).initialPrompt).toBe('<session-message from="Evals" tab="tab-own">\nRun them again\n</session-message>');
+  }, 15000);
+});
+
+describe('the sessions a session opens in a topic another session pilots (terminal/topics.js leadOf)', () => {
+  const evals = { id: 'tp-evals', name: 'Evals', color: 'green' };
+  /** The calling session in the Evals topic, and, unless told otherwise, the topic's pilot in another tab. */
+  function inTopic({ withPilot = true } = {}) {
+    startApp();
+    Object.assign(terminals.get(1), { topic: evals, name: 'Eval design', claudeSessionId: 'sess-own' });
+    if (withPilot) terminals.set(9, { tabId: 'tab-pilot', project: { id: 'p1', name: 'demo' }, mode: 'chat', name: 'Evals', status: 'ready', topic: evals, topicRole: 'pilot' });
+  }
+  const opened = (answer) => [...terminals].find(([, td]) => td.tabId === answer.tabId);
+
+  test("are led by it: their brief and what it sends them later are a pilot's, and they record who leads them", async () => {
+    inTopic();
+    const answer = JSON.parse((await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own', prompt: 'Write the scoring rubric' })).content[0].text);
+    expect(answer.topic).toBe('Evals');
+    // Told up front that it pilots the session it opened.
+    expect(answer.pilotNote).toBe('You pilot this session: its pilot_report calls come to you, and you are told when its work lands.');
+    expect(createdWith.at(-1).initialPrompt).toBe('<session-message sender="pilot" from="Eval design" tab="tab-own">\nWrite the scoring rubric\n</session-message>');
+    const [id, td] = opened(answer);
+    expect(td.ledBy).toEqual({ tabId: 'tab-own', sessionId: 'sess-own', name: 'Eval design' });
+    // What its reports read: it, not the topic's pilot.
+    expect(leadOf(terminals, id)).toBe(1);
+
+    await tabs.handle('tab_send', { tabId: answer.tabId, content: 'Add the edge cases', callerTabId: 'tab-own' });
+    expect(sent.at(-1).content).toBe('<session-message sender="pilot" from="Eval design" tab="tab-own">\nAdd the edge cases\n</session-message>');
+  }, 15000);
+
+  test('are not led in a topic without a pilot, in the terminal, or in another topic', async () => {
+    inTopic({ withPilot: false });
+    let answer = JSON.parse((await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own', prompt: 'Write the scoring rubric' })).content[0].text);
+    expect(createdWith.at(-1).initialPrompt).toBe('<session-message from="Eval design" tab="tab-own">\nWrite the scoring rubric\n</session-message>');
+    expect(opened(answer)[1]).not.toHaveProperty('ledBy');
+    expect(answer).not.toHaveProperty('pilotNote');
+    stopMain();
+
+    inTopic();
+    answer = JSON.parse((await terminalTool.handle('terminal_create', { project: 'demo', mode: 'terminal', callerTabId: 'tab-own' })).content[0].text);
+    expect(opened(answer)[1]).not.toHaveProperty('ledBy');
+    expect(answer).not.toHaveProperty('pilotNote');
+    answer = JSON.parse((await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own', topic: 'Release notes', prompt: 'Draft them' })).content[0].text);
+    expect(answer.topic).toBe('Release notes');
+    expect(createdWith.at(-1).initialPrompt).toBe('<session-message from="Eval design" tab="tab-own">\nDraft them\n</session-message>');
+    expect(opened(answer)[1]).not.toHaveProperty('ledBy');
+    expect(answer).not.toHaveProperty('pilotNote');
+  }, 15000);
+
+  test("are not the caller's to be told about when it is the topic's pilot: it pilots them anyway", async () => {
+    inTopic({ withPilot: false });
+    terminals.get(1).topicRole = 'pilot';
+    const answer = JSON.parse((await terminalTool.handle('terminal_create', { project: 'demo', mode: 'chat', callerTabId: 'tab-own', prompt: 'Write the scoring rubric' })).content[0].text);
+    expect(createdWith.at(-1).initialPrompt).toBe('<session-message sender="pilot" from="Eval design" tab="tab-own">\nWrite the scoring rubric\n</session-message>');
+    expect(opened(answer)[1]).not.toHaveProperty('ledBy');
+    expect(answer).not.toHaveProperty('pilotNote');
   }, 15000);
 });

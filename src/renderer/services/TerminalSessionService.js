@@ -13,6 +13,20 @@ const { isMissingFile } = require('../utils/fsErrors');
 let saveTimer = null;
 const SAVE_DEBOUNCE_MS = 2000;
 
+/**
+ * The lead of a tab in its topic (terminal/topics.js leadOf) as it stands
+ * now: read off the live lead, so its conversation id is the current one (a
+ * context hand-off or an account switch gives it a new one), else as stored,
+ * for a lead that closed and may come back resumed.
+ */
+function ledByNow(td, terminals) {
+  const topics = require('../ui/components/terminal/topics');
+  for (const other of terminals.values()) {
+    if (topics.leads(other, td)) return topics.ledByOf(other);
+  }
+  return topics.normalizeLedBy(td.ledBy);
+}
+
 // When true, saveTerminalSessionsImmediate preserves existing explorer state from disk
 // instead of overwriting with live getState() — used during terminal restore loop on cold start
 let _skipExplorerCapture = false;
@@ -168,6 +182,7 @@ function _snapshotSessions() {
       projectSessions[projectId] = { tabs: [], activeCwd: null, activeTabIndex: null };
     }
 
+    const ledBy = td.topic && td.ledBy ? ledByNow(td, terminals) : null;
     const tab = {
       cwd: td.cwd || td.project.path,
       isBasic: td.isBasic || false,
@@ -190,6 +205,10 @@ function _snapshotSessions() {
       // held ones included: those have not reached the pilot's conversation
       // (services/PilotReports.js).
       ...(Array.isArray(td.pilotReports) && td.pilotReports.length ? { pilotReports: td.pilotReports } : {}),
+      // The session of its topic that opened it and leads it
+      // (terminal/topics.js leadOf): named by its conversation too, since
+      // every tab gets a new tab id after a restart.
+      ...(ledBy ? { ledBy } : {}),
       // Put on hold by another session, or waiting for its pilot's answer:
       // still so after a restart, until a message reaches it
       // (terminal/sessionHold.js).

@@ -41,6 +41,7 @@ const {
   // State
   projectsState,
   terminalsState,
+  updateTerminal,
   settingsState,
   fivemState,
   contextMenuState,
@@ -124,7 +125,7 @@ const WhatsNew = require('./src/renderer/ui/components/WhatsNew');
 const { createFileLinkHistory } = require('./src/renderer/features/FileLinkHistory');
 const { ticketForNewTab } = require('./src/renderer/features/mcpTabTicket');
 const { messageForTab: sessionMessageFor } = require('./src/renderer/ui/components/chat/sessionMessages');
-const { topicForSpawn } = require('./src/renderer/ui/components/terminal/topics');
+const { topicForSpawn, ledByForSpawn } = require('./src/renderer/ui/components/terminal/topics');
 const Discovery = require('./src/renderer/services/discovery');
 const { MemoryEditor, GitChangesPanel, ShortcutsManager, SettingsPanel, SkillsAgentsPanel, PluginsPanel, MarketplacePanel, McpPanel, CloudPanel, ConnectivityPanel, WorkspacePanel, ErrorLogPanel, FilesPanel, ArtifactsPanel, CostPanel } = require('./src/renderer/ui/panels');
 // Not re-exported by the panels index: ConnectivityPanel embeds it as a sub-tab,
@@ -1784,15 +1785,23 @@ if (api.mcpTab) {
       // otherwise (terminal/topics.js topicForSpawn): what it opens to split
       // or relaunch its work stays in its group.
       const topic = topicForSpawn(data, terminalsState.get().terminals);
+      const caller = data.callerTabId ? TerminalManager.getTabByTabId(data.callerTabId) : null;
+      // In a topic that has a pilot, a session of the topic that is not its
+      // pilot leads what it opens there (terminal/topics.js ledByForSpawn):
+      // it briefed it, so the new session reports to it, not to a pilot
+      // that never heard of it.
+      const ledBy = ledByForSpawn(caller?.data, topic, mode, terminalsState.get().terminals);
 
       // Its first message is the calling session's, not the user's: framed
       // with who sent it (chat/sessionMessages.js), like every later one.
       const brief = mode === 'chat' && data.prompt
         ? sessionMessageFor(data.prompt, {
-          // The topic it joins: a brief from that topic's pilot says so.
-          to: { data: { mode, topic } },
-          from: data.callerTabId ? TerminalManager.getTabByTabId(data.callerTabId) : null,
+          // The topic it joins, and its lead there: a brief from the topic's
+          // pilot, or from the session that leads it, says so.
+          to: { data: { mode, topic, ...(ledBy ? { ledBy } : {}) } },
+          from: caller,
           fromTabId: data.callerTabId,
+          terminals: terminalsState.get().terminals,
         })
         : null;
 
@@ -1830,6 +1839,9 @@ if (api.mcpTab) {
       // Tickets tab does. Its Tickets tab knows it, and a report it sends a
       // pilot can become a ticket in the same tracker (services/TicketSessions.js).
       if (ticket.link) require('./src/renderer/services/TicketSessions').markTicket(createdId, ticket.link.ref, ticket.link.connectionId);
+      // Led by the session that opened it, which its reports go to
+      // (services/PilotReports.js).
+      if (ledBy) updateTerminal(createdId, { ledBy });
       // The tab tools read tabs.json: the new tab is in it before the caller
       // learns its id, or a tab_send sent right away finds nothing.
       _writeTabsSnapshot({ sync: true });
@@ -1839,9 +1851,12 @@ if (api.mcpTab) {
       const topicNote = !joined && topic ? 'This kind of tab cannot be in a topic.'
         : !joined && !data.topic && !data.callerTabId ? 'Not in a topic: the calling session could not be told apart (only a chat session passes its topic on).'
           : null;
+      // The caller leads it: said up front, so it expects the reports.
+      const pilotNote = ledBy ? 'You pilot this session: its pilot_report calls come to you, and you are told when its work lands.' : null;
       _writeTabResponse(requestId, {
         ok: true, tabId: newTabId, mode, projectId: project.id, skipPermissions, topic: joined,
         ...(topicNote ? { topicNote } : {}),
+        ...(pilotNote ? { pilotNote } : {}),
         ...(ticket.link ? { ticket: ticket.key } : {}),
         ...(ticket.note ? { ticketNote: ticket.note } : {}),
       });
@@ -1861,6 +1876,8 @@ if (api.mcpTab) {
         to: TerminalManager.getTabByTabId(data.tabId),
         from: data.callerTabId ? TerminalManager.getTabByTabId(data.callerTabId) : null,
         fromTabId: data.callerTabId,
+        // Whether the sender leads the receiver, as the session that opened it.
+        terminals: terminalsState.get().terminals,
       });
       // A send can also put a chat session on hold until the next message
       // reaches it (`hold`: why, in a line), named after the tab that sent it
