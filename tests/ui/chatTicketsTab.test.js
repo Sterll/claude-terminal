@@ -110,14 +110,22 @@ beforeEach(async () => {
   document.body.innerHTML = '<button class="tab" hidden><span class="badge" hidden></span></button><div class="panel"></div>';
 });
 
+// Every tab a test made, destroyed after it whether the test did or not. A
+// tab left alive keeps its loads going (real file I/O here), and one that
+// lands after this file's jsdom is torn down renders against no `document`:
+// the TypeError then surfaced in whatever file the worker ran next
+// (settings.test, chatIdleCompact.test on CI).
+const made = [];
+
 afterEach(() => {
+  for (const tab of made.splice(0)) tab.destroy();
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 function makeTab(over = {}) {
   const panelEl = document.querySelector('.panel');
   const tabBtn = document.querySelector('.tab');
-  return createTicketsTab({
+  const tab = createTicketsTab({
     api,
     panelEl,
     tabBtn,
@@ -128,6 +136,8 @@ function makeTab(over = {}) {
     showToast: jest.fn(),
     ...over,
   });
+  made.push(tab);
+  return tab;
 }
 
 const panel = () => document.querySelector('.panel');
