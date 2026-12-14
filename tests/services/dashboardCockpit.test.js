@@ -140,6 +140,15 @@ describe('how long sessions waited on the user this week', () => {
     expect(tile().querySelector('.dash-metric-delta')).toBeNull();
   });
 
+  test('the same as last week is neither good nor bad', () => {
+    week({ ms: 60 * MIN, count: 2, longestMs: 40 * MIN, lastWeekMs: 60 * MIN, change: 0 });
+    DashboardService.renderOverview(container, [alpha, beta], { dataMap: {}, timesMap: {} });
+    const delta = tile().querySelector('.dash-metric-delta');
+    expect(delta.textContent).toBe('0% vs last week');
+    expect(delta.classList.contains('tone-muted')).toBe(true);
+    expect(delta.classList.contains('tone-success')).toBe(false);
+  });
+
   test("is not on a project's Cockpit, nor on Projects: the figure is every project's", async () => {
     await DashboardService.renderDashboard(container, alpha, {});
     expect(container.querySelector('.cockpit-view')).not.toBeNull();

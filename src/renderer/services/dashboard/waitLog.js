@@ -28,6 +28,7 @@ let loadFailed = false;
 let saveTimer = null;
 let tickTimer = null;
 let unsubscribe = null;
+let tmpSeq = 0;
 
 function filePath() {
   const { dataDir } = require('../../utils/paths');
@@ -42,12 +43,25 @@ function load() {
     const content = fs.readFileSync(file, 'utf8');
     if (!content || !content.trim()) throw new Error('file is empty');
     const data = JSON.parse(content);
-    if (!data || typeof data !== 'object' || (data.days && typeof data.days !== 'object')) throw new Error('not a waits log');
-    log = { version: 1, days: data.days || {} };
+    const days = data && typeof data === 'object' && !Array.isArray(data) ? W.normalizeDays(data.days) : null;
+    if (!days) throw new Error('not a waits log');
+    // A day that cannot be used is dropped and the rest kept: one bad entry
+    // is not a reason to stop recording, a file of the wrong shape is.
+    log = { version: 1, days };
   } catch (e) {
     loadFailed = true;
     console.error('[AgentWaits] agent-waits.json unreadable, nothing is saved this session:', e.message);
   }
+}
+
+/**
+ * A temp file of its own per write: the quit-time save can start while a
+ * debounced async one is still between its write and its rename, and a
+ * shared name would let one rename the other's half-written file.
+ */
+function tmpPath(file) {
+  tmpSeq += 1;
+  return `${file}.${Date.now().toString(36)}-${tmpSeq.toString(36)}.tmp`;
 }
 
 function serialize() {
@@ -59,12 +73,14 @@ async function saveNow() {
   saveTimer = null;
   if (loadFailed) return;
   const file = filePath();
-  const tmp = file + '.tmp';
+  const tmp = tmpPath(file);
   try {
     await fs.promises.writeFile(tmp, serialize(), 'utf8');
     await fs.promises.rename(tmp, file);
   } catch (e) {
     console.error('[AgentWaits] save failed:', e.message);
+    // A name per write would otherwise leave one stray file per failure.
+    try { await fs.promises.unlink(tmp); } catch (_) { /* never written */ }
   }
 }
 
@@ -73,12 +89,13 @@ function saveSync() {
   saveTimer = null;
   if (loadFailed) return;
   const file = filePath();
-  const tmp = file + '.tmp';
+  const tmp = tmpPath(file);
   try {
     fs.writeFileSync(tmp, serialize(), 'utf8');
     fs.renameSync(tmp, file);
   } catch (e) {
     console.error('[AgentWaits] save failed:', e.message);
+    try { fs.unlinkSync(tmp); } catch (_) { /* never written */ }
   }
 }
 
@@ -97,7 +114,12 @@ function step(now = Date.now()) {
   open = res.open;
   lastTickAt = now;
   if (!res.closed.length) return;
-  for (const wait of res.closed) W.addWait(log, wait);
+  // Runs inside the tabs' state listener, after `open` has moved on: a throw
+  // would lose these waits for good, so one that fails is logged and the
+  // others are kept.
+  for (const wait of res.closed) {
+    try { W.addWait(log, wait); } catch (e) { console.error('[AgentWaits] wait not recorded:', e.message); }
+  }
   W.prune(log, now);
   scheduleSave();
 }

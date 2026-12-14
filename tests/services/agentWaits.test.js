@@ -118,7 +118,47 @@ describe('the log and the week', () => {
     const sinceMonday = now - monday;
     expect(s.ms).toBe(10 * MIN + 30 * MIN + sinceMonday);
     expect(s.count).toBe(3);
-    expect(s.longestMs).toBe(sinceMonday);
+    // The longest is the whole wait, as it will be once answered.
+    expect(s.longestMs).toBe(now - (monday - DAY_MS));
+  });
+
+  test('a wait across midnight: each day gets its share, the wait counts once, on the day it ended', () => {
+    const log = { days: {} };
+    const start = new Date(2026, 11, 8, 23, 0).getTime(); // Tuesday 23:00
+    const end = new Date(2026, 11, 9, 1, 30).getTime(); // Wednesday 01:30
+    W.addWait(log, { kind: 'question', startedAt: start, endedAt: end });
+    expect(log.days).toEqual({
+      '2026-12-08': { ms: 60 * MIN, count: 0, longestMs: 0, byKind: { question: 60 * MIN } },
+      '2026-12-09': { ms: 90 * MIN, count: 1, longestMs: 150 * MIN, byKind: { question: 90 * MIN } },
+    });
+  });
+
+  test('answered at exactly midnight, the wait belongs to the day it filled', () => {
+    const log = { days: {} };
+    W.addWait(log, { kind: 'plan', startedAt: new Date(2026, 11, 8, 22, 0).getTime(), endedAt: new Date(2026, 11, 9).getTime() });
+    expect(log.days).toEqual({ '2026-12-08': { ms: 120 * MIN, count: 1, longestMs: 120 * MIN, byKind: { plan: 120 * MIN } } });
+  });
+
+  test('a question asked Sunday and answered Monday: last week keeps its share', () => {
+    const log = { days: {} };
+    const sunday = new Date(2026, 11, 6, 9, 0).getTime();
+    const mondayMorning = new Date(2026, 11, 7, 9, 0).getTime();
+    W.addWait(log, { kind: 'question', startedAt: sunday, endedAt: mondayMorning });
+    // This week has the 9 hours since Monday 00:00, the same figure the
+    // question showed while still open: answering it moves nothing.
+    const answered = W.weekSummary(log, mondayMorning);
+    expect(answered).toEqual({ ms: 9 * 60 * MIN, count: 1, longestMs: 24 * 60 * MIN, lastWeekMs: 0, change: null });
+    expect(W.weekSummary({ days: {} }, mondayMorning, [{ startedAt: sunday }])).toEqual(answered);
+    // The Sunday after, the same span of last week runs to Sunday and holds the other 15.
+    const nextSunday = new Date(2026, 11, 13, 12, 0).getTime();
+    expect(W.weekSummary(log, nextSunday)).toMatchObject({ ms: 9 * 60 * MIN, lastWeekMs: 15 * 60 * MIN, change: -40 });
+  });
+
+  test('a day the file holds in a shape it should not does not stop the next wait', () => {
+    const log = { days: { '2026-12-10': { ms: 5, count: 1 }, '2026-12-09': 'x' } };
+    expect(() => W.addWait(log, { kind: 'plan', startedAt: now - 2 * MIN, endedAt: now })).not.toThrow();
+    expect(log.days['2026-12-10']).toEqual({ ms: 5 + 2 * MIN, count: 2, longestMs: 2 * MIN, byKind: { plan: 2 * MIN } });
+    expect(() => W.addWait({ days: [] }, { kind: 'plan', startedAt: now - MIN, endedAt: now })).not.toThrow();
   });
 
   test('no change figure when last week had no wait', () => {
@@ -179,9 +219,24 @@ describe('the file', () => {
     blockThenAnswer();
     await waitLog.saveNow();
     const [tmp, json] = nodeFs.promises.writeFile.mock.calls[0];
-    expect(tmp).toMatch(/agent-waits\.json\.tmp$/);
+    expect(tmp).toMatch(/agent-waits\.json\.[a-z0-9-]+\.tmp$/);
     expect(Object.values(JSON.parse(json).days)[0]).toMatchObject({ ms: 2 * MIN, count: 1 });
-    expect(nodeFs.promises.rename).toHaveBeenCalledWith(tmp, tmp.replace(/\.tmp$/, ''));
+    expect(nodeFs.promises.rename).toHaveBeenCalledWith(tmp, tmp.replace(/\.[a-z0-9-]+\.tmp$/, ''));
+  });
+
+  test('the save at quit never shares its temp file with a save still in flight', async () => {
+    nodeFs.existsSync.mockReturnValue(false);
+    waitLog.start();
+    blockThenAnswer();
+    const inFlight = waitLog.saveNow();
+    setTabs([[1, tab(plan)]]);
+    waitLog.step(t0 + 3 * MIN);
+    waitLog.flushAtQuit(t0 + 5 * MIN);
+    await inFlight;
+    const asyncTmp = nodeFs.promises.writeFile.mock.calls[0][0];
+    const syncTmp = nodeFs.writeFileSync.mock.calls[0][0];
+    expect(syncTmp).not.toBe(asyncTmp);
+    expect(nodeFs.renameSync).toHaveBeenCalledWith(syncTmp, expect.stringMatching(/agent-waits\.json$/));
   });
 
   test('present: what it holds is kept and added to', async () => {
@@ -195,6 +250,45 @@ describe('the file', () => {
     const days = JSON.parse(nodeFs.promises.writeFile.mock.calls[0][1]).days;
     expect(days[lastWeek]).toEqual({ ms: 5, count: 1, longestMs: 5, byKind: {} });
     expect(days[dayKey(t0 + 2 * MIN)]).toMatchObject({ ms: 2 * MIN, count: 1 });
+  });
+
+  test('present with days it cannot use: those are dropped, the others kept and added to', async () => {
+    nodeFs.existsSync.mockReturnValue(true);
+    const { dayKey } = require('../../src/renderer/services/dashboard/briefing');
+    const lastWeek = dayKey(t0 - 7 * DAY_MS);
+    const twoWeeks = dayKey(t0 - 14 * DAY_MS);
+    const today = dayKey(t0 + 2 * MIN);
+    nodeFs.readFileSync.mockReturnValue(JSON.stringify({ version: 1, days: {
+      [today]: { ms: 5, count: 1, longestMs: 5 }, // no byKind: repaired
+      [lastWeek]: 'garbage',
+      [twoWeeks]: { ms: 'lots' },
+      'not-a-day': { ms: 5, count: 1, longestMs: 5, byKind: {} },
+    } }));
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    waitLog.start();
+    blockThenAnswer();
+    await waitLog.saveNow();
+    const days = JSON.parse(nodeFs.promises.writeFile.mock.calls[0][1]).days;
+    expect(days).toEqual({ [today]: { ms: 5 + 2 * MIN, count: 2, longestMs: 2 * MIN, byKind: { plan: 2 * MIN } } });
+    expect(waitLog._state().loadFailed).toBe(false);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  test('days that are a list, not a map of days: the file is not a waits log, and is left alone', async () => {
+    nodeFs.existsSync.mockReturnValue(true);
+    nodeFs.readFileSync.mockReturnValue(JSON.stringify({ version: 1, days: [{ ms: 5 }] }));
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    waitLog.start();
+    expect(() => blockThenAnswer()).not.toThrow();
+    await waitLog.saveNow();
+    waitLog.flushAtQuit(t0 + 5 * MIN);
+    expect(waitLog._state().loadFailed).toBe(true);
+    expect(nodeFs.promises.writeFile).not.toHaveBeenCalled();
+    expect(nodeFs.writeFileSync).not.toHaveBeenCalled();
+    // What happened since is still counted for the session.
+    expect(waitLog.summary(t0 + 5 * MIN).count).toBeGreaterThanOrEqual(1);
+    error.mockRestore();
   });
 
   test('present but unreadable: nothing is ever written over it this session', async () => {

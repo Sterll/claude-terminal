@@ -2996,7 +2996,8 @@ function waitedMetric() {
   const delta = w.change === null ? null : {
     text: t('dashboard.brief.metrics.vsLastWeek', { change: `${w.change > 0 ? '+' : ''}${w.change}%` }),
     title: t('dashboard.brief.metrics.vsLastWeekTitle'),
-    tone: w.change > 0 ? 'danger' : 'success',
+    // No change is neither a gain nor a loss: muted, like the figure itself.
+    tone: w.change > 0 ? 'danger' : w.change < 0 ? 'success' : 'muted',
   };
   return {
     key: 'waited',

@@ -81,20 +81,81 @@ function closeAll(open, at) {
   return [...open.values()].filter((w) => at > w.startedAt).map((w) => ({ ...w, endedAt: at }));
 }
 
+/** Local midnight after `ms`, built from the calendar date so a DST day of 23 or 25 hours lands on midnight. */
+function nextMidnight(ms) {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+}
+
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+const amount = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
+
 /**
- * Add a finished wait to the log, on the day it ended.
+ * A day of the log as it may be used, or null when nothing in it can be.
+ * The file is the user's and outlives versions of this code: a day missing
+ * `byKind` or holding a string would otherwise throw inside the tabs'
+ * listener on the next wait, every time.
+ */
+function normalizeDay(day) {
+  if (!day || typeof day !== 'object' || Array.isArray(day) || !Number.isFinite(day.ms) || day.ms < 0) return null;
+  const byKind = {};
+  if (day.byKind && typeof day.byKind === 'object' && !Array.isArray(day.byKind)) {
+    for (const [kind, ms] of Object.entries(day.byKind)) if (Number.isFinite(ms) && ms >= 0) byKind[kind] = ms;
+  }
+  return { ms: day.ms, count: amount(day.count), longestMs: amount(day.longestMs), byKind };
+}
+
+/**
+ * The `days` of a parsed file, keeping the days that can be used and
+ * dropping the others. Null when `days` is not a map of days at all (an
+ * array, a string): that is not a waits log, and the caller treats it as
+ * unreadable rather than as empty.
+ */
+function normalizeDays(days) {
+  if (days == null) return {};
+  if (typeof days !== 'object' || Array.isArray(days)) return null;
+  const out = {};
+  for (const [key, day] of Object.entries(days)) {
+    const clean = DAY_KEY.test(key) ? normalizeDay(day) : null;
+    if (clean) out[key] = clean;
+  }
+  return out;
+}
+
+function dayEntry(days, key) {
+  const day = normalizeDay(days[key]) || { ms: 0, count: 0, longestMs: 0, byKind: {} };
+  days[key] = day;
+  return day;
+}
+
+/**
+ * Add a finished wait to the log, its time split across the local days it
+ * covers: a question asked Sunday morning and answered Monday morning is
+ * Sunday's until midnight and Monday's after, so last week keeps its share
+ * and this week does not take a whole day it mostly did not have.
+ *
+ * The wait itself is counted once, on the day it ended, and its longest is
+ * the whole wait, not the slice of that day: "longest wait" is about one
+ * question left unanswered, and a running wait (weekSummary) is reported the
+ * same way, so answering it does not change the figure.
  * @param {{ version?: number, days?: Object }} log
  */
 function addWait(log, wait) {
   const ms = wait.endedAt - wait.startedAt;
   if (!(ms > 0)) return log;
-  const days = log.days || (log.days = {});
-  const key = dayKey(wait.endedAt);
-  const day = days[key] || (days[key] = { ms: 0, count: 0, longestMs: 0, byKind: {} });
-  day.ms += ms;
+  if (!log.days || typeof log.days !== 'object' || Array.isArray(log.days)) log.days = {};
+  let day = null;
+  for (let from = wait.startedAt; from < wait.endedAt;) {
+    const to = Math.min(nextMidnight(from), wait.endedAt);
+    day = dayEntry(log.days, dayKey(from));
+    day.ms += to - from;
+    day.byKind[wait.kind] = (day.byKind[wait.kind] || 0) + (to - from);
+    from = to;
+  }
+  // The last slice's day, not dayKey(endedAt): a wait answered at exactly
+  // midnight ended on the day before, which holds its time.
   day.count += 1;
   day.longestMs = Math.max(day.longestMs, ms);
-  day.byKind[wait.kind] = (day.byKind[wait.kind] || 0) + ms;
   return log;
 }
 
@@ -148,7 +209,8 @@ function weekSummary(log, now = Date.now(), running = []) {
     if (!(waited > 0)) continue;
     ms += waited;
     count += 1;
-    longestMs = Math.max(longestMs, waited);
+    // The whole wait, as addWait books it once answered (see there).
+    longestMs = Math.max(longestMs, now - wait.startedAt);
   }
   return {
     ms,
@@ -168,6 +230,7 @@ module.exports = {
   trackWaits,
   closeAll,
   addWait,
+  normalizeDays,
   prune,
   weekSummary,
 };
