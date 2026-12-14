@@ -2291,6 +2291,8 @@
     "forkGuardFallback": "This fork also discards a message queued mid-turn. Forking anyway.",
     "subagentModelSwap": "model switched",
     "questionFromClaude": "Claude has a question",
+    "questionInterrupted": "Question cut off when Claude Terminal closed",
+    "interruptedByShutdown": "Interrupted when Claude Terminal closed",
     "questionAnswered": "Answered",
     "answeredExternally": "answered from Control Tower",
     "otherPlaceholder": "Or type your own answer...",

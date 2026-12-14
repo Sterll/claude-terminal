@@ -2291,6 +2291,8 @@
     "forkGuardFallback": "该分叉还会丢弃中途排队的消息。无论如何分叉。",
     "subagentModelSwap": "模型切换",
     "questionFromClaude": "Claude 有一个问题",
+    "questionInterrupted": "Claude Terminal 关闭时中断的问题",
+    "interruptedByShutdown": "Claude Terminal 关闭时中断",
     "questionAnswered": "已回答",
     "answeredExternally": "控制塔回答",
     "otherPlaceholder": "或者输入您自己的答案...",

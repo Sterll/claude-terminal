@@ -2291,6 +2291,8 @@
     "forkGuardFallback": "Fork ini juga akan membuang pesan yang diantrekan di tengah giliran. Tetap melakukan fork.",
     "subagentModelSwap": "model diganti",
     "questionFromClaude": "Claude memiliki pertanyaan",
+    "questionInterrupted": "Pertanyaan terputus saat Claude Terminal ditutup",
+    "interruptedByShutdown": "Terputus saat Claude Terminal ditutup",
     "questionAnswered": "Terjawab",
     "answeredExternally": "dijawab dari Control Tower",
     "otherPlaceholder": "Atau ketik jawaban Anda sendiri...",

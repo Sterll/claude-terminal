@@ -79,6 +79,7 @@ const { contextTokensFromMessage, contextTokensFromUsage, contextWindowFromResul
 const { parseTerminalCommand } = require('../../../shared/terminal-commands');
 const { isUserActionTool, cannotMessage, readUserActionResult } = require('../../../shared/user-action');
 const { actionFromInput, settleActionCard, buildSettledActionCard, toggleActionSteps } = require('./chat/actionCard');
+const { RESTORED_PREFIX, findShutdownQuestion, answerText: interruptedAnswerText, parseAnswerText, isRestoredRequest } = require('./chat/interruptedQuestion');
 const ModelCatalog = require('../../services/ModelCatalogClient');
 const Discovery = require('../../services/discovery');
 
@@ -3773,7 +3774,8 @@ class ChatView extends BaseComponent {
     if (destroyed) { lockedSends.length = 0; return; }
     if (sendLock || !lockedSends.length) return;
     const next = lockedSends.shift();
-    sendFromOutside(next.text, next.images, next.mentions, next.background, next.hold);
+    if (next.restoredAnswer) sendRestoredAnswer(next.text);
+    else sendFromOutside(next.text, next.images, next.mentions, next.background, next.hold);
     // handleSend takes the lock before its first await. A message it answers
     // without taking it (a local command such as /mcp, an empty text) is
     // followed by no release, so go on to the next one here.
@@ -3795,6 +3797,78 @@ class ChatView extends BaseComponent {
     } finally {
       keepUserSelection = false;
       outsideHold = null;
+    }
+  }
+
+  // ── A question the app's quit cut off (chat/interruptedQuestion.js) ──
+
+  /**
+   * Ask it again if the transcript ends on it: the card the user left, and the
+   * tab waiting on them as it did before the quit (`pendingPermission`, which
+   * the tab, the topic, the board and a pilot's held reports all read).
+   */
+  function restoreShutdownQuestion(msgs) {
+    // A fork, from an earlier point or of the whole session (the question is
+    // the parent's, still asked there), or a message that already went out
+    if (destroyed || forkSession || resumeSessionAt || sessionId || project.isCloud) return;
+    const found = findShutdownQuestion(msgs);
+    if (!found) return;
+    const requestId = RESTORED_PREFIX + found.toolUseId;
+    appendQuestionCard({ requestId, input: { questions: found.questions }, restored: true });
+    if (terminalId != null) {
+      let summary = '';
+      try {
+        const snippet = JSON.stringify({ questions: found.questions });
+        summary = snippet.length > 120 ? snippet.slice(0, 117) + '...' : snippet;
+      } catch (_) {}
+      try {
+        updateTerminal(terminalId, { pendingPermission: { requestId, tool: 'AskUserQuestion', summary, since: Date.now(), restored: true } });
+      } catch (_) {}
+    }
+    setStatus('waiting', t('chat.waitingForInput') || 'Waiting for input...');
+  }
+
+  /** The tab no longer waits on a restored question. */
+  function settleRestoredQuestion() {
+    if (terminalId == null) return;
+    if (isRestoredRequest(getTerminal(terminalId)?.pendingPermission?.requestId)) _clearTerminalPendingPermission();
+  }
+
+  /**
+   * Whatever else reaches the session moves the conversation past the
+   * question, as an answer typed in the composer does: its card goes.
+   */
+  function dropRestoredQuestion() {
+    const cards = messagesEl.querySelectorAll('.chat-question-card.restored:not(.resolved)');
+    if (!cards.length) return;
+    for (const card of cards) card.remove();
+    settleRestoredQuestion();
+  }
+
+  /**
+   * The user's answer, through handleSend like anything they type, without
+   * taking what they had started in the composer: the draft, its mention
+   * chips and its images are set aside for the send and put back after it.
+   * handleSend reads and clears the composer before its first await.
+   */
+  function sendRestoredAnswer(text) {
+    if (sendLock || lockedSends.length) {
+      lockedSends.push({ text, images: [], mentions: [], background: false, hold: null, restoredAnswer: true });
+      return;
+    }
+    const draftNodes = Array.from(inputEl.childNodes);
+    const draftMentions = pendingMentions.splice(0);
+    const draftImages = attachments.take();
+    try {
+      setInputText(text);
+      handleSend();
+    } finally {
+      inputEl.replaceChildren(...draftNodes);
+      for (const m of draftMentions) pendingMentions.push(m);
+      for (const img of draftImages) attachments.push(img);
+      if (draftImages.length) attachments.render();
+      updatePlaceholderVisibility();
+      autoResize();
     }
   }
 
@@ -4003,6 +4077,8 @@ class ChatView extends BaseComponent {
     // Past every early return: this message reaches the session. Before the
     // first await, while outsideHold still belongs to it.
     applyHold(outsideHold);
+    // A question the quit cut off is behind this message now
+    dropRestoredQuestion();
     // What it is told, for an agent reading this tab (tab_read_output).
     if (terminalId != null) logChatMessage(terminalId, { role: 'user', content: text });
     // The first prompt is the moment the premium notice has done its job.
@@ -4040,7 +4116,7 @@ class ChatView extends BaseComponent {
     // another session sent goes as written, in the frame that says who it is from.
     let enhancedText = text;
     let wasEnhanced = false;
-    if (text && getSetting('enhancePrompts') && !text.startsWith('/') && !parseMessages(text) && !parseReports(text)) {
+    if (text && getSetting('enhancePrompts') && !text.startsWith('/') && !parseMessages(text) && !parseReports(text) && !parseAnswerText(text)) {
       try {
         const enhanceNotice = appendSystemNotice(t('settings.enhancingPrompt') || 'Enhancing prompt...', 'command');
         const res = await api.chat.enhancePrompt({ text });
@@ -4794,6 +4870,15 @@ class ChatView extends BaseComponent {
     const result = collectCurrentAnswer(card);
     if (result) answers[result.question] = result.answer;
 
+    // A question the app's quit cut off: its tool call is over, so the answer
+    // goes out as a message, drawn as the answered card in the card's place.
+    if (isRestoredRequest(requestId)) {
+      card.remove();
+      settleRestoredQuestion();
+      sendRestoredAnswer(interruptedAnswerText(answers));
+      return;
+    }
+
     // Collapse card into compact answered summary showing each Q&A pair
     card.classList.add('resolved');
     card.innerHTML = resolvedQuestionHtml(answers);
@@ -4816,6 +4901,18 @@ class ChatView extends BaseComponent {
   function appendUserMessage(text, images = [], mentions = [], queued = false, originalText = null, uuid = null) {
     const welcome = messagesEl.querySelector('.chat-welcome');
     if (welcome) welcome.remove();
+    // The answer to a question the app's quit cut off: the card it answers.
+    // Never a message another session sent, whatever it quotes.
+    const answered = !parseMessages(text) && !parseReports(text) && parseAnswerText(text);
+    if (answered) {
+      const card = document.createElement('div');
+      card.className = 'chat-question-card resolved';
+      card.dataset.serializable = '1';
+      card.innerHTML = resolvedQuestionHtml(answered);
+      messagesEl.appendChild(card);
+      scrollToBottom();
+      return;
+    }
     const el = document.createElement('div');
     el.className = 'chat-msg chat-msg-user';
     el.dataset.serializable = '1';
@@ -7098,9 +7195,11 @@ class ChatView extends BaseComponent {
     const { requestId, input } = data;
     const questions = input?.questions || [];
     const totalSteps = questions.length;
+    // Asked again after the app's quit cut it off (chat/interruptedQuestion.js)
+    const restored = data.restored === true;
 
     const el = document.createElement('div');
-    el.className = 'chat-question-card';
+    el.className = restored ? 'chat-question-card restored' : 'chat-question-card';
     el.dataset.requestId = requestId;
     el.dataset.questions = JSON.stringify(questions);
     el.dataset.currentStep = '0';
@@ -7139,7 +7238,7 @@ class ChatView extends BaseComponent {
     el.innerHTML = `
       <div class="chat-question-header">
         <div class="chat-perm-icon">${getToolIcon('AskUserQuestion')}</div>
-        <span>${escapeHtml(t('chat.questionFromClaude') || 'Claude has a question')}</span>
+        <span>${escapeHtml(restored ? t('chat.questionInterrupted') : (t('chat.questionFromClaude') || 'Claude has a question'))}</span>
         ${totalSteps > 1 ? `<span class="chat-question-step">1 / ${totalSteps}</span>` : ''}
       </div>
       <div class="chat-question-body">
@@ -10340,6 +10439,7 @@ class ChatView extends BaseComponent {
         onComplete: () => {
           syncHistoryTop(result, msgs.length);
           appendHistoryDivider();
+          restoreShutdownQuestion(msgs);
           // Arm the scroll-driven loader only once the initial replay is in place.
           // The double rAF lets appendHistoryDivider's scroll-to-bottom land first,
           // so the check below sees the real position (and only pulls another page
@@ -10446,6 +10546,13 @@ class ChatView extends BaseComponent {
             fragment.appendChild(el);
           }
 
+        } else if (msg.role === 'user' && msg.interruptedByShutdown) {
+          // "[Request interrupted by user…]", written when the app quit under
+          // the turn: the user stopped nothing
+          const el = buildSystemNotice(t('chat.interruptedByShutdown'), 'info');
+          el.classList.add('history');
+          fragment.appendChild(el);
+
         } else if (msg.role === 'user' && parseHandoffRequest(msg.text)) {
           // The old session's last prompt, which the user never typed
           const { tokens, reason } = parseHandoffRequest(msg.text);
@@ -10463,6 +10570,20 @@ class ChatView extends BaseComponent {
             fragment.appendChild(divider);
             if (!handoff.text && !(msg.images && msg.images.length)) continue;
           }
+          const shownText = handoff ? handoff.text : msg.text;
+          const fromSession = relayedHtml(shownText);
+          // The answer to a question the quit cut off: the card it answered.
+          // Read after the handoff seed, since an idle conversation's new
+          // session opens on the answer followed by the summary (the divider
+          // above), and after another session's message, which it never is.
+          const answered = !fromSession && !(msg.images && msg.images.length) && parseAnswerText(shownText);
+          if (answered) {
+            const card = document.createElement('div');
+            card.className = 'chat-question-card resolved history';
+            card.innerHTML = resolvedQuestionHtml(answered);
+            fragment.appendChild(card);
+            continue;
+          }
           const el = document.createElement('div');
           el.className = 'chat-msg chat-msg-user history';
           el.dataset.serializable = '1';
@@ -10473,8 +10594,6 @@ class ChatView extends BaseComponent {
               return `<img src="${dataUrl}" alt="image" class="chat-msg-image" />`;
             }).join('')}</div>`;
           }
-          const shownText = handoff ? handoff.text : msg.text;
-          const fromSession = relayedHtml(shownText);
           if (fromSession) {
             el.classList.add('relayed');
             userHtml += fromSession;

@@ -2291,6 +2291,8 @@
     "forkGuardFallback": "Este fork também descarta uma mensagem enfileirada no meio do turno. Criando o fork mesmo assim.",
     "subagentModelSwap": "modelo trocado",
     "questionFromClaude": "O Claude tem uma pergunta",
+    "questionInterrupted": "Pergunta interrompida quando o Claude Terminal fechou",
+    "interruptedByShutdown": "Interrompido quando o Claude Terminal fechou",
     "questionAnswered": "Respondida",
     "answeredExternally": "respondida pela Control Tower",
     "otherPlaceholder": "Ou digite sua própria resposta...",

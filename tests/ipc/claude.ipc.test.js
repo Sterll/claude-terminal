@@ -326,6 +326,53 @@ describe('loadSessionHistory — transcript shapes', () => {
     });
   });
 
+  test('a question the app quit under says so, on its refusal and on the interrupt line', async () => {
+    // As the CLI writes them when the app closes the session under an open question
+    writeLines([
+      {
+        type: 'assistant', uuid: 'a-1',
+        message: {
+          role: 'assistant',
+          content: [{
+            type: 'tool_use', id: 'q-1', name: 'AskUserQuestion',
+            input: { questions: [{ question: 'Which base?', options: [{ label: 'main' }] }] }
+          }]
+        }
+      },
+      {
+        type: 'user', uuid: 'r-1', interruptedByShutdown: true,
+        toolUseResult: 'User rejected tool use', toolDenialKind: 'user-rejected',
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q-1', is_error: true, content: "The user doesn't want to proceed with this tool use." }] }
+      },
+      {
+        type: 'user', uuid: 'u-2', interruptedByShutdown: true,
+        message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] }
+      }
+    ]);
+    const { messages } = await loadSessionHistory(PROJECT_PATH, SESSION_ID);
+
+    expect(messages[1]).toMatchObject({ role: 'tool_result', toolUseId: 'q-1', interruptedByShutdown: true });
+    expect(messages[1]).not.toHaveProperty('answers');
+    expect(messages[2]).toMatchObject({ role: 'user', text: '[Request interrupted by user for tool use]', interruptedByShutdown: true });
+  });
+
+  test('a Stop pressed by the user is not read as the app quitting', async () => {
+    writeLines([
+      {
+        type: 'user', uuid: 'r-1',
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'q-1', is_error: true, content: "The user doesn't want to proceed with this tool use." }] }
+      },
+      {
+        type: 'user', uuid: 'u-2',
+        message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] }
+      }
+    ]);
+    const { messages } = await loadSessionHistory(PROJECT_PATH, SESSION_ID);
+
+    expect(messages[0]).not.toHaveProperty('interruptedByShutdown');
+    expect(messages[1]).not.toHaveProperty('interruptedByShutdown');
+  });
+
   test('an ordinary tool result carries no answers field', async () => {
     writeLines([
       {
