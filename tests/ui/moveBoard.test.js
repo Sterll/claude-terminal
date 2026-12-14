@@ -23,9 +23,14 @@ const ciFailed = {
 
 let api;
 const setTabs = (entries) => terminalsState.set({ terminals: new Map(entries), activeTerminal: null });
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// The board and the badges redraw REDRAW_MS (300 ms) after the tabs' state
+// notifies, itself a frame later. A real 350 ms wait left 50 ms of slack, and
+// a loaded macOS runner missed it: time is fake in this file, and a test that
+// waits for a redraw moves the clock past it.
+const redraw = () => jest.advanceTimersByTimeAsync(400);
 
 beforeEach(() => {
+  jest.useFakeTimers();
   Board._reset();
   jest.clearAllMocks();
   api = {
@@ -40,7 +45,14 @@ beforeEach(() => {
   setTabs([]);
 });
 
-afterEach(() => Board._reset());
+afterEach(() => {
+  // A frame still pending when the clock goes back to real would never run:
+  // the tabs' state would keep its notification marked as scheduled, and the
+  // next test's changes would reach no subscriber.
+  jest.runOnlyPendingTimers();
+  Board._reset();
+  jest.useRealTimers();
+});
 
 describe('drawing', () => {
   test('stays hidden while there is no Claude session', () => {
@@ -70,7 +82,7 @@ describe('drawing', () => {
     Board.mount(host);
     expect(host.querySelector('.move-col[data-column="resting"] .move-card')).not.toBeNull();
     setTabs([[1, tab({ status: 'working' })]]);
-    await wait(350);
+    await redraw();
     expect(host.querySelector('.move-col[data-column="working"] .move-card')).not.toBeNull();
   });
 });
@@ -88,7 +100,7 @@ describe('clicks', () => {
     setTabs([['chat-1', tab({ claudeSessionId: 's1' })]]);
     const host = document.querySelector('.move-board-host');
     Board.mount(host);
-    await wait(350); // the overview lands, the board redraws
+    await redraw(); // the overview lands, the board redraws
     host.querySelector('.move-reason[data-url]').click();
     expect(api.dialog.openExternal).toHaveBeenCalledWith('https://github.com/o/r/pull/7');
     expect(TerminalManager.revealTab).not.toHaveBeenCalled();
@@ -104,7 +116,7 @@ describe('a topic whose work is done', () => {
     setTabs([['chat-1', tab({ topic: A, claudeSessionId: 's1' })]]);
     const host = document.querySelector('.move-board-host');
     Board.mount(host);
-    await wait(350);
+    await redraw();
     const card = host.querySelector('.move-col[data-column="resting"] .move-card');
     expect(card.textContent).toContain('All merged');
     card.querySelector('.move-card-close').click();
@@ -162,8 +174,7 @@ describe('while nobody can see it', () => {
   let hidden = false;
   beforeAll(() => Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden }));
   afterAll(() => { delete document.hidden; });
-  beforeEach(() => { hidden = false; jest.useFakeTimers(); });
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => { hidden = false; });
   const setHidden = (value) => { hidden = value; document.dispatchEvent(new Event('visibilitychange')); };
 
   test('a hidden window reads and redraws nothing, then catches up when shown', async () => {
@@ -232,7 +243,7 @@ describe('badges', () => {
   test('kept current from boot, whatever the screen', async () => {
     const stop = Board.startMoveBadges();
     setTabs([[1, tab({ status: 'error' })]]);
-    await wait(350);
+    await redraw();
     expect(document.querySelector('.nav-tab-badge').textContent).toBe('1');
     stop();
   });
