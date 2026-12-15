@@ -211,7 +211,13 @@ function lastRunOf(history, id) {
 
 function formatLastRun(run) {
   if (!run) return 'never';
-  return `${run.status || 'unknown'} (${formatDuration(run.durationMs || run.duration)}) at ${run.startedAt || '?'}`;
+  return `${run.status || 'unknown'} (${formatDuration(store.runDurationMs(run))}) at ${run.startedAt || '?'}`;
+}
+
+/** Why a run did not succeed, trimmed for a summary line. '' when it did. */
+function shortProblem(run) {
+  const text = store.runProblem(run);
+  return text.length > 200 ? `${text.slice(0, 199)}…` : text;
 }
 
 // -- Payload building ---------------------------------------------------------
@@ -257,6 +263,13 @@ function buildSimple(args, base) {
       return { error: `max_usage must be one of ${simpleTask.USAGE_THRESHOLDS.join(', ')} (0 = always run).` };
     }
     simple.maxUsage = n;
+  }
+  if (has('max_turns')) {
+    const n = Number(args.max_turns);
+    if (!Number.isInteger(n) || n < 1 || n > simpleTask.MAX_TASK_TURNS) {
+      return { error: `max_turns must be a whole number from 1 to ${simpleTask.MAX_TASK_TURNS}.` };
+    }
+    simple.maxTurns = n;
   }
 
   if (has('project')) {
@@ -328,7 +341,7 @@ function buildSimple(args, base) {
 
 /** Human-readable summary of a compiled automation, used by create/update/get. */
 function summarize(wf, { history = null } = {}) {
-  const s = simpleTask.normalizeSimple(wf.simple);
+  const s = simpleTask.simpleOf(wf);
   const lines = [
     `${wf.name} (${wf.id})`,
     `  Enabled:  ${wf.enabled !== false ? 'yes' : 'no (paused)'}`,
@@ -343,6 +356,7 @@ function summarize(wf, { history = null } = {}) {
   if (s.model || s.effort) lines.push(`  Model:    ${s.model || 'app default'}${s.effort ? ` (effort: ${s.effort})` : ''}`);
   lines.push(`  Account:  ${accountLabel(s.account)}`);
   if (s.maxUsage) lines.push(`  Gate:     skipped while session or weekly usage is at or above ${s.maxUsage}%`);
+  lines.push(`  Turns:    stops after ${s.maxTurns} turns`);
 
   const channels = [s.notify.desktop ? 'desktop' : null, s.notify.discord ? 'discord' : null].filter(Boolean);
   lines.push(`  Notify:   ${channels.length ? channels.join(' + ') : 'off'}${s.notify.includeResult && channels.length ? ' (includes the result)' : ''}`);
@@ -350,7 +364,12 @@ function summarize(wf, { history = null } = {}) {
   const nextRun = simpleTask.nextRunForTask(wf);
   if (nextRun) lines.push(`  Next run: ${nextRun.toISOString()}`);
 
-  if (history) lines.push(`  Last run: ${formatLastRun(lastRunOf(history, wf.id))}`);
+  if (history) {
+    const last = lastRunOf(history, wf.id);
+    lines.push(`  Last run: ${formatLastRun(last)}`);
+    const problem = last ? shortProblem(last) : '';
+    if (problem) lines.push(`  Reason:   ${problem}`);
+  }
   return lines.join('\n');
 }
 
@@ -380,6 +399,12 @@ const SIMPLE_FIELDS = {
     description:
       'Skip automatic runs while that account\'s session (5-hour) or weekly usage is at or above this percentage: '
       + '0 (always run, the default), 50, 60, 70, 75, 80, 85, 90 or 95. A manual run is never skipped.',
+  },
+  max_turns: {
+    type: 'number',
+    description:
+      'How many turns Claude may take before the run stops with "Reached maximum number of turns". '
+      + 'Each tool call is a turn. 1 to 500, default 100 for a new automation.',
   },
 
   when: {
@@ -587,7 +612,8 @@ async function handle(name, args) {
       if (runs.length) {
         parts.push('', `Recent runs (${runs.length}):`);
         for (const r of runs) {
-          parts.push(`  ${r.startedAt || '?'} — ${r.status || 'unknown'} (${formatDuration(r.durationMs || r.duration)})`);
+          const problem = shortProblem(r);
+          parts.push(`  ${r.startedAt || '?'} — ${r.status || 'unknown'} (${formatDuration(store.runDurationMs(r))})${problem ? `: ${problem}` : ''}`);
         }
         parts.push('', `Use workflow_run_logs with run_id="${runs[0].id || runs[0].runId}" for step-by-step detail.`);
       } else {
@@ -631,7 +657,7 @@ async function handle(name, args) {
       const wf = findAutomation(args.automation);
       if (!wf) return fail(`Automation "${args.automation}" not found. Use automation_list to see them.`);
 
-      const built = buildSimple(args, wf.simple);
+      const built = buildSimple(args, simpleTask.simpleOf(wf));
       if (built.error) return fail(built.error);
 
       const task = {

@@ -146,6 +146,54 @@ function loadHistory() {
   return [];
 }
 
+// -- Reading run history entries ----------------------------------------------
+
+/**
+ * A run's duration in ms, or null. The main process stores it as a string
+ * ("385s", WorkflowService._finalizeRun), so arithmetic on the raw field
+ * printed "NaNm NaNs".
+ */
+function runDurationMs(run) {
+  if (Number.isFinite(run?.durationMs)) return run.durationMs;
+  if (Number.isFinite(run?.duration)) return run.duration;
+  const m = /^(\d+(?:\.\d+)?)s$/.exec(String(run?.duration ?? ''));
+  if (m) return Math.round(parseFloat(m[1]) * 1000);
+  const start = Date.parse(run?.startedAt);
+  const end = Date.parse(run?.finishedAt);
+  return Number.isFinite(start) && Number.isFinite(end) ? Math.max(0, end - start) : null;
+}
+
+/**
+ * The error a failed step recorded, as text. WorkflowRunner stores a failed
+ * step's output as `{ error }`, not as a string, so String() of it printed
+ * "[object Object]" where the reason should have been.
+ */
+function stepErrorText(step) {
+  if (step?.error) return String(step.error);
+  const out = step?.output;
+  if (typeof out === 'string') return out;
+  if (out && typeof out === 'object') return String(out.error || out.stderr || out.message || '');
+  return '';
+}
+
+/**
+ * Why a run did not succeed, in one line: the reason it was skipped, or the
+ * first failed step and its error. '' for a run with nothing to report.
+ */
+function runProblem(run) {
+  if (run?.skip) {
+    const { reason, bucket, utilization, threshold } = run.skip;
+    if (reason === 'usage') {
+      return `skipped: ${bucket} usage at ${Math.round(utilization)}% (limit ${threshold}%)`;
+    }
+    return `skipped: ${reason || 'unknown reason'}`;
+  }
+  const failed = (run?.steps || []).find(s => s.status === 'failed');
+  if (!failed) return '';
+  const text = stepErrorText(failed).trim().split('\n')[0];
+  return text ? `${failed.id}: ${text}` : `${failed.id} failed`;
+}
+
 // -- Signals to the main process ----------------------------------------------
 
 /**
@@ -191,6 +239,9 @@ module.exports = {
   upsertDefinition,
   removeDefinition,
   loadHistory,
+  runDurationMs,
+  stepErrorText,
+  runProblem,
   signalMain,
   signalReload,
   signalDeleted,

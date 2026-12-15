@@ -2843,7 +2843,14 @@ ${stderrLog || ''}`.toLowerCase();
 
       const queryStream = sdk.query({ prompt, options });
 
-      let stdout = '';
+      // The step's output is Claude's final reply: the `result` the SDK closes
+      // the run with. It used to be every text block of the run glued end to
+      // end, subagents' included, so an automation's notification showed the
+      // progress chatter and a subagent's English report instead of the answer
+      // the prompt asked for. The main thread's text, one message per
+      // paragraph, is kept only as a fallback for a run that ends without one.
+      const replies = [];
+      let finalReply = '';
       let structuredOutput = null;
 
       for await (const message of queryStream) {
@@ -2855,24 +2862,20 @@ ${stderrLog || ''}`.toLowerCase();
         if (message.type === 'assistant') {
           const content = message.message?.content;
           if (Array.isArray(content)) {
-            for (const block of content) {
-              if (block.type === 'text') {
-                stdout += block.text;
-                if (onOutput) onOutput(block.text);
-              }
+            const text = content.filter(b => b.type === 'text').map(b => b.text).join('');
+            if (text) {
+              if (onOutput) onOutput(text);
+              if (!message.parent_tool_use_id) replies.push(text.trim());
             }
           }
         }
         if (message.type === 'result') {
           if (message.structured_output) structuredOutput = message.structured_output;
-          // Fallback: if no text blocks were captured, use the result's text field
-          if (!stdout && message.result && typeof message.result === 'string') {
-            stdout = message.result;
-          }
+          if (typeof message.result === 'string' && message.result.trim()) finalReply = message.result.trim();
         }
       }
 
-      const result = { output: stdout.trim(), success: true };
+      const result = { output: finalReply || replies.filter(Boolean).join('\n\n'), success: true };
       if (structuredOutput && typeof structuredOutput === 'object') {
         Object.assign(result, structuredOutput);
       }

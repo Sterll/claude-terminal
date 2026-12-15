@@ -24,7 +24,7 @@ const {
   TASK_PRESETS, MAX_MONTH_DAY, DEFAULT_SIMPLE,
   normalizeSimple, compileTask, describeSchedule, nextRunForTask,
   isSimpleTask, validateTask, scheduleToCron, splitTime, isEventKind, EVENT_KINDS,
-  ANY_PROJECT, TRIGGER_PROJECT, USAGE_THRESHOLDS,
+  ANY_PROJECT, TRIGGER_PROJECT, USAGE_THRESHOLDS, MAX_TASK_TURNS, simpleOf,
 } = require('../../../shared/simple-task');
 
 const { nextRunAt } = require('../../../shared/cron');
@@ -650,7 +650,7 @@ function openTaskModal(deps, existing, preset = null) {
   const editing = !!existing;
 
   let name   = editing ? existing.name : (preset ? t(preset.titleKey) : '');
-  const base = editing ? existing.simple : { ...DEFAULT_SIMPLE };
+  const base = editing ? simpleOf(existing) : { ...DEFAULT_SIMPLE };
   const simple = normalizeSimple({
     ...base,
     ...(preset ? { prompt: t(preset.promptKey), when: { ...DEFAULT_SIMPLE.when, ...preset.schedule } } : {}),
@@ -709,7 +709,7 @@ function openTaskModal(deps, existing, preset = null) {
           </label>
         </div>
 
-        <details class="auto-advanced"${simple.model !== DEFAULT_SIMPLE.model || simple.effort !== DEFAULT_SIMPLE.effort || simple.account !== DEFAULT_SIMPLE.account || simple.maxUsage !== DEFAULT_SIMPLE.maxUsage ? ' open' : ''}>
+        <details class="auto-advanced"${simple.model !== DEFAULT_SIMPLE.model || simple.effort !== DEFAULT_SIMPLE.effort || simple.account !== DEFAULT_SIMPLE.account || simple.maxUsage !== DEFAULT_SIMPLE.maxUsage || simple.maxTurns !== DEFAULT_SIMPLE.maxTurns ? ' open' : ''}>
           <summary class="auto-advanced-summary">${escapeHtml(t('automation.form.advanced'))}</summary>
           <div class="auto-advanced-body">
             ${hasAccountChoice(simple.account) ? `
@@ -727,6 +727,11 @@ function openTaskModal(deps, existing, preset = null) {
                   `<option value="${n}"${simple.maxUsage === n ? ' selected' : ''}>${escapeHtml(n ? `${n}%` : t('automation.form.maxUsageOff'))}</option>`).join('')}
               </select>
             </div>
+            <label class="auto-field auto-field--inline">
+              <span class="auto-field-label" title="${escapeHtml(t('automation.form.maxTurnsHint'))}">${escapeHtml(t('automation.form.maxTurns'))}</span>
+              <input type="number" class="auto-input auto-input--turns" id="auto-max-turns" min="1" max="${MAX_TASK_TURNS}" step="1"
+                title="${escapeHtml(t('automation.form.maxTurnsHint'))}" value="${simple.maxTurns}">
+            </label>
             <div class="auto-field auto-field--inline">
               <span class="auto-field-label">${escapeHtml(t('automation.form.model'))}</span>
               <select class="auto-input" data-dropdown id="auto-model">
@@ -980,6 +985,8 @@ function openTaskModal(deps, existing, preset = null) {
         // Absent when no account is captured: keep whatever was stored.
         account: $('#auto-account') ? $('#auto-account').value : simple.account,
         maxUsage: parseInt($('#auto-max-usage').value, 10) || 0,
+        // normalizeSimple clamps it; an emptied field falls back to the default.
+        maxTurns: parseInt($('#auto-max-turns').value, 10) || DEFAULT_SIMPLE.maxTurns,
         notify: {
           desktop:       $('#auto-notify-desktop').checked,
           includeResult: $('#auto-notify-result').checked,
