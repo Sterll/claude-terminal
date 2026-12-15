@@ -775,6 +775,9 @@ class ChatService {
       if (this.sessions.get(sessionId) === session) this._send('chat-idle', { sessionId });
     });
     session.messageQueue = messageQueue;
+    // Which turn reads which message, for the word a session owes its pilot
+    // (PilotGuard.turnsFor).
+    session.pilotTurns = this._pilotGuard.turnsFor(() => session.tabId);
 
     // Always push initial prompt (even for resume — SDK needs a message to process)
     const hasImages = images && images.length > 0;
@@ -790,6 +793,7 @@ class ChatService {
       });
       // A message reached the tab's session: it no longer waits on its pilot.
       this._pilotGuard.messageReached(session.tabId);
+      session.pilotTurns.pushed(prompt);
       // Relay initial user message to remote clients. The uuid travels with it:
       // it is the transcript identity of this prompt, and the claude.ai mirror
       // needs it to recognise its own write when the relay echoes it back.
@@ -860,9 +864,15 @@ class ChatService {
           // app's MCP tools, which a remote CLI never has: asking a remote
           // session for it would only cost it a turn. Its tab menu still sets one.
           // Nor can it reach tab_send, so it has no caller to stamp either.
-          // Nor pilot_report: a remote session has no pilot to report to.
+          // Nor pilot_report: a remote session has no pilot to report to,
+          // so it is not sent back to report to one either.
           hooks: remote ? this._userWaitGuard.hooks() : mergeHooks(
-            this._userWaitGuard.hooks({ waitsElsewhere: () => this._pilotGuard.waitsOnPilot(session.tabId) }),
+            this._userWaitGuard.hooks({
+              waitsElsewhere: () => this._pilotGuard.waitsOnPilot(session.tabId),
+              // Never a turn the app runs on its own (a handoff summary, a
+              // compaction): sent back, it ends without the summary it owed.
+              owesReport: () => this._pilotGuard.owesReport(session.tabId, { internal: session.pilotTurns.internal() }),
+            }),
             this._sessionWaitGuard.hooksFor(() => ({
               tabId: session.tabId,
               cwd: session.cwd || cwd,
@@ -1106,6 +1116,9 @@ class ChatService {
       // The pilot relaying the user's answer, or the user writing here: the
       // session no longer waits on its pilot (PilotGuard).
       this._pilotGuard.messageReached(session.tabId);
+      // Whether it brings work from the pilot is read with the turn that
+      // reads it, not now: it may wait behind the turn running.
+      session.pilotTurns?.pushed(text);
       // Relay user message to remote clients so mobile sees it. See startSession
       // for why the uuid rides along.
       this._emitEvent('chat-user-message', { sessionId, text, images: images.length, uuid: userMessageUuid || null });
@@ -1303,7 +1316,9 @@ class ChatService {
    * pilot of its topic, or for a tab outside any topic, the pilot of the open
    * topic named `topic`. Answered by `resolveChildQuery`; a renderer that
    * does not answer in time is a "no", so a hook never holds a session up.
-   * @returns {Promise<{ pilot: string }|null>}
+   * A session of the topic also says whether it owes its pilot a word and
+   * whether something will wake it (PilotGuard.owesReport).
+   * @returns {Promise<{ pilot: string, owes?: true, woken?: true }|null>}
    */
   _askChild(tabId, { timeoutMs = 3000, topic = null } = {}) {
     if (!this.mainWindow || this.mainWindow.isDestroyed?.()) return Promise.resolve(null);
@@ -1316,7 +1331,13 @@ class ChatService {
       this._childQueries.set(requestId, (child) => {
         clearTimeout(timer);
         this._childQueries.delete(requestId);
-        resolve(child && typeof child === 'object' ? { pilot: String(child.pilot || '') } : null);
+        resolve(child && typeof child === 'object'
+          ? {
+            pilot: String(child.pilot || ''),
+            ...(child.owes === true ? { owes: true } : {}),
+            ...(child.woken === true ? { woken: true } : {}),
+          }
+          : null);
       });
       this._send('chat-pilot-child-query', { requestId, tabId, ...(topic ? { topic } : {}) });
     });
@@ -1328,6 +1349,16 @@ class ChatService {
     if (!done) return false;
     done(child);
     return true;
+  }
+
+  /**
+   * The renderer's word on whether a tab owes its topic's pilot a word, for
+   * what main does not see in the messages themselves (PilotGuard.setOwes).
+   * @param {string} tabId
+   * @param {boolean} owes
+   */
+  notePilotOwes(tabId, owes) {
+    this._pilotGuard.setOwes(typeof tabId === 'string' ? tabId : null, owes === true);
   }
 
   /**
@@ -1839,6 +1870,10 @@ class ChatService {
       for await (const message of queryStream) {
         if (this.sessions.get(sessionId) !== session) break;
         msgCount++;
+        // Where the session's turns begin and end, for the word it owes its
+        // pilot (PilotGuard.turnsFor). A result comes after the turn's Stop hook.
+        if (message.type === 'result') session?.pilotTurns?.ended();
+        else if (message.type === 'assistant' || message.type === 'stream_event') session?.pilotTurns?.active();
         // Forward native SDK prompt suggestions as a dedicated event
         if (message.type === 'prompt_suggestion') {
           this._send('chat-prompt-suggestion', { sessionId, suggestion: message.suggestion });

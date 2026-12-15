@@ -619,6 +619,10 @@
       "metrics": {
         "costWeek": "Biaya minggu ini",
         "timeWeek": "Waktu minggu ini",
+        "waitedWeek": "Agen menunggumu",
+        "waitedTitle": "Waktu sesi Claude terhambat menunggumu minggu ini, setiap sesi dihitung sendiri: rencana, pertanyaan, izin, atau hal yang hanya bisa kamu lakukan. Kali menunggu: {count}, terlama {longest}",
+        "vsLastWeek": "{change} dibanding minggu lalu",
+        "vsLastWeekTitle": "Dibanding hari yang sama minggu lalu, Senin sampai hari ini",
         "commitsWeek": "Commit minggu ini"
       },
       "ci": {
@@ -2287,6 +2291,8 @@
     "forkGuardFallback": "Fork ini juga akan membuang pesan yang diantrekan di tengah giliran. Tetap melakukan fork.",
     "subagentModelSwap": "model diganti",
     "questionFromClaude": "Claude memiliki pertanyaan",
+    "questionInterrupted": "Pertanyaan terputus saat Claude Terminal ditutup",
+    "interruptedByShutdown": "Terputus saat Claude Terminal ditutup",
     "questionAnswered": "Terjawab",
     "answeredExternally": "dijawab dari Control Tower",
     "otherPlaceholder": "Atau ketik jawaban Anda sendiri...",
@@ -2455,6 +2461,10 @@
     "compacting": "Meringkas percakapan...",
     "compacted": "Percakapan diringkas (sebelumnya {tokens} token)",
     "compactedSimple": "Percakapan diringkas",
+    "compactHooksOk": "Hook pemadatan: {total}/{total} berhasil",
+    "compactHooksFailed": "Hook pemadatan: {failed}/{total} gagal",
+    "compactHookOk": "berhasil",
+    "compactHookFailed": "gagal",
     "handoffStarting": "Konteks di {tokens} (ambang {threshold}): Claude sedang menulis ringkasan serah terima, lalu percakapan berlanjut di sesi baru.",
     "handoffSummarizing": "Menulis ringkasan serah terima...",
     "handoffDivider": "Sesi baru · lanjutan dari konteks {tokens}",

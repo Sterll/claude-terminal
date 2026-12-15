@@ -225,6 +225,9 @@ async function launch({ project, topic = null, connectionId, ref = null, issue =
     ...(topic ? { topic } : {}),
   });
   markTicket(id, ticket.ref || ref, connectionId);
+  // Handed out in a topic with a pilot, its brief sent at once: the session
+  // owes the pilot a word on it (services/PilotReports.js).
+  if (id != null && pilot && send) require('./PilotReports').owe(id);
   return { id, dir, branch };
 }
 

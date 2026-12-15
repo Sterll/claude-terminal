@@ -2,6 +2,45 @@
 
 All notable changes to Claude Terminal are documented in this file.
 
+## [1.4.2] - 2026-12-14
+
+### Added
+- **Topics**: group the sessions that work on one thing into a topic, drawn like Chrome's tab groups on a bar above the sessions. Each topic's chip says what its sessions are doing, closing a tab hands over inside its topic, and a session another session opens joins its topic (#330, #342)
+- **Your turn**: a button at the end of the sessions bar (Ctrl+Shift+J) takes you through every session waiting on you, oldest first, and back to where you started (#332)
+- **Dashboard**: a Cockpit tab opens first, with every Claude session on a board by who has the move (you, working, pending, resting), and a tile saying how long sessions waited on you this week compared with last week (#334, #355)
+- **Pilot**: a topic can have a pilot session that plans its work. The other sessions report to it, a session it briefed reports before it rests, and work they find can become a ticket with its own session in one click (#344, #346, #353)
+- **Sessions**: put a conversation on hold until a date, from the tab's menu or from the session itself. It comes back on its own when the date arrives, even after a restart, and the jobs a chat session schedules are kept by the app instead of being lost when the CLI restarts (#294, #326)
+- **Sessions**: continue a claude.ai/code session on this machine from the resume dialog (#324)
+- **Chat**: a conversation left idle is compacted before its prompt cache expires, so the next message no longer writes the whole history back at twice the input price (#317)
+- **Chat**: a message one session sends another is shown as coming from that session, not as your prompt, and a session another one put on hold shows as waiting on it (#338, #336)
+- **Chat**: a question cut off by quitting the app is asked again when the conversation is restored (#360)
+- **Accounts**: moving a long conversation to another account can carry a summary instead of its whole history, which the new account would otherwise write to its cache again at twice the input price (#285)
+- **Tickets**: start a ticket's session in its own git worktree, and a ticket Claude creates is linked to the session that created it (#305, #310)
+- **Tabs**: a tab whose session finished while you were elsewhere is marked until you open it (#304)
+- **MCP**: `terminal_create` can name the new tab, give it its first message and link it to a ticket, and a tab closed in the last 10 minutes is answered with who closed it instead of "Tab not found" (#303, #292)
+
+### Changed
+- **Chat**: the composer shows on a session's Conversation tab only (#293)
+- **Chat**: the hook reports `/compact` prints are folded under one summary line, which turns to a warning when a hook failed (#349)
+- **Accounts**: the dialogs that move a conversation to another account are redrawn (#321)
+
+### Fixed
+- **Chat**: the preview an option of a question carries is shown next to the options (#359)
+- **Chat**: a question card with both a single-choice and a multiple-choice question reads each one on its own (#319)
+- **Chat**: a question answered elsewhere, such as on claude.ai, shows its answers instead of freezing (#302)
+- **Chat**: an answered action card stays in the conversation, with the answer (#328)
+- **Chat**: a message sent to a tab while the previous one is still going out waits for it instead of being dropped (#323)
+- **Chat**: what a background agent writes no longer lands in the main conversation (#296)
+- **Tabs**: the tabs are saved when the app quits, and the tab that was active comes back active (#300)
+- **MCP**: `tab_send` reaches a tab `terminal_create` just opened, `tab_read_output` returns a chat tab's messages, and `terminal_create` no longer reports "unknown error" for a tab that did open (#301, #340)
+- **MCP**: an agent that finds another tab waiting on a question leaves it to that tab instead of asking it again (#347)
+- **Tickets**: the tabs say when no tracker is connected, and follow a tracker being connected or disconnected (#314, #316)
+- **Settings**: searching by a setting's English name works in a translated interface, Settings opens when clicked right after launch, and unpinning a sidebar tab lasts past a restart (#309, #291, #312)
+- **Hooks**: the startup check that repairs Claude Code's hooks runs again; it read the settings before they were loaded (#348)
+- **Notifications**: eight messages that appeared as an empty toast show their text again (#283)
+- **Windows**: two processes writing the same file no longer fail with `EPERM` (#289)
+- **Projects**: the terminal count in a project's hover card is translated, and worktree tabs lose a stray top border (#290, #307)
+
 ## [1.4.1] - 2026-12-08
 
 ### Added

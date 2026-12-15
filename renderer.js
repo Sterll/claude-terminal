@@ -472,6 +472,18 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
   await initializeState(); // Loads settings, projects AND initializes time tracking
   initErrorLogListeners();
 
+  // Verify hooks integrity (handler exists, launcher exists, paths current,
+  // all hooks present). Only once settings are loaded: run from the top level
+  // of this module, it read the default `hooksEnabled: false` and never ran,
+  // so a deleted launcher left every hook failing until hooks were toggled.
+  if (getSetting('hooksEnabled')) {
+    api.hooks.verify().then(result => {
+      if (result.repaired) {
+        console.log('[Hooks] Auto-repaired:', result.details);
+      }
+    }).catch(e => console.error('[Hooks] Verify failed:', e));
+  }
+
   // Restore saved panel widths (must be after settings are loaded)
   const savedMemoryWidth = settingsState.get().memorySidebarWidth;
   if (savedMemoryWidth) {
@@ -629,6 +641,8 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
 
   // The sessions board's count on the Dashboard tab and the dock, from boot.
   require('./src/renderer/ui/components/MoveBoard').startMoveBadges();
+  // How long sessions wait on the user: the dashboard's "agents waited on you".
+  require('./src/renderer/services/dashboard/waitLog').start();
 
   // Restore terminal sessions from previous run
   try {
@@ -1842,6 +1856,10 @@ if (api.mcpTab) {
       // Led by the session that opened it, which its reports go to
       // (services/PilotReports.js).
       if (ledBy) updateTerminal(createdId, { ledBy });
+      // Who opened it: while it works, what it sends back will wake its
+      // opener, which may rest meanwhile (services/PilotReports.js wakesItself).
+      // Read only as a turn ends, never drawn: no redraw to notify.
+      if (data.callerTabId) created.openedBy = data.callerTabId;
       // The tab tools read tabs.json: the new tab is in it before the caller
       // learns its id, or a tab_send sent right away finds nothing.
       _writeTabsSnapshot({ sync: true });
@@ -1884,6 +1902,13 @@ if (api.mcpTab) {
       // (`callerTabId`, stamped by that session's hook, main/services/SessionCallerStamp.js).
       const hold = typeof data.hold === 'string' && data.hold.trim() ? { reason: data.hold, by: data.callerTabId || null } : null;
       const result = TerminalManager.sendToTab(data.tabId, content, { background: true, ...(hold ? { hold } : {}) });
+      // Who wrote to it last: while it works on that, what it sends back will
+      // wake the sender, which may rest meanwhile (services/PilotReports.js wakesItself).
+      // Read only as a turn ends, never drawn: no redraw to notify.
+      if (result?.ok && data.callerTabId && data.callerTabId !== data.tabId) {
+        const target = TerminalManager.getTabByTabId(data.tabId)?.data;
+        if (target) target.briefedBy = data.callerTabId;
+      }
       _writeTabResponse(requestId, result);
     } catch (e) {
       console.error('[MCP Tab] send error:', e);
@@ -6480,15 +6505,6 @@ async function installBundledSkills() {
 // Install bundled skills on startup
 installBundledSkills();
 
-// Verify hooks integrity on startup (handler exists, paths current, all hooks present)
-if (getSetting('hooksEnabled')) {
-  api.hooks.verify().then(result => {
-    if (result.repaired) {
-      console.log('[Hooks] Auto-repaired:', result.details);
-    }
-  }).catch(e => console.error('[Hooks] Verify failed:', e));
-}
-
 // ========== HOOKS CONSENT MODAL (for existing users) ==========
 function showHooksConsentModal() {
   if (getSetting('hooksConsentShown')) return;
@@ -7795,6 +7811,8 @@ api.lifecycle.onWillQuit(() => {
   // Tab state is saved 2 s after it changes, which never happens once the app
   // quits: a tab opened, renamed or pinned just before was lost.
   require('./src/renderer/services/TerminalSessionService').saveTerminalSessionsSync();
+  // A session still blocked on the user has waited until now.
+  require('./src/renderer/services/dashboard/waitLog').flushAtQuit();
   DashboardService.cleanup();
 });
 

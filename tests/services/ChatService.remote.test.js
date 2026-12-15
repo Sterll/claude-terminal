@@ -257,6 +257,8 @@ describe('remote sessions', () => {
     const { hooks, systemPrompt } = query.mock.calls[0][0].options;
     // UserWaitGuard only: no dated-wait Stop check sending the turn back.
     expect(hooks.Stop).toHaveLength(1);
+    // Nor sent back to report to a pilot: its CLI has no pilot_report.
+    expect(await hooks.Stop[0].hooks[0]({ stop_hook_active: false, last_assistant_message: 'Review written to findings.md.' })).toEqual({});
     expect(systemPrompt.append).toMatch(/AskUserQuestion/);
     expect(systemPrompt.append).not.toMatch(/session_wait_until/);
   });

@@ -619,6 +619,10 @@
       "metrics": {
         "costWeek": "Cost this week",
         "timeWeek": "Time this week",
+        "waitedWeek": "Agents waited on you",
+        "waitedTitle": "Time Claude sessions spent blocked on you this week, each session counted on its own: a plan, a question, a permission, something only you can do. Waits: {count}, the longest {longest}",
+        "vsLastWeek": "{change} vs last week",
+        "vsLastWeekTitle": "Against the same days of last week, Monday to today",
         "commitsWeek": "Commits this week"
       },
       "ci": {
@@ -2287,6 +2291,8 @@
     "forkGuardFallback": "This fork also discards a message queued mid-turn. Forking anyway.",
     "subagentModelSwap": "model switched",
     "questionFromClaude": "Claude has a question",
+    "questionInterrupted": "Question cut off when Claude Terminal closed",
+    "interruptedByShutdown": "Interrupted when Claude Terminal closed",
     "questionAnswered": "Answered",
     "answeredExternally": "answered from Control Tower",
     "otherPlaceholder": "Or type your own answer...",
@@ -2455,6 +2461,10 @@
     "compacting": "Compacting conversation...",
     "compacted": "Conversation compacted ({tokens} tokens before)",
     "compactedSimple": "Conversation compacted",
+    "compactHooksOk": "Compaction hooks: {total}/{total} succeeded",
+    "compactHooksFailed": "Compaction hooks: {failed}/{total} failed",
+    "compactHookOk": "succeeded",
+    "compactHookFailed": "failed",
     "handoffStarting": "Context at {tokens} (threshold {threshold}): Claude is writing a handoff summary, then the conversation continues in a new session.",
     "handoffSummarizing": "Writing the handoff summary...",
     "handoffDivider": "New session · continues from a {tokens} context",

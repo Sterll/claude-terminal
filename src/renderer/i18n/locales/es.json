@@ -619,6 +619,10 @@
       "metrics": {
         "costWeek": "Coste esta semana",
         "timeWeek": "Tiempo esta semana",
+        "waitedWeek": "Agentes que te esperaron",
+        "waitedTitle": "Tiempo que las sesiones de Claude pasaron bloqueadas esperándote esta semana, cada sesión contada por separado: un plan, una pregunta, un permiso, algo que solo tú puedes hacer. Esperas: {count}, la más larga {longest}",
+        "vsLastWeek": "{change} frente a la semana pasada",
+        "vsLastWeekTitle": "Frente a los mismos días de la semana pasada, de lunes a hoy",
         "commitsWeek": "Commits esta semana"
       },
       "ci": {
@@ -2284,6 +2288,8 @@
     "forkGuardFallback": "Esta bifurcación también descarta un mensaje en cola durante el turno. Bifurcando igualmente.",
     "subagentModelSwap": "modelo cambiado",
     "questionFromClaude": "Claude tiene una pregunta",
+    "questionInterrupted": "Pregunta interrumpida al cerrarse Claude Terminal",
+    "interruptedByShutdown": "Interrumpido al cerrarse Claude Terminal",
     "questionAnswered": "Respondida",
     "answeredExternally": "respondida desde Control Tower",
     "otherPlaceholder": "O escribe tu propia respuesta...",
@@ -2445,6 +2451,10 @@
     "compacting": "Compactando conversación...",
     "compacted": "Conversación compactada ({tokens} tokens antes)",
     "compactedSimple": "Conversación compactada",
+    "compactHooksOk": "Hooks de compactación: éxito {total}/{total}",
+    "compactHooksFailed": "Hooks de compactación: fallo {failed}/{total}",
+    "compactHookOk": "correcto",
+    "compactHookFailed": "falló",
     "handoffStarting": "Contexto en {tokens} (umbral {threshold}): Claude redacta un resumen de traspaso y luego la conversación continúa en una nueva sesión.",
     "handoffSummarizing": "Redactando el resumen de traspaso...",
     "handoffDivider": "Nueva sesión · continúa un contexto de {tokens}",

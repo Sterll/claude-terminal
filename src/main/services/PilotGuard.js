@@ -52,6 +52,27 @@
  * head"), and ask the user to approve it in its own tab while the pilot
  * asked the same thing in its tab: the user marked both done.
  *
+ * A session its pilot gave work to (its brief, a message from the pilot, a
+ * ticket handed out from the pilot's Tickets tab) owes the pilot a word
+ * until it reports (renderer/services/PilotReports.js), and a pilot is not
+ * told when a session's turn ends. A turn that ends owing it, with nothing
+ * to wake the session, is sent back once by UserWaitGuard's Stop hook to
+ * report (`owesReport`). A review that wrote its findings to a file and
+ * stopped used to leave its pilot waiting on a word that never came: without
+ * a pull request to land, a `done` report is what says its work is over.
+ *
+ * What it owes is kept here (`owing`), and marked when the session reads the
+ * pilot's message, not when the message is queued (turnsFor): a brief queued
+ * behind a turn that had just reported `done` made that turn owe a word on a
+ * message it had not read, and sent it back to report `done` a second time,
+ * so the pilot started its next step twice. The renderer still has the last
+ * word on what it owes (the user typing into the session, the topic's pilot
+ * gone), and is only asked about a tab marked here: most tabs never had a
+ * pilot, and their turns end without a round trip. Nor is a turn the app
+ * runs on its own sent back (a context handoff's summary, an idle
+ * compaction): it was told to write a summary and nothing else, and a turn
+ * sent back to report there left the handoff with no summary at all.
+ *
  * Which tab writes to which is not this hook's business: SessionCallerStamp
  * stamps `tab_send` and `terminal_create`, on the same sessions.
  *
@@ -95,6 +116,27 @@ const clip = (s, n = MAX_TEXT) => {
 const isReportTool = (toolName) => typeof toolName === 'string' && REPORT_TOOL.test(toolName);
 
 /**
+ * A message framed as the topic's pilot's (renderer chat/sessionMessages.js
+ * formatMessage writes `sender="pilot"` first). Anywhere in the text: past a
+ * context handoff, the message a new session opens on follows the summary. A
+ * body cannot forge it: the frame's own tag is escaped inside it.
+ */
+const PILOT_FRAME = /(?:^|\n)<session-message sender="pilot"[\s>]/;
+/**
+ * A turn the app runs on its own, whose prompt says what to write: a context
+ * handoff's summary (chat/contextHandoff.js REQUEST_TAG, for the context, an
+ * idle conversation or an account switch) or a compaction
+ * (chat/idleCompact.js IDLE_COMPACT_COMMAND, or the user's own /compact).
+ */
+const INTERNAL_PROMPT = /^\s*(?:<context-handoff-request[\s/>]|\/compact(?:\s|$))/;
+
+/** What a message pushed to a session is, for the turn that reads it. */
+const classify = (text) => {
+  const s = typeof text === 'string' ? text : '';
+  return { work: PILOT_FRAME.test(s), internal: INTERNAL_PROMPT.test(s) };
+};
+
+/**
  * Let the call through with what the tool needs to say where the report went.
  * `allow` rather than a stamp: delivering it is the whole of the call, and
  * the report already reached the pilot by the time a permission prompt would
@@ -105,9 +147,11 @@ const deny = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', p
 
 /**
  * @param {object} deps
- * @param {(tabId: string, opts?: { topic?: string }) => Promise<{ pilot: string }|null>} deps.askChild
+ * @param {(tabId: string, opts?: { topic?: string }) => Promise<{ pilot: string, owes?: true, woken?: true }|null>} deps.askChild
  *   the renderer's answer: is this tab in a topic with a pilot (or, for a
- *   report naming one, is there an open topic of that name), and which pilot
+ *   report naming one, is there an open topic of that name), and which pilot;
+ *   for a session of the topic, whether it owes that pilot a word and whether
+ *   something will wake it
  * @param {(report: { tabId: string, report: object }) => void} deps.emit hands a report to the renderer
  * @param {(...args: any[]) => void} [deps.log]
  */
@@ -125,6 +169,16 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
    * @type {Map<string, number>}
    */
   const answered = new Map();
+  /**
+   * Tabs whose session read work from its pilot and has not reported on it
+   * since (done, ready or a question): the only tabs asked about, as their
+   * turn ends, whether they owe their pilot a word. Found work does not
+   * settle it: it is someone else's, and the session still owes a word on its
+   * own. Kept by tab, not by session: a tab carries on in a new session past
+   * a context handoff or an account switch, and still owes the same word.
+   * @type {Set<string>}
+   */
+  const owing = new Set();
 
   /**
    * The hooks for one session.
@@ -149,6 +203,8 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
         const prs = Array.isArray(toolInput.prs) ? toolInput.prs.filter((p) => typeof p === 'string' && p.trim()).slice(0, 5).map((p) => clip(p, 300)) : [];
         const proof = clip(String(toolInput.proof || ''), 200);
         emit({ tabId: ctx.tabId, report: { kind, title, details: clip(String(toolInput.details || '')), ...(prs.length ? { prs } : {}), ...(proof ? { proof } : {}), ...(topic ? { topic } : {}) } });
+        // Found work is someone else's: the session still owes a word on its own.
+        if (kind !== 'report') owing.delete(ctx.tabId);
         if (kind === 'question' || kind === 'ready') waiting.set(ctx.tabId, { kind, title, at: Date.now(), topic });
         return allow({ ...toolInput, delivered: true, pilot: child.pilot || '' });
       } catch (e) {
@@ -247,7 +303,101 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
     return !!tabId && waiting.has(tabId);
   }
 
-  return { hooksFor, messageReached, userAnswered, waitsOnPilot };
+  /**
+   * The turns of one session, as far as its pilot is concerned: which turn
+   * reads a message, so that the work a pilot's message brings is owed from
+   * the turn that reads it, and a turn the app runs on its own is known as
+   * such when it ends.
+   *
+   * A message pushed while no turn runs opens one and is read by it. One
+   * pushed while a turn runs waits behind it: what it brings counts from that
+   * turn's `result`, which comes after its Stop hook, so the turn that ends
+   * is judged on what it read. The CLI may also hand it to the running turn
+   * between two tool calls; that turn then rests without being sent back for
+   * it, the safe side. A turn the CLI starts on its own (a background task's
+   * notification) is seen by its first streamed message.
+   *
+   * @param {() => string|null} getTabId read when a message is read
+   */
+  function turnsFor(getTabId) {
+    let open = false;
+    let internal = false;
+    /** Pushed while a turn ran: read by the next one. */
+    let queued = [];
+    /** Read at the last turn's end: what the turn the CLI starts next reads. */
+    let next = [];
+
+    function read(messages) {
+      const tabId = getTabId();
+      if (tabId && messages.some((m) => m.work)) owing.add(tabId);
+    }
+    function start(messages) {
+      open = true;
+      internal = messages.length > 0 && messages.every((m) => m.internal);
+      next = [];
+    }
+
+    return {
+      /** A message went into the session's queue. */
+      pushed(text) {
+        const m = classify(text);
+        if (open) { queued.push(m); return; }
+        read([m]);
+        start([...next, m]);
+      },
+      /** The stream shows a turn at work (an assistant message, a delta). */
+      active() {
+        if (!open) start(next);
+      },
+      /** The turn's `result`: it is over, and its Stop hook has run. */
+      ended() {
+        read(queued);
+        next = queued;
+        queued = [];
+        open = false;
+        internal = false;
+      },
+      /** Whether the turn running is one the app runs on its own. */
+      internal: () => open && internal,
+    };
+  }
+
+  /**
+   * Whether the tab's session ends its turn owing its pilot a word: it read
+   * work from its pilot it has not reported on since, and nothing will wake
+   * it (a prompt open, a background task, a dated wait, a scheduled job, a
+   * hold, a session it opened still at work). Its pilot is not told when it
+   * rests, so the turn is sent back once to report (UserWaitGuard). Not once
+   * it reported, nor while it waits on its pilot, nor at the end of a turn
+   * the app runs on its own (`internal`). A tab never marked here is not
+   * asked about: the turn of a session no pilot gave work to ends at once.
+   * Otherwise the renderer decides: not the pilot, nor a session the user
+   * typed into (it is theirs then), nor one whose topic has no pilot (any
+   * more); no answer is a no.
+   * @param {string|null} tabId
+   * @param {{ internal?: boolean }} [turn] the turn that ends
+   */
+  async function owesReport(tabId, { internal = false } = {}) {
+    if (!tabId || internal || !owing.has(tabId) || waiting.has(tabId)) return false;
+    const child = await askChild(tabId);
+    return !!child && child.owes === true && child.woken !== true;
+  }
+
+  /**
+   * The renderer's word on what a tab owes, for what main cannot see: a
+   * ticket handed out in the pilot's topic with its brief sent (owes), or the
+   * user typing into the session, its pilot stopping, the tab moving to
+   * another topic (owes nothing any more).
+   * @param {string|null} tabId
+   * @param {boolean} owes
+   */
+  function setOwes(tabId, owes) {
+    if (!tabId || typeof tabId !== 'string') return;
+    if (owes) owing.add(tabId);
+    else owing.delete(tabId);
+  }
+
+  return { hooksFor, messageReached, userAnswered, waitsOnPilot, owesReport, setOwes, turnsFor };
 }
 
-module.exports = { createPilotGuard, isReportTool, filesTicket, MATCHER, ASK_MATCHER, ACTION_MATCHER, TICKET_MATCHER };
+module.exports = { createPilotGuard, isReportTool, filesTicket, classify, MATCHER, ASK_MATCHER, ACTION_MATCHER, TICKET_MATCHER };

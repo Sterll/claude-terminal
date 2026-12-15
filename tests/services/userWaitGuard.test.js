@@ -7,7 +7,8 @@
  * one nobody saw.
  */
 
-const { createUserWaitGuard, waitsOnUser, PROMPT, BLOCK_REASON } = require('../../src/main/services/UserWaitGuard');
+const { createUserWaitGuard, waitsOnUser, PROMPT, BLOCK_REASON, REPORT_REASON } = require('../../src/main/services/UserWaitGuard');
+const { futureDatesIn } = require('../../src/shared/session-wait');
 const { isUserActionTool } = require('../../src/shared/user-action');
 const userAction = require('../../resources/mcp-servers/tools/user-action');
 
@@ -62,6 +63,8 @@ describe('the hooks of a tab session', () => {
     expect(res).toEqual({ decision: 'block', reason: BLOCK_REASON });
     expect(BLOCK_REASON).toMatch(/AskUserQuestion/);
     expect(BLOCK_REASON).toMatch(/request_user_action/);
+    // A question another tab asks stays there: re-asking it is how the user answered twice.
+    expect(BLOCK_REASON).toMatch(/another tab already puts to the user .*leave it to that tab, do not ask it again, and end your turn again without writing anything;/);
     // The second stop of the turn always ends it: no loop.
     expect(await stop({ stop_hook_active: true, last_assistant_message: 'On merge ?' })).toEqual({});
     expect(await stop({ stop_hook_active: false, last_assistant_message: 'Merged.' })).toEqual({});
@@ -74,6 +77,58 @@ describe('the hooks of a tab session', () => {
     expect(PROMPT).toMatch(/request_user_action/);
     expect(PROMPT).not.toMatch(/—/);
     expect(BLOCK_REASON).not.toMatch(/—/);
+  });
+});
+
+describe('a topic\'s session that ends its turn owing its pilot a word', () => {
+  const stopWith = (opts) => createUserWaitGuard({ log: () => {} }).hooks(opts).Stop[0].hooks[0];
+  // A review the pilot briefed: it writes its findings to a file and stops.
+  const SUMMARY = 'Review written to findings.md: two LOW findings, no defect on the current head.';
+
+  test('is sent back once to report, with what each report is for', async () => {
+    const owesReport = jest.fn(async () => true);
+    const stop = stopWith({ owesReport });
+    expect(await stop({ stop_hook_active: false, last_assistant_message: SUMMARY })).toEqual({ decision: 'block', reason: REPORT_REASON });
+    expect(REPORT_REASON).toMatch(/pilot_report/);
+    expect(REPORT_REASON).toMatch(/- done: .*nothing is left for you to do/);
+    expect(REPORT_REASON).toMatch(/- ready: .*waits on the pilot/);
+    expect(REPORT_REASON).toMatch(/- question: /);
+    expect(REPORT_REASON).toMatch(/something will wake you, end your turn again/);
+    // A pilot's "thanks, stand by" marks the session too: it ends there, without a second report.
+    expect(REPORT_REASON).toMatch(/gave you no new work \(an acknowledgement of your report, a "stand by"\).*end your turn again without writing anything/);
+    // The second stop of the turn always ends it: no loop, and the renderer is not asked again.
+    owesReport.mockClear();
+    expect(await stop({ stop_hook_active: true, last_assistant_message: SUMMARY })).toEqual({});
+    expect(owesReport).not.toHaveBeenCalled();
+    // A turn that ends on nothing written is asked about too.
+    expect(await stop({ stop_hook_active: false })).toEqual({ decision: 'block', reason: REPORT_REASON });
+  });
+
+  test('a session that owes nothing (it reported, it is the pilot, the user took it over, no pilot at all) ends its turn', async () => {
+    expect(await stopWith({ owesReport: async () => false })({ stop_hook_active: false, last_assistant_message: SUMMARY })).toEqual({});
+    // A tab whose session has no pilot report to make (a remote CLI): nothing asked.
+    expect(await stopWith({})({ stop_hook_active: false, last_assistant_message: SUMMARY })).toEqual({});
+  });
+
+  test('one reason per turn: a wait on the user comes first, and a date in prose is the dated wait\'s', async () => {
+    const owesReport = jest.fn(async () => true);
+    expect(await stopWith({ owesReport, waitsElsewhere: () => false })({ stop_hook_active: false, last_assistant_message: 'On merge ?' })).toEqual({ decision: 'block', reason: BLOCK_REASON });
+    // Its question already went up through the pilot: neither reason.
+    expect(await stopWith({ owesReport, waitsElsewhere: () => true })({ stop_hook_active: false, last_assistant_message: 'On merge ?' })).toEqual({});
+    const ahead = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    const iso = `${ahead.getFullYear()}-${String(ahead.getMonth() + 1).padStart(2, '0')}-${String(ahead.getDate()).padStart(2, '0')}`;
+    const dated = `The rollout check is due on ${iso}.`;
+    expect(futureDatesIn(dated).length).toBe(1);
+    expect(await stopWith({ owesReport })({ stop_hook_active: false, last_assistant_message: dated })).toEqual({});
+    expect(owesReport).not.toHaveBeenCalled();
+  });
+
+  test('a failure to tell lets the turn end', async () => {
+    expect(await stopWith({ owesReport: async () => { throw new Error('renderer gone'); } })({ stop_hook_active: false, last_assistant_message: SUMMARY })).toEqual({});
+  });
+
+  test('says it without an em dash or an en dash', () => {
+    expect(REPORT_REASON).not.toMatch(/[\u2013\u2014]/);
   });
 });
 
