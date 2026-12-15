@@ -9,6 +9,7 @@
  * carries the choice into the graph, the Claude node resolves it against
  * projects.json, and runSinglePrompt applies the account's credential store —
  * refusing, rather than quietly falling back, an account that is gone.
+ * Also what runSinglePrompt hands on as the step's output.
  */
 
 const fs = require('fs');
@@ -233,6 +234,41 @@ describe('runSinglePrompt', () => {
     const { service, query } = load(am);
     await expect(service.runSinglePrompt({ cwd: home, prompt: 'x', accountId: 'acc-work' })).rejects.toThrow(/No usable credentials for Claude account "Work"/);
     expect(query).not.toHaveBeenCalled();
+  });
+
+  // What the step hands on as `output`: an automation's notification shows it.
+  describe("the step's output", () => {
+    const am = { listAccounts: jest.fn(async () => ({ accounts })), accountEnv: jest.fn(), ownsLiveStore: jest.fn() };
+    const say = (text, parent = null) => ({
+      type: 'assistant', parent_tool_use_id: parent,
+      message: { content: [{ type: 'text', text }] },
+    });
+
+    test("is Claude's final reply, not every message of the run", async () => {
+      const { service } = load(am, {
+        messages: [
+          say('Looking at the open issues.'),
+          say('Checked 4 files, all fine.', 'toolu_check'),
+          say('Done: 2 issues labelled.'),
+          { type: 'result', subtype: 'success', result: 'Done: 2 issues labelled.' },
+        ],
+      });
+      const { output } = await service.runSinglePrompt({ cwd: home, prompt: 'x' });
+      expect(output).toBe('Done: 2 issues labelled.');
+    });
+
+    test("falls back to the main thread's messages, one paragraph each, without a subagent's", async () => {
+      const { service } = load(am, {
+        messages: [
+          say('First step done.'),
+          say('Subagent report.', 'toolu_sub'),
+          say('Second step done.'),
+          { type: 'result', subtype: 'success', result: '' },
+        ],
+      });
+      const { output } = await service.runSinglePrompt({ cwd: home, prompt: 'x' });
+      expect(output).toBe('First step done.\n\nSecond step done.');
+    });
   });
 });
 
