@@ -103,6 +103,16 @@ describe('the MCP tool (resources/mcp-servers/tools/terminal.js)', () => {
     expect(answer.topicNote).toMatch(/could not be told apart/);
   });
 
+  test('it says so when the caller pilots the session it opened, and says nothing otherwise', async () => {
+    const note = 'You pilot this session: its pilot_report calls come to you, and you are told when its work lands.';
+    const led = terminal.handle('terminal_create', { project: 'demo-app', mode: 'chat', callerTabId: 'tab-lead' });
+    await answerNextTrigger({ ok: true, tabId: 'tab-9', mode: 'chat', projectId: 'p1', topic: 'Checkout', pilotNote: note });
+    expect(JSON.parse((await led).content[0].text)).toMatchObject({ topic: 'Checkout', pilotNote: note });
+    const plain = terminal.handle('terminal_create', { project: 'demo-app', mode: 'chat', callerTabId: 'tab-lead' });
+    await answerNextTrigger({ ok: true, tabId: 'tab-10', mode: 'chat', projectId: 'p1', topic: 'Checkout' });
+    expect(JSON.parse((await plain).content[0].text)).not.toHaveProperty('pilotNote');
+  });
+
   test('a terminal tab takes a name, but a first message or a ticket is refused before anything opens', async () => {
     const named = terminal.handle('terminal_create', { project: 'demo-app', name: 'Server' });
     expect(await answerNextTrigger({ ok: true, tabId: 'tab-9', mode: 'terminal', projectId: 'p1' })).toMatchObject({ mode: 'terminal', name: 'Server' });

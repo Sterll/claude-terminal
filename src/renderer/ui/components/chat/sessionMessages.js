@@ -22,8 +22,10 @@
  * When the sender pilots the receiver's topic (the session that plans it,
  * terminal/topics.js), the frame says so, `sender="pilot"` before the rest:
  * the session reading it takes it as its topic's plan speaking, not as one
- * more session's request, and the chat labels it the same way. Every other
- * message carries no `sender` at all.
+ * more session's request, and the chat labels it the same way. So does a
+ * session of that topic writing to a session it opened there and leads
+ * (topics.js leads), while the topic has a pilot: for that session, it is
+ * the pilot. Every other message carries no `sender` at all.
  *
  * The chat draws it apart from the user's prompts, live and on replay: a
  * tinted frame with a rule on the left, an arrow coming in, who sent it, the
@@ -36,6 +38,8 @@
  */
 
 'use strict';
+
+const { hasPilot, leads } = require('../terminal/topics');
 
 const TAG = 'session-message';
 
@@ -129,28 +133,36 @@ function framed(text, who = {}) {
 }
 
 /**
- * Whether the tab `from` pilots the topic the tab `to` is in: its topic's
- * pilot (`topicRole`, terminal/topics.js), writing to a tab of that topic.
+ * Whether the tab `from` pilots the tab `to`, writing to a tab of its own
+ * topic: it is that topic's pilot (`topicRole`, terminal/topics.js), or the
+ * session of the topic that opened `to` there and leads it, while the topic
+ * has a pilot (topics.js leads, hasPilot). The second needs the open tabs;
+ * without them, only the topic's pilot counts.
  * @param {{ data?: Object }|null} from
  * @param {{ data?: Object }|null} to
+ * @param {Map<string|number, Object>|null} [terminals] the open tabs
  */
-function pilotsTopicOf(from, to) {
+function pilotsTopicOf(from, to, terminals = null) {
   const topicId = to?.data?.topic?.id;
-  return !!topicId && from?.data?.topicRole === 'pilot' && from.data.topic?.id === topicId;
+  if (!topicId || from?.data?.topic?.id !== topicId) return false;
+  if (from.data.topicRole === 'pilot') return true;
+  return hasPilot(terminals, topicId) && leads(from.data, to.data);
 }
 
 /**
  * What a session sends a tab over MCP, as that tab receives it: framed for a
  * chat tab, as typed for a terminal.
  * @param {string} content what the agent wrote
- * @param {{ to?: { data?: { mode?: string, topic?: Object } }|null, from?: { data?: { name?: string, topic?: Object, topicRole?: string } }|null, fromTabId?: string|null }} tabs
- *   the receiving tab, and the sending one when the call was stamped and it is still open
+ * @param {{ to?: { data?: { mode?: string, topic?: Object, ledBy?: Object } }|null, from?: { data?: { name?: string, topic?: Object, topicRole?: string } }|null, fromTabId?: string|null, terminals?: Map<string|number, Object>|null }} tabs
+ *   the receiving tab, the sending one when the call was stamped and it is
+ *   still open, and the open tabs, which say whether the sender leads the
+ *   receiver (pilotsTopicOf)
  * @returns {string}
  */
-function messageForTab(content, { to = null, from = null, fromTabId = null } = {}) {
+function messageForTab(content, { to = null, from = null, fromTabId = null, terminals = null } = {}) {
   const text = String(content ?? '');
   if (to?.data?.mode !== 'chat') return text;
-  return framed(text, { from: from?.data?.name || '', tab: from && fromTabId ? fromTabId : '', pilot: pilotsTopicOf(from, to) });
+  return framed(text, { from: from?.data?.name || '', tab: from && fromTabId ? fromTabId : '', pilot: pilotsTopicOf(from, to, terminals) });
 }
 
 /**

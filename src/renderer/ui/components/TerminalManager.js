@@ -1840,6 +1840,7 @@ class TerminalManager extends BaseComponent {
       delete tab.dataset.topicColor;
       const topic = topicOf(tab);
       this._markPilot(tab, !!topic && getTerminal(this._resolveTabId(tab.dataset.id))?.topicRole === 'pilot');
+      this._markLed(tab, topic ? this._leadName(this._resolveTabId(tab.dataset.id)) : null);
       if (topic) {
         tab.classList.add('in-topic');
         tab.dataset.topicColor = topic.color || '';
@@ -2191,6 +2192,46 @@ class TerminalManager extends BaseComponent {
   }
 
   /**
+   * The name of the session that leads a tab in its topic (topics.js leadOf),
+   * or null when the topic's pilot leads it, as it leads every other session.
+   */
+  _leadName(id) {
+    const all = terminalsState.get().terminals;
+    const leadId = tabTopics.leadOf(all, id);
+    if (leadId == null) return null;
+    return getTerminal(leadId)?.name || tabTopics.normalizeLedBy(getTerminal(id)?.ledBy)?.name || '';
+  }
+
+  /**
+   * Mark a tab another session of its topic leads: a small arrow before its
+   * name (terminal.css), and which session in its tooltip and for assistive
+   * tech. Unmarked once its lead closes or leaves the topic, or the topic
+   * loses its pilot: the topic's pilot leads it again.
+   */
+  _markLed(tab, leadName) {
+    let mark = tab.querySelector('.tab-led-mark');
+    if (leadName == null) {
+      if (!mark) return;
+      mark.remove();
+      tab.classList.remove('topic-led');
+      // A pilot is never led: its own description stays.
+      if (!tab.classList.contains('topic-pilot')) tab.removeAttribute('aria-description');
+      return;
+    }
+    const label = t('topics.ledBy', { name: leadName });
+    if (!mark) {
+      mark = document.createElement('span');
+      mark.className = 'tab-led-mark';
+      mark.setAttribute('aria-hidden', 'true');
+      mark.textContent = '\u21b3';
+      tab.querySelector('.tab-name')?.before(mark);
+    }
+    tab.classList.add('topic-led');
+    if (mark.title !== label) mark.title = label;
+    tab.setAttribute('aria-description', label);
+  }
+
+  /**
    * Make a tab its topic's pilot. One per topic: the previous pilot stops
    * piloting (_dropPilot), under the name it has.
    *
@@ -2276,9 +2317,12 @@ class TerminalManager extends BaseComponent {
    * Put back what a saved tab held as its topic's pilot: the role, and the
    * reports still waiting on its card (services/PilotReports.js). And for a
    * session opened for a ticket, the ticket it works on, which its pilot's
-   * Tickets tab and its reports read (services/TicketSessions.js).
+   * Tickets tab and its reports read (services/TicketSessions.js). And for a
+   * session another session of its topic opened, that one, which leads it
+   * again once restored too: found by its conversation, since both tabs have
+   * new tab ids (topics.js leadOf).
    * @param {string|number} id the restored tab
-   * @param {{ topic?: Object, topicRole?: string, pilotReports?: Array, ticketRef?: string, ticketConnectionId?: string }} saved its saved entry
+   * @param {{ topic?: Object, topicRole?: string, pilotReports?: Array, ticketRef?: string, ticketConnectionId?: string, ledBy?: Object }} saved its saved entry
    */
   restorePilot(id, saved) {
     if (!saved || !getTerminal(id)) return;
@@ -2287,6 +2331,12 @@ class TerminalManager extends BaseComponent {
     }
     if (Array.isArray(saved.pilotReports) && saved.pilotReports.length) updateTerminal(id, { pilotReports: saved.pilotReports });
     if (typeof saved.ticketRef === 'string' && saved.ticketRef) updateTerminal(id, { ticketRef: saved.ticketRef, ticketConnectionId: saved.ticketConnectionId || null });
+    const ledBy = saved.topic && saved.topicRole !== 'pilot' ? tabTopics.normalizeLedBy(saved.ledBy) : null;
+    if (ledBy) {
+      updateTerminal(id, { ledBy });
+      // Its row was drawn as it joined its topic, before it had a lead to mark.
+      this._refreshTopicGroups();
+    }
   }
 
   /** A topic's pilot tab id, or null. */
@@ -3197,8 +3247,12 @@ class TerminalManager extends BaseComponent {
     // A session opened inside a topic: create it, then file it. Every creation
     // path below returns the tab id, so the topic is set in one place.
     if (options.topic) {
-      const { topic, ...rest } = options;
+      const { topic, ledBy, ...rest } = options;
       const id = await this.createTerminal(project, rest);
+      // Led by the session of the topic that opened it (topics.js leadOf):
+      // recorded before it joins, so its row is drawn with it marked.
+      const by = tabTopics.normalizeLedBy(ledBy);
+      if (id != null && by) updateTerminal(id, { ledBy: by });
       if (id != null) this.setTabTopic(id, topic);
       return id;
     }
@@ -4364,7 +4418,9 @@ class TerminalManager extends BaseComponent {
       // A pilot's role, and whether its name lock is piloting's, so a resume
       // can give both back (_restoreSessionTopic).
       const pilot = termData.topicRole === 'pilot' ? { role: 'pilot', ...(termData.pilotNameLock ? { nameLock: true } : {}) } : {};
-      topics[sessionId] = { topic, ...pilot, at: Date.now() };
+      // And the session of the topic that leads it (topics.js leadOf).
+      const ledBy = tabTopics.normalizeLedBy(termData.ledBy);
+      topics[sessionId] = { topic, ...pilot, ...(ledBy ? { ledBy } : {}), at: Date.now() };
       // Bounded: the oldest go first.
       const ids = Object.keys(topics);
       if (ids.length > SESSION_TOPICS_MAX) {
@@ -4400,8 +4456,8 @@ class TerminalManager extends BaseComponent {
 
   /**
    * A resumed conversation goes back to its topic: the topic as it stands now
-   * if still open (renamed or recoloured since), else as it was, and its pilot
-   * again when the topic has none.
+   * if still open (renamed or recoloured since), else as it was, its pilot
+   * again when the topic has none, and under the session that led it there.
    */
   async _restoreSessionTopic(id, sessionId) {
     const entry = (await this._loadSessionTopics())?.[sessionId];
@@ -4414,6 +4470,9 @@ class TerminalManager extends BaseComponent {
     if (entry.role === 'pilot' && this.pilotOf(topic.id) == null && this.setTopicPilot(id) && entry.nameLock) {
       updateTerminal(id, { pilotNameLock: true });
     }
+    // Led again by its lead, once that one is open in the topic (topics.js leadOf).
+    const ledBy = getTerminal(id).topicRole === 'pilot' ? null : tabTopics.normalizeLedBy(entry.ledBy);
+    if (ledBy) updateTerminal(id, { ledBy });
     return true;
   }
 

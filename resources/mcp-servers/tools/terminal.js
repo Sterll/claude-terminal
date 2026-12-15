@@ -256,6 +256,9 @@ async function handle(name, args) {
           ...(typeof resp.skipPermissions === 'boolean' ? { skipPermissions: resp.skipPermissions } : {}),
           topic: resp.topic || null,
           ...(resp.topicNote ? { topicNote: resp.topicNote } : {}),
+          // The caller pilots the new session (it opened it in its topic):
+          // the session's reports come to it.
+          ...(resp.pilotNote ? { pilotNote: resp.pilotNote } : {}),
           ...(resp.ticket ? { ticket: resp.ticket } : {}),
           ...(resp.ticketNote ? { ticketNote: resp.ticketNote } : {}),
         }, null, 2));

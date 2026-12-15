@@ -668,6 +668,20 @@ describe('TerminalManager tab topics', () => {
       expect(await manager._restoreSessionTopic('t2', 'unknown')).toBe(false);
     });
 
+    test('a session another session of its topic leads keeps its lead across a close and a resume', async () => {
+      jest.spyOn(require('../../src/renderer/utils/fs-async'), 'atomicWrite').mockResolvedValue();
+      manager._topicsCache = {};
+      const lead = { tabId: 'tab-design', sessionId: 'sess-design', name: 'Design pass' };
+      seedTab('t1', { mode: 'chat', claudeSessionId: 'sess-1', ledBy: lead });
+      manager.setTabTopic('t1', A);
+      manager.closeTerminal('t1');
+      await new Promise((r) => setTimeout(r, 0));
+      expect(manager._topicsCache['sess-1'].ledBy).toEqual(lead);
+      seedTab('t2', { mode: 'chat' });
+      expect(await manager._restoreSessionTopic('t2', 'sess-1')).toBe(true);
+      expect(state.getTerminal('t2').ledBy).toEqual(lead);
+    });
+
     test('resumeSession puts the resumed tab back in its topic', async () => {
       manager._topicsCache = { 'sess-9': { topic: { ...B, color: 'red' }, at: 1 } };
       jest.spyOn(manager, '_resumeSessionTab').mockImplementation(() => {
@@ -1240,6 +1254,26 @@ describe('TerminalManager tab topics', () => {
       expect(state.getTerminal('t2').topicRole).toBeUndefined();
     });
 
+    test('a session another session of its topic opened comes back led by it, found by its conversation', () => {
+      // Saved before the restart, when the lead's tab had another id.
+      const lead = { tabId: 'tab-before', sessionId: 'sess-design', name: 'Design pass' };
+      seedTab('t0', { name: 'Auth' });
+      manager.setTabTopic('t0', A, { restore: true });
+      manager.restorePilot('t0', { topic: A, topicRole: 'pilot' });
+      seedTab('t1', { name: 'Design pass', claudeSessionId: 'sess-design' });
+      manager.setTabTopic('t1', A, { restore: true });
+      manager.restorePilot('t1', { topic: A });
+      seedTab('t2', { name: 'Mockups' });
+      manager.setTabTopic('t2', A, { restore: true });
+      manager.restorePilot('t2', { topic: A, ledBy: lead });
+      expect(state.getTerminal('t2').ledBy).toEqual(lead);
+      expect(topics.leadOf(state.terminalsState.get().terminals, 't2')).toBe('t1');
+      // Outside a topic, or as its pilot, a tab is led by nobody.
+      seedTab('t3');
+      manager.restorePilot('t3', { ledBy: lead });
+      expect(state.getTerminal('t3').ledBy).toBeUndefined();
+    });
+
     test("renaming the topic renames its pilot, unless the user has named it otherwise since", () => {
       seedTab('t1'); seedTab('t2', { name: 'Login form' });
       manager.setTabTopic('t1', A);
@@ -1375,6 +1409,60 @@ describe('TerminalManager tab topics', () => {
       expect(state.getTerminal('t3')).toMatchObject({ topicRole: 'pilot', pilotNameLock: true });
       manager.stopPiloting('t3');
       expect(state.getTerminal('t3')).toMatchObject({ name: 'Auth', nameCustom: false });
+    });
+  });
+
+  describe('a session another session of its topic leads (topics.js leadOf)', () => {
+    /** Auth: t1 its pilot, t2 a session of the topic, t3 the session t2 opened there. */
+    function led() {
+      seedTab('t1', { name: 'Auth plan', topic: A, topicRole: 'pilot' });
+      seedTab('t2', { name: 'Login form', topic: A, tabId: 'tab-2', claudeSessionId: 'sess-2' });
+      seedTab('t3', { name: 'Form tests', topic: A, ledBy: { tabId: 'tab-2', sessionId: 'sess-2', name: 'Login form' } });
+      manager._refreshTopicGroups();
+    }
+    const mark = (id) => tabEl(id).querySelector('.tab-led-mark');
+
+    test('says so on its tab: an arrow before its name, its lead in the tooltip and to assistive tech', () => {
+      led();
+      expect(tabEl('t3').classList.contains('topic-led')).toBe(true);
+      expect(mark('t3').nextElementSibling).toBe(tabEl('t3').querySelector('.tab-name'));
+      expect(mark('t3').title).toMatch(/^Led by Login form/);
+      expect(tabEl('t3').getAttribute('aria-description')).toBe(mark('t3').title);
+      // The topic's pilot leads the rest: unmarked.
+      expect(mark('t2')).toBeNull();
+      expect(mark('t1')).toBeNull();
+      expect(tabEl('t1').getAttribute('aria-description')).toContain('Pilot session');
+    });
+
+    test('drawn once, whatever redraws the bar, and named as its lead is now', () => {
+      led();
+      state.updateTerminal('t2', { name: 'Login v2' });
+      manager._refreshTopicGroups();
+      expect(tabEl('t3').querySelectorAll('.tab-led-mark')).toHaveLength(1);
+      expect(mark('t3').title).toMatch(/^Led by Login v2/);
+    });
+
+    test('unmarked once its lead leaves the topic, or the topic loses its pilot', () => {
+      led();
+      manager.setTabTopic('t2', B);
+      expect(mark('t3')).toBeNull();
+      expect(tabEl('t3').classList.contains('topic-led')).toBe(false);
+      expect(tabEl('t3').hasAttribute('aria-description')).toBe(false);
+
+      manager.setTabTopic('t2', A);
+      expect(mark('t3')).not.toBeNull();
+      manager.stopPiloting('t1');
+      expect(mark('t3')).toBeNull();
+    });
+
+    test('marked again as it comes back after a restart, its lead found by its conversation', () => {
+      seedTab('t1', { name: 'Auth plan', topic: A, topicRole: 'pilot' });
+      seedTab('t2', { name: 'Login form', topic: A, tabId: 'tab-2-new', claudeSessionId: 'sess-2' });
+      seedTab('t3', { name: 'Form tests', topic: A });
+      manager._refreshTopicGroups();
+      expect(mark('t3')).toBeNull();
+      manager.restorePilot('t3', { topic: A, ledBy: { tabId: 'tab-2', sessionId: 'sess-2', name: 'Login form' } });
+      expect(mark('t3').title).toMatch(/^Led by Login form/);
     });
   });
 

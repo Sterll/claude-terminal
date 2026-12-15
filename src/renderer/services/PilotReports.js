@@ -39,6 +39,20 @@
  * for (`topic`): the report goes to that topic's pilot. A relaunched session
  * often knows its pilot without having been filed in its topic.
  *
+ * A session opened by another session of its topic, not its pilot, has a
+ * lead (terminal/topics.js leadOf): the session that briefed it hears when
+ * its work lands or waits on it, done and ready, and the topic's pilot never
+ * heard of that work. Only those two (reportsToLead, TO_LEAD): its questions
+ * and the work it finds still go to the topic's pilot, which holds the plan
+ * and where the user decides about found work, so a lead does not become a
+ * second pilot the user never chose, and a question about the plan does not
+ * stop at a session that cannot answer it. Once the topic's pilot gives the
+ * session work of its own, the end of it goes to the topic's pilot too
+ * (`yielded`, topics.js ledByAfterMessage). A lead that closed or left the
+ * topic hands its sessions back to the topic's pilot, and in a topic without
+ * a pilot nobody leads anybody. What a lead is sent says it is one
+ * (`toLead`, messageFor): the topic's plan is not its to hold.
+ *
  * A report whose pilot left meanwhile stays on the session that made it, as a
  * card, where the user still meets it.
  *
@@ -87,6 +101,7 @@ const { t } = require('../i18n');
 const { formatReport } = require('../ui/components/chat/relayedReports');
 const { parseMessages } = require('../ui/components/chat/sessionMessages');
 const { makeHold } = require('../ui/components/terminal/sessionHold');
+const { reportsToLead } = require('../ui/components/terminal/topics');
 
 const api = () => window.electron_api;
 const TM = () => require('../ui/components/TerminalManager');
@@ -107,6 +122,13 @@ const MAX_DETAILS = 4000;
 
 /** The kinds that go straight to the pilot, without the user deciding first. */
 const STRAIGHT = new Set(['done', 'ready', 'question']);
+
+/**
+ * The kinds a session's lead hears instead of the topic's pilot: its work
+ * landed or waits on it. A question about the plan and found work go to the
+ * topic's pilot whatever the session's lead.
+ */
+const TO_LEAD = new Set(['done', 'ready']);
 const KINDS = new Set(['report', ...STRAIGHT]);
 
 const cut = (s, n) => {
@@ -128,14 +150,19 @@ function withReport(list, entry) {
 
 /**
  * Whether a tab is a session of a topic with a pilot (the pilot aside), and
- * which pilot.
+ * which pilot hears its report of `kind`: for a done or ready one, the
+ * session that leads it (terminal/topics.js reportsToLead), else the topic's.
+ * Without a kind, the one that would hear its done report.
+ * @param {any} id
+ * @param {{ kind?: string|null }} [opts]
  * @returns {{ pilotId: any, pilotTd: Object }|null}
  */
-function childOf(id) {
-  const { getTerminal } = terminals();
+function childOf(id, { kind = null } = {}) {
+  const { getTerminal, terminalsState } = terminals();
   const td = getTerminal(id);
   if (!td?.topic?.id || td.topicRole === 'pilot') return null;
-  const pilotId = TM().pilotOf(td.topic.id);
+  const leadId = kind == null || TO_LEAD.has(kind) ? reportsToLead(terminalsState.get().terminals, id) : null;
+  const pilotId = leadId ?? TM().pilotOf(td.topic.id);
   if (pilotId == null || String(pilotId) === String(id)) return null;
   const pilotTd = getTerminal(pilotId);
   return pilotTd ? { pilotId, pilotTd } : null;
@@ -158,11 +185,12 @@ function pilotNamed(topicName, id) {
 }
 
 /**
- * The pilot a tab reports to: its topic's, or for a tab outside any topic,
- * the pilot of the topic its report names.
+ * The pilot a tab's report of `kind` goes to: its lead's or its topic's
+ * (childOf), or for a tab outside any topic, the pilot of the topic its
+ * report names.
  */
-function pilotFor(found, topicName) {
-  return childOf(found.id) || (found.data?.topic?.id ? null : pilotNamed(topicName, found.id));
+function pilotFor(found, topicName, kind = null) {
+  return childOf(found.id, { kind }) || (found.data?.topic?.id ? null : pilotNamed(topicName, found.id));
 }
 
 /** A session still at work: a turn running or starting, a prompt open, a background task. */
@@ -197,18 +225,19 @@ function wakesItself(td) {
 }
 
 /**
- * Main's question, for the tab its stable id names: `{ pilot }` (the
- * pilot's name), or null when it has none to report to.
+ * Main's question, for the tab its stable id names: `{ pilot }` (the name of
+ * the pilot its report of `kind` goes to, pilotFor), or null when it has none
+ * to report to.
  *
  * A session of the topic also says whether it owes its pilot a word
  * (`owes`) and whether something will wake it (`woken`): main sends a turn
  * that ends owing that word back once, to report. One outside the topic,
  * reporting to the topic it names, owes it nothing.
  */
-function answerFor(tabId, { topic = null } = {}) {
+function answerFor(tabId, { topic = null, kind = null } = {}) {
   const found = terminals().getTerminalByTabId(tabId);
   if (!found) return null;
-  const child = pilotFor(found, topic);
+  const child = pilotFor(found, topic, kind);
   if (!child) return null;
   const td = found.data;
   const own = !!td?.topic?.id;
@@ -313,10 +342,10 @@ function deliver({ tabId, report } = {}) {
   const { getTerminalByTabId, getTerminal, updateTerminal } = terminals();
   const found = getTerminalByTabId(tabId);
   if (!found || !report) return null;
-  const child = pilotFor(found, report.topic);
+  const kind = KINDS.has(report.kind) ? report.kind : 'report';
+  const child = pilotFor(found, report.topic, kind);
   const targetId = child ? child.pilotId : found.id;
   const target = getTerminal(targetId);
-  const kind = KINDS.has(report.kind) ? report.kind : 'report';
   const entry = {
     id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     at: Date.now(),
@@ -333,6 +362,8 @@ function deliver({ tabId, report } = {}) {
       ...(found.data.ticketRef ? { ticket: keyOf(found.data.ticketRef), connectionId: found.data.ticketConnectionId || null } : {}),
       projectId: found.data.parentProjectId || found.data.project?.id || null,
     },
+    // Sent to the session's lead, not to the topic's pilot: told as such.
+    ...(child && target?.topicRole !== 'pilot' ? { toLead: true } : {}),
   };
   // A question sent up: the session waits for the pilot's answer, however the
   // pilot gets it (a message, or a card when it cannot take one now). Its tab
@@ -429,7 +460,13 @@ function messageFor(entry, { ticket = false } = {}) {
   if (entry.prs?.length) lines.push(`PR: ${entry.prs.join(' ')}`);
   if (entry.proof) lines.push(`Proof: ${entry.proof}`);
   if (entry.details) lines.push(entry.details);
-  if (entry.kind === 'done') {
+  if (entry.kind === 'done' && entry.toLead) {
+    // To the session that briefed it, which holds no plan of the topic's: it
+    // carries on with its own part, and reports that to its own pilot.
+    lines.push('Check it against the brief you gave it and send it its next step if it has one; report your own part to your pilot once it is all in. Its full account (checks, review, logs) stays in its tab.');
+  } else if (entry.kind === 'ready' && entry.toLead) {
+    lines.push('It waits on you: review or merge it if your own brief gives you that, else report it to your pilot with pilot_report, then send it its next step with tab_send. Its full account stays in its tab.');
+  } else if (entry.kind === 'done') {
     // Sent without the user: the pilot carries on with the plan it holds, and
     // what is the user's call stays the user's.
     lines.push('Check it against the topic\'s plan and start what comes next; ask the user only what is theirs to decide. Its full account (checks, review, logs) stays in its tab.');
@@ -736,9 +773,9 @@ function init() {
   const chat = api()?.chat;
   if (_wired || !chat?.onPilotChildQuery || !chat.onPilotReport) return;
   _wired = true;
-  chat.onPilotChildQuery(({ requestId, tabId, topic } = {}) => {
+  chat.onPilotChildQuery(({ requestId, tabId, topic, kind } = {}) => {
     let child = null;
-    try { child = answerFor(tabId, { topic }); } catch (e) { console.error('[PilotReports] child query failed:', e); }
+    try { child = answerFor(tabId, { topic, kind }); } catch (e) { console.error('[PilotReports] child query failed:', e); }
     chat.answerPilotChild({ requestId, child });
   });
   chat.onPilotReport((data) => {
