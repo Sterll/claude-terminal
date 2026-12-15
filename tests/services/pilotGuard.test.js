@@ -66,8 +66,10 @@ describe('pilot_report', () => {
   test('with ready: filed as ready, links and proof apart; the tool tells the session to end its turn and wait', async () => {
     // A part ready but not landed, that waits on the pilot: "done" meant
     // merged, so a session told not to merge had nothing to report with.
-    const { pre, emitted } = setup();
+    const { pre, emitted, askChild } = setup();
     const res = await pre(REPORT_TOOL, { title: 'PR 87 is ready', details: 'Not merged, as the brief says.', ready: true, prs: ['https://github.com/acme/web/pull/87'], proof: 'head 4f1c2a9, 15 checks green' });
+    // Asked by kind: a ready one goes to the session's lead, when it has one.
+    expect(askChild).toHaveBeenCalledWith('t-12', { kind: 'ready' });
     expect(emitted).toEqual([{ tabId: 't-12', report: { kind: 'ready', title: 'PR 87 is ready', details: 'Not merged, as the brief says.', prs: ['https://github.com/acme/web/pull/87'], proof: 'head 4f1c2a9, 15 checks green' } }]);
     const reply = await pilotTool.handle('pilot_report', res.hookSpecificOutput.updatedInput);
     expect(reply.isError).toBeUndefined();
@@ -77,8 +79,9 @@ describe('pilot_report', () => {
   });
 
   test('with done: the handoff, its pull requests and proof line apart from its details', async () => {
-    const { pre, emitted } = setup();
+    const { pre, emitted, askChild } = setup();
     const res = await pre(REPORT_TOOL, { title: 'Export v2 deployed', details: 'Unblocks the import.', done: true, prs: ['https://github.com/acme/web/pull/41', '', 7], proof: 'merge 1a2b3c4, deploy run 1234 green' });
+    expect(askChild).toHaveBeenCalledWith('t-12', { kind: 'done' });
     expect(emitted).toEqual([{ tabId: 't-12', report: { kind: 'done', title: 'Export v2 deployed', details: 'Unblocks the import.', prs: ['https://github.com/acme/web/pull/41'], proof: 'merge 1a2b3c4, deploy run 1234 green' } }]);
     const reply = await pilotTool.handle('pilot_report', res.hookSpecificOutput.updatedInput);
     expect(reply.content[0].text).toContain('takes the next step from here');
@@ -97,7 +100,7 @@ describe('pilot_report', () => {
   test('naming a topic: the name goes with the question and the report', async () => {
     const { pre, emitted, askChild } = setup({ child: { pilot: 'Billing revamp' } });
     await pre(REPORT_TOOL, { title: 'Nightly export never ran', details: 'staging, run 41', topic: 'Billing revamp' });
-    expect(askChild).toHaveBeenCalledWith('t-12', { topic: 'Billing revamp' });
+    expect(askChild).toHaveBeenCalledWith('t-12', { topic: 'Billing revamp', kind: 'report' });
     expect(emitted[0].report.topic).toBe('Billing revamp');
   });
 
@@ -154,7 +157,7 @@ describe('a ticket a topic\'s session files', () => {
   test('is the pilot\'s call: refused, and sent to the pilot as found work', async () => {
     const { hooks, emitted, askChild } = setup();
     const res = await file(hooks, LINEAR, { title: 'Retry banner hides the error code', description: 'Seen while testing the checkout flow.', team: 'Web' });
-    expect(askChild).toHaveBeenCalledWith('t-12');
+    expect(askChild).toHaveBeenCalledWith('t-12', { kind: 'report' });
     expect(res.hookSpecificOutput).toMatchObject({ hookEventName: 'PreToolUse', permissionDecision: 'deny' });
     expect(res.hookSpecificOutput.permissionDecisionReason).toMatch(/decided at the pilot session \(Checkout plan\)/);
     expect(res.hookSpecificOutput.permissionDecisionReason).toMatch(/do not file it again/);
@@ -287,7 +290,7 @@ describe('a question for the user, sent through the pilot', () => {
     await pre(REPORT_TOOL, { ...QUESTION, topic: 'Mobile app' });
     askChild.mockClear();
     const res = await askHook(hooks)(ASK);
-    expect(askChild).toHaveBeenCalledWith('t-12', { topic: 'Mobile app' });
+    expect(askChild).toHaveBeenCalledWith('t-12', { topic: 'Mobile app', kind: 'question' });
     expect(res.hookSpecificOutput.permissionDecision).toBe('deny');
   });
 });

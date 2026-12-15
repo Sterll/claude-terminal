@@ -26,9 +26,13 @@
  * user makes one: a topic is a group of tabs first, and most have no pilot.
  *
  * In a topic that has a pilot, a session that opens sessions of its own there
- * leads them (`termData.ledBy` on each, leadOf): it briefed them, so they
- * report to it rather than to the topic's pilot, which never heard of them.
- * A lead that closed or left the topic hands them back to the topic's pilot.
+ * leads them (`termData.ledBy` on each, leadOf): it briefed them, so it hears
+ * when their work lands or waits on it (reportsToLead), where the topic's
+ * pilot never heard of that work. Only that: their questions and the work
+ * they find still go to the topic's pilot, which holds the plan and where the
+ * user decides. Once the topic's pilot gives one of them work of its own, it
+ * hears that work's end itself (ledByAfterMessage). A lead that closed or
+ * left the topic hands them back to the topic's pilot.
  *
  * Pure: no DOM, no state module, so the rules are testable on their own.
  */
@@ -162,22 +166,30 @@ function hasPilot(terminals, topicId) {
 /**
  * A session's lead, as a tab stores it (`termData.ledBy`): the session of its
  * topic that opened it and gave it its brief, when that session is not the
- * topic's pilot. The child reports to its lead (services/PilotReports.js),
- * and what its lead sends it is framed as its pilot's
- * (chat/sessionMessages.js).
+ * topic's pilot. The child tells its lead when its work lands or waits on
+ * it (reportsToLead, services/PilotReports.js), and what its lead sends it is
+ * framed as its pilot's (chat/sessionMessages.js).
  *
  * Both of the lead's ids are kept: its tab id names it while the app runs,
  * and its conversation's id names it after a restart, when every tab is
  * given a new tab id. The name is only for what a reader is told.
+ * `yielded`: the topic's pilot wrote to the session after its lead did, so
+ * the end of its work goes to the topic's pilot until its lead writes again
+ * (ledByAfterMessage).
  * @param {*} raw
- * @returns {{ tabId: string|null, sessionId: string|null, name: string }|null}
+ * @returns {{ tabId: string|null, sessionId: string|null, name: string, yielded?: true }|null}
  */
 function normalizeLedBy(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const tabId = typeof raw.tabId === 'string' && raw.tabId ? raw.tabId : null;
   const sessionId = typeof raw.sessionId === 'string' && raw.sessionId ? raw.sessionId : null;
   if (!tabId && !sessionId) return null;
-  return { tabId, sessionId, name: typeof raw.name === 'string' ? raw.name.slice(0, NAME_MAX) : '' };
+  return {
+    tabId,
+    sessionId,
+    name: typeof raw.name === 'string' ? raw.name.slice(0, NAME_MAX) : '',
+    ...(raw.yielded === true ? { yielded: true } : {}),
+  };
 }
 
 /** What a child keeps of the session that leads it. */
@@ -221,13 +233,57 @@ function leadOf(terminals, id) {
 }
 
 /**
+ * The tab that hears when a session's work lands or waits on it (a done or
+ * ready report, services/PilotReports.js) instead of the topic's pilot, or
+ * null: the session's lead (leadOf), unless the topic's pilot gave it work
+ * since its lead last wrote to it (`yielded`). The lead briefed that work and
+ * waits on it; work the topic's pilot handed out is the pilot's to hear of.
+ * @param {Map<string|number, Object>} terminals
+ * @param {string|number} id
+ * @returns {string|number|null}
+ */
+function reportsToLead(terminals, id) {
+  const leadId = leadOf(terminals, id);
+  if (leadId == null) return null;
+  const td = [...terminals.entries()].find(([tabId]) => String(tabId) === String(id))?.[1];
+  return normalizeLedBy(td?.ledBy)?.yielded ? null : leadId;
+}
+
+/**
+ * What a session's `ledBy` becomes once `fromTd` wrote to it, or undefined
+ * when it stays as it is. The topic's pilot writing to it hands the end of
+ * its work to the topic's pilot (`yielded`): it gave the session work its lead
+ * never heard of. Its lead writing again takes it back. The topic's pilot
+ * answering a question the session sent it up (the session on hold for it,
+ * terminal/sessionHold.js) gives it no new work, so it changes nothing: read
+ * the hold before the message lifts it.
+ * @param {Object|null|undefined} fromTd the sending tab
+ * @param {Object|null|undefined} toTd the receiving tab, as it is before the message
+ * @returns {{ tabId: string|null, sessionId: string|null, name: string, yielded?: true }|undefined}
+ */
+function ledByAfterMessage(fromTd, toTd) {
+  const by = normalizeLedBy(toTd?.ledBy);
+  if (!by || !fromTd || fromTd === toTd) return undefined;
+  const topicId = normalizeTopic(toTd.topic)?.id;
+  if (!topicId || normalizeTopic(fromTd.topic)?.id !== topicId) return undefined;
+  if (fromTd.topicRole === 'pilot') {
+    if (by.yielded || toTd.onHold?.kind === 'question') return undefined;
+    return { ...by, yielded: true };
+  }
+  if (!by.yielded || !leads(fromTd, toTd)) return undefined;
+  const { yielded, ...back } = by;
+  return back;
+}
+
+/**
  * What a session another one opens (the MCP `terminal_create` tool) records
  * of its lead, or null. A chat session of a topic that has a pilot, opening
  * a chat session in its own topic, leads it: it wrote its brief and waits on
- * its work, so the new session reports to it. Nothing is recorded when the
- * caller is the topic's pilot (it leads its topic's sessions anyway), when
- * the new session joins another topic or none, when the topic has no pilot,
- * or for a session in the terminal, which has no hook to report through.
+ * its work, so the new session tells it when that work lands or waits on
+ * it. Nothing is recorded when the caller is the topic's pilot (it leads its
+ * topic's sessions anyway), when the new session joins another topic or
+ * none, when the topic has no pilot, or for a session in the terminal, which
+ * has no hook to report through.
  * @param {Object|null|undefined} callerTd the calling tab
  * @param {Object|null} topic the topic the new session joins (topicForSpawn)
  * @param {string} mode the new session's: 'chat' or 'terminal'
@@ -476,6 +532,8 @@ module.exports = {
   ledByOf,
   leads,
   leadOf,
+  reportsToLead,
+  ledByAfterMessage,
   ledByForSpawn,
   openReports,
   sessionState,

@@ -1412,6 +1412,60 @@ describe('TerminalManager tab topics', () => {
     });
   });
 
+  describe('a session another session of its topic leads (topics.js leadOf)', () => {
+    /** Auth: t1 its pilot, t2 a session of the topic, t3 the session t2 opened there. */
+    function led() {
+      seedTab('t1', { name: 'Auth plan', topic: A, topicRole: 'pilot' });
+      seedTab('t2', { name: 'Login form', topic: A, tabId: 'tab-2', claudeSessionId: 'sess-2' });
+      seedTab('t3', { name: 'Form tests', topic: A, ledBy: { tabId: 'tab-2', sessionId: 'sess-2', name: 'Login form' } });
+      manager._refreshTopicGroups();
+    }
+    const mark = (id) => tabEl(id).querySelector('.tab-led-mark');
+
+    test('says so on its tab: an arrow before its name, its lead in the tooltip and to assistive tech', () => {
+      led();
+      expect(tabEl('t3').classList.contains('topic-led')).toBe(true);
+      expect(mark('t3').nextElementSibling).toBe(tabEl('t3').querySelector('.tab-name'));
+      expect(mark('t3').title).toMatch(/^Led by Login form/);
+      expect(tabEl('t3').getAttribute('aria-description')).toBe(mark('t3').title);
+      // The topic's pilot leads the rest: unmarked.
+      expect(mark('t2')).toBeNull();
+      expect(mark('t1')).toBeNull();
+      expect(tabEl('t1').getAttribute('aria-description')).toContain('Pilot session');
+    });
+
+    test('drawn once, whatever redraws the bar, and named as its lead is now', () => {
+      led();
+      state.updateTerminal('t2', { name: 'Login v2' });
+      manager._refreshTopicGroups();
+      expect(tabEl('t3').querySelectorAll('.tab-led-mark')).toHaveLength(1);
+      expect(mark('t3').title).toMatch(/^Led by Login v2/);
+    });
+
+    test('unmarked once its lead leaves the topic, or the topic loses its pilot', () => {
+      led();
+      manager.setTabTopic('t2', B);
+      expect(mark('t3')).toBeNull();
+      expect(tabEl('t3').classList.contains('topic-led')).toBe(false);
+      expect(tabEl('t3').hasAttribute('aria-description')).toBe(false);
+
+      manager.setTabTopic('t2', A);
+      expect(mark('t3')).not.toBeNull();
+      manager.stopPiloting('t1');
+      expect(mark('t3')).toBeNull();
+    });
+
+    test('marked again as it comes back after a restart, its lead found by its conversation', () => {
+      seedTab('t1', { name: 'Auth plan', topic: A, topicRole: 'pilot' });
+      seedTab('t2', { name: 'Login form', topic: A, tabId: 'tab-2-new', claudeSessionId: 'sess-2' });
+      seedTab('t3', { name: 'Form tests', topic: A });
+      manager._refreshTopicGroups();
+      expect(mark('t3')).toBeNull();
+      manager.restorePilot('t3', { topic: A, ledBy: { tabId: 'tab-2', sessionId: 'sess-2', name: 'Login form' } });
+      expect(mark('t3').title).toMatch(/^Led by Login form/);
+    });
+  });
+
   describe('stop piloting', () => {
     /** Auth: t1 its pilot, a chat named by the AI; t2 a session of the topic. */
     const seedPilot = (pilot = {}) => {

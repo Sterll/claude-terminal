@@ -1312,15 +1312,15 @@ class ChatService {
   }
 
   /**
-   * Ask the renderer whether a tab has a pilot to report to, and which: the
-   * pilot of its topic, or for a tab outside any topic, the pilot of the open
-   * topic named `topic`. Answered by `resolveChildQuery`; a renderer that
+   * Ask the renderer whether a tab has a pilot to report to, and which hears
+   * its report of `kind`: its lead or the pilot of its topic, or for a tab
+   * outside any topic, the pilot of the open topic named `topic`. Answered by `resolveChildQuery`; a renderer that
    * does not answer in time is a "no", so a hook never holds a session up.
    * A session of the topic also says whether it owes its pilot a word and
    * whether something will wake it (PilotGuard.owesReport).
    * @returns {Promise<{ pilot: string, owes?: true, woken?: true }|null>}
    */
-  _askChild(tabId, { timeoutMs = 3000, topic = null } = {}) {
+  _askChild(tabId, { timeoutMs = 3000, topic = null, kind = null } = {}) {
     if (!this.mainWindow || this.mainWindow.isDestroyed?.()) return Promise.resolve(null);
     const requestId = `child-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     return new Promise((resolve) => {
@@ -1339,7 +1339,7 @@ class ChatService {
           }
           : null);
       });
-      this._send('chat-pilot-child-query', { requestId, tabId, ...(topic ? { topic } : {}) });
+      this._send('chat-pilot-child-query', { requestId, tabId, ...(topic ? { topic } : {}), ...(kind ? { kind } : {}) });
     });
   }
 

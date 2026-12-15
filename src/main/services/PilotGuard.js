@@ -11,8 +11,9 @@
  * is asked in the session), or work it found outside its own (a bug, a
  * follow-up). The MCP server cannot tell which session called it; an SDK hook
  * on every chat session can. On `pilot_report` the hook asks the renderer,
- * which knows the topics, whether the tab has a pilot to report to (the
- * session of its topic that opened it and leads it, else its topic's, or
+ * which knows the topics, whether the tab has a pilot to report to, and which
+ * one hears a report of that kind (a done or ready one goes to the session of
+ * its topic that opened it and leads it, anything else to its topic's pilot;
  * for a session outside any topic, the pilot of the topic it names); if so
  * the report is handed to the renderer and the call goes through marked
  * delivered, so the tool can say where it went.
@@ -147,9 +148,10 @@ const deny = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', p
 
 /**
  * @param {object} deps
- * @param {(tabId: string, opts?: { topic?: string }) => Promise<{ pilot: string, owes?: true, woken?: true }|null>} deps.askChild
+ * @param {(tabId: string, opts?: { topic?: string, kind?: string }) => Promise<{ pilot: string, owes?: true, woken?: true }|null>} deps.askChild
  *   the renderer's answer: is this tab in a topic with a pilot (or, for a
- *   report naming one, is there an open topic of that name), and which pilot;
+ *   report naming one, is there an open topic of that name), and which pilot
+ *   hears its report of `kind`;
  *   for a session of the topic, whether it owes that pilot a word and whether
  *   something will wake it
  * @param {(report: { tabId: string, report: object }) => void} deps.emit hands a report to the renderer
@@ -193,10 +195,11 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
 
         // A session outside any topic may name the one it works for.
         const topic = typeof toolInput.topic === 'string' ? clip(toolInput.topic, 80) : '';
-        const child = await askChild(ctx.tabId, topic ? { topic } : undefined);
+        const kind = toolInput.done === true ? 'done' : toolInput.ready === true ? 'ready' : toolInput.question === true ? 'question' : 'report';
+        // Which pilot hears it depends on its kind: the tool names that one.
+        const child = await askChild(ctx.tabId, { ...(topic ? { topic } : {}), kind });
         // No pilot to report to: the tool itself says so.
         if (!child) return {};
-        const kind = toolInput.done === true ? 'done' : toolInput.ready === true ? 'ready' : toolInput.question === true ? 'question' : 'report';
         const title = clip(String(toolInput.title || ''), 200);
         // A done or ready report's links and proof line come apart from its
         // details, so the pilot gets them even when the details are cut short.
@@ -223,7 +226,7 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
         const open = ctx.tabId ? waiting.get(ctx.tabId) : null;
         if (!open) return {};
         // A pilot that left will relay nothing: the session asks for itself.
-        const child = await askChild(ctx.tabId, open.topic ? { topic: open.topic } : undefined);
+        const child = await askChild(ctx.tabId, { ...(open.topic ? { topic: open.topic } : {}), kind: open.kind });
         if (!child) {
           waiting.delete(ctx.tabId);
           return {};
@@ -250,7 +253,8 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
         const toolInput = input?.tool_input && typeof input.tool_input === 'object' ? input.tool_input : {};
         if (!ctx.tabId || !filesTicket(input?.tool_name, toolInput)) return {};
         if (answered.has(ctx.tabId)) return {};
-        const child = await askChild(ctx.tabId);
+        // Found work, which the topic's pilot decides: named after that one.
+        const child = await askChild(ctx.tabId, { kind: 'report' });
         if (!child) return {};
         // Each tracker names the fields its own way: the title and the body
         // are what the pilot's card needs.
