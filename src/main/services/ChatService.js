@@ -2121,9 +2121,22 @@ class ChatService {
         if (session) session.interrupting = false;
         this._rejectPendingPermissions(sessionId, 'Stream ended');
         if (session) session._streamEnded = true;
+        this._endBackgroundTasks(sessionId);
         this._emitEvent('session:closed', { sessionId });
       }
     }
+  }
+
+  /**
+   * The CLI process of this session is gone, and with it every background
+   * task it ran: nothing will ever announce their end. An empty live set
+   * settles them (backgroundTasks.state syncLive), as the registry already
+   * does at boot for tasks the file still shows as running. Without it a tab
+   * that moved on to a new session (an account switch, a handoff) kept a task
+   * "running" for good, and its dot said "still working" over a dated wait.
+   */
+  _endBackgroundTasks(sessionId) {
+    this._send('chat-background-tasks', { sessionId, tasks: [] });
   }
 
   /**
@@ -3082,6 +3095,7 @@ ${stderrLog || ''}`.toLowerCase();
     if (session.abortController) session.abortController.abort();
     if (session.queryStream?.close) session.queryStream.close();
     if (session.messageQueue) session.messageQueue.close();
+    this._endBackgroundTasks(sessionId);
     // Reject pending permissions for this session (wrap in try/catch
     // to prevent unhandled rejections if the SDK transport is gone)
     this._rejectPendingPermissions(sessionId, 'Session closed');
