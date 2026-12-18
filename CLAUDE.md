@@ -89,7 +89,7 @@ Electron Main Process (Node.js)
 ├── src/main/ipc/                    # 41 IPC files, 411 handlers total
 ├── src/main/services/               # 53 services
 ├── src/main/windows/                # 5 window managers
-├── src/main/utils/                  # 36 utilities
+├── src/main/utils/                  # 37 utilities
 ├── src/main/issue-trackers/         # Ticket provider adapters (*.tracker.js) + contract
 └── src/main/workflow-nodes/         # 31 workflow node types (*.node.js)
 
@@ -273,6 +273,7 @@ Remote UI (PWA for mobile)
 | `projectCreation.js` | Git init and web scaffolding for a new project, preserving an existing destination rather than overwriting it |
 | `secretBackups.js` | Finds the legacy plaintext secret backups earlier versions left behind and replaces them with verified encrypted copies. Recovery needs the original machine's keychain and writes to a separate, explicitly chosen file |
 | `git.js` | 20+ git operations via `execGit()`, `checkGitAvailable()` (a local `git --version`, asked once at startup so a fresh install hears that git is missing, with an Install Git toast and the same button in the Git tab's empty state), status parsing, safe.directory, 15s timeout, worktree support. `findNestedRepos()` lists the repositories one or two folders below a project folder that is not one itself (outermost only, dependencies and hidden folders skipped), each with its branch, drift and change count: a readdir walk locally, one request on a remote host. `execGitResult`, `spawnGit` and `execGitCallback` route an `ssh-remote://` path to its host over the command channel before the local `existsSync` bail-out, with the same result contracts and a new `disconnected` reason; read-only commands share a 2 s cache per host, dropped by any write. The local argv of every command is pinned by `tests/utils/gitLocalArgv.test.js` |
+| `mountPoints.js` | The mount points below a folder, read from the mount table (`/sbin/mount` on macOS, `/proc/self/mounts` on Linux) and never by touching them. A walk skips them: on a network share that stopped answering, such as OrbStack's NFS export at `~/OrbStack` in a home-folder project, even an `access()` waits for the server, and `findNestedRepos` doing that with `existsSync` froze the whole app. Reading the table can stall too (`/sbin/mount` took 14 s once with `~/OrbStack` hung), so it times out and answers `null`, which means "do not walk" |
 | `commitMessageGenerator.js` | AI commit via GitHub Models API (gpt-4o-mini), heuristic fallback |
 | `prDescriptionGenerator.js` | AI-generated PR descriptions |
 | `shell.js` | Shell utilities, PATH resolution (macOS/Linux) |

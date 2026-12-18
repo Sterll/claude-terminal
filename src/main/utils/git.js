@@ -6,6 +6,7 @@
 const { execFile, execFileSync, exec } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const mountPoints = require('./mountPoints');
 
 // Track all active git child processes for cleanup on app quit
 const _activeProcesses = new Set();
@@ -1323,8 +1324,19 @@ function _outermostRepos(relPaths) {
   return kept;
 }
 
+/** Whether `p` exists, without holding the main process while a slow disk answers. */
+function _pathExists(p) {
+  return fs.promises.access(p).then(() => true, () => false);
+}
+
 /** Relative paths (POSIX) of the folders under `root` holding a `.git`, up to the depth limit. */
 async function _findLocalNestedRepoDirs(root) {
+  // Another filesystem mounted inside the folder is not entered: on a network
+  // share that stopped answering (~/OrbStack in a home-folder project), even
+  // checking for its .git waits for the server, and froze the whole app.
+  const mounted = await mountPoints.mountPointsUnder(root);
+  // No mount table in time: something is already waiting on a server.
+  if (!mounted) return [];
   const found = [];
   let level = [''];
   for (let depth = 1; depth <= NESTED_REPO_MAX_DEPTH && level.length; depth++) {
@@ -1340,8 +1352,9 @@ async function _findLocalNestedRepoDirs(root) {
         // Symlinks and junctions are not followed: they can loop, or leave the project.
         if (!entry.isDirectory() || entry.name.startsWith('.') || NESTED_REPO_SKIP.has(entry.name)) continue;
         const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+        if (mounted.has(path.join(root, childRel))) continue;
         // A .git file is a worktree or a submodule checkout, still a repository.
-        if (fs.existsSync(path.join(root, childRel, '.git'))) found.push(childRel);
+        if (await _pathExists(path.join(root, childRel, '.git'))) found.push(childRel);
         else next.push(childRel);
       }
     }
@@ -1390,7 +1403,7 @@ async function findNestedRepos(projectPath) {
     return { ok: true, reason: null, repos };
   }
 
-  if (!fs.existsSync(projectPath)) return { ok: false, reason: 'nodir', error: GIT_FAILURE_MESSAGES.nodir, repos: [] };
+  if (!(await _pathExists(projectPath))) return { ok: false, reason: 'nodir', error: GIT_FAILURE_MESSAGES.nodir, repos: [] };
   const rels = _outermostRepos(await _findLocalNestedRepoDirs(projectPath));
   const repos = await Promise.all(rels.map(async (rel) => {
     const repoPath = path.join(projectPath, ...rel.split('/'));
