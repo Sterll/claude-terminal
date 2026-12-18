@@ -13,6 +13,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
 const git = require('../../src/main/utils/git');
+const mountPoints = require('../../src/main/utils/mountPoints');
 const remotePath = require('../../src/shared/remote-path');
 const { findSh, toShPath } = require('../helpers/fake-ssh');
 
@@ -92,6 +93,18 @@ const EXPECTED = [
 
 describeGit('findNestedRepos on a local folder', () => {
   let root;
+  let mountsUnder;
+
+  // The real mount table is read in its own test below. Here it is empty, so a
+  // machine with a hung network share (where /sbin/mount itself can stall past
+  // its timeout) cannot change what the walk finds.
+  beforeEach(() => {
+    mountsUnder = jest.spyOn(mountPoints, 'mountPointsUnder').mockResolvedValue(new Set());
+  });
+
+  afterEach(() => {
+    mountsUnder.mockRestore();
+  });
 
   beforeAll(() => {
     root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ct-nested-')));
@@ -112,6 +125,92 @@ describeGit('findNestedRepos on a local folder', () => {
 
   test('a missing folder is nodir, not an empty list that looks like an answer', async () => {
     expect(await git.findNestedRepos(path.join(root, 'gone'))).toMatchObject({ ok: false, reason: 'nodir', repos: [] });
+  });
+
+  // A home-folder project holds ~/OrbStack, an NFS share. When OrbStack stops
+  // answering, an access() inside it never returns: the walk must not look.
+  test('does not enter a filesystem mounted inside the folder', async () => {
+    const mounted = path.join(root, 'api');
+    mountsUnder.mockResolvedValue(new Set([mounted]));
+    const access = jest.spyOn(fs.promises, 'access');
+    try {
+      const res = await git.findNestedRepos(root);
+      expect(res.repos.map((r) => r.name)).toEqual(['empty', 'tools/cli', 'web']);
+      expect(mountsUnder).toHaveBeenCalledWith(root);
+      const touched = access.mock.calls.map(([p]) => String(p));
+      expect(touched.filter((p) => p === mounted || p.startsWith(mounted + path.sep))).toEqual([]);
+    } finally {
+      access.mockRestore();
+    }
+  });
+
+  test('does not walk at all when the mount table cannot be read in time', async () => {
+    mountsUnder.mockResolvedValue(null);
+    const access = jest.spyOn(fs.promises, 'access');
+    try {
+      expect(await git.findNestedRepos(root)).toMatchObject({ ok: true, repos: [] });
+      expect(access.mock.calls.map(([p]) => String(p)).filter((p) => p.endsWith(`${path.sep}.git`))).toEqual([]);
+    } finally {
+      access.mockRestore();
+    }
+  });
+
+  test('never checks for a .git synchronously, so a slow disk cannot hold the main process', async () => {
+    const exists = jest.spyOn(fs, 'existsSync');
+    try {
+      await git.findNestedRepos(root);
+      expect(exists.mock.calls.map(([p]) => String(p)).filter((p) => p.startsWith(root) && p.endsWith(`${path.sep}.git`))).toEqual([]);
+    } finally {
+      exists.mockRestore();
+    }
+  });
+});
+
+describe('mount points', () => {
+  test('darwin table, read from /sbin/mount', () => {
+    const table = [
+      '/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)',
+      'map auto_home on /System/Volumes/Data/home (autofs, automounted, nobrowse)',
+      'OrbStack:/OrbStack on /Users/me/OrbStack (nfs, nodev, nosuid, noatime, mounted by me)',
+      '//me@nas/share on /Volumes/My Share (smbfs, nodev, nosuid, mounted by me)',
+      '',
+    ].join('\n');
+    expect(mountPoints.parseMountTable(table, 'darwin')).toEqual(['/', '/System/Volumes/Data/home', '/Users/me/OrbStack', '/Volumes/My Share']);
+  });
+
+  test('linux table, from /proc/self/mounts, octal escapes decoded', () => {
+    const table = [
+      'proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0',
+      'nas:/export /home/me/My\\040Share nfs4 rw,relatime 0 0',
+      '',
+    ].join('\n');
+    expect(mountPoints.parseMountTable(table, 'linux')).toEqual(['/proc', '/home/me/My Share']);
+  });
+
+  const describePosixTable = ['darwin', 'linux'].includes(process.platform) ? describe : describe.skip;
+  describePosixTable('this machine', () => {
+    // A machine with a hung network share can stall /sbin/mount past its
+    // timeout now and then (null). Three tries tell that from a reader that
+    // never works, which would answer null every time.
+    async function read(dir) {
+      for (let i = 0; i < 3; i++) {
+        const res = await mountPoints.mountPointsUnder(dir);
+        if (res) return res;
+      }
+      return null;
+    }
+
+    test('lists what is mounted below a folder, and nothing for a folder with no mount inside', async () => {
+      const all = await read('/');
+      expect(all).not.toBeNull();
+      expect(all.size).toBeGreaterThan(0);
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-mounts-'));
+      try {
+        expect([...await read(tmp)]).toEqual([]);
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    }, 40000);
   });
 });
 
