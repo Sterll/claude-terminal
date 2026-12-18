@@ -1983,6 +1983,14 @@ class ChatService {
         // never reach this point (`continue` above) — the renderer auto-resumes
         // those, so they are not a session outcome.
         if (message.type === 'assistant') this._ackUserMessages(session, message);
+        // A turn that never calls the model (/compact, /context, any local
+        // command) has no reply frame to carry the stamp: its result is the
+        // only frame naming the prompt it consumed. Without this the app's own
+        // idle /compact stayed pending for good, and the next account switch
+        // replayed it as the new session's opening prompt. The list only: a
+        // delivery-failure result echoes the single uuid of a send that never
+        // arrived, and leaves the list out.
+        else if (message.type === 'result' && Array.isArray(message.user_message_uuids)) this._ackUserMessages(session, message);
 
         if (message.type === 'assistant' && (message.error || isApiErrorMessage(message))) {
           // An in-band failure: the CLI answers the turn with an ordinary

@@ -109,6 +109,40 @@ describe('account switch with a message still in flight', () => {
     expect(chatService.prepareSwitchAccount(SID).pendingUserMessages).toEqual([]);
   });
 
+  // A local command (/compact, /context...) never calls the model for a reply,
+  // so no assistant frame carries the stamp: only the turn's result names it.
+  // Measured on CLI 0.3.322: a /compact turn yields init, compact_boundary, two
+  // user frames and a result carrying user_message_uuid(s), and nothing else.
+  // Left pending, the app's own idle /compact came back out of the next switch
+  // and opened the new session in place of the summary.
+  test('drops a local command whose turn only its result acknowledges', async () => {
+    openSession();
+    // An earlier turn stamped its reply, as every live session has by then:
+    // the session no longer falls back to clearing everything on a result.
+    chatService.sendMessage(SID, 'earlier work', [], [], 'uuid-w');
+    chatService.sendMessage(SID, '/compact Automatic compaction: idle', [], [], 'uuid-c');
+    await chatService._processStream(SID, (async function* () {
+      yield { type: 'assistant', user_message_uuid: 'uuid-w', message: { role: 'assistant', content: [] } };
+      yield { type: 'result', subtype: 'success', is_error: false, user_message_uuid: 'uuid-w', user_message_uuids: ['uuid-w'] };
+      yield { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 190000 } };
+      yield { type: 'result', subtype: 'success', is_error: false, result: '', user_message_uuid: 'uuid-c', user_message_uuids: ['uuid-c'] };
+    })());
+
+    expect(chatService.prepareSwitchAccount(SID).pendingUserMessages).toEqual([]);
+  });
+
+  test('a result acknowledges only the prompts it lists', async () => {
+    openSession();
+    chatService.sendMessage(SID, '/context', [], [], 'uuid-ctx');
+    chatService.sendMessage(SID, 'queued behind it', [], [], 'uuid-next');
+    await chatService._processStream(SID, (async function* () {
+      yield { type: 'result', subtype: 'success', is_error: false, user_message_uuid: 'uuid-ctx', user_message_uuids: ['uuid-ctx'] };
+    })());
+
+    expect(chatService.prepareSwitchAccount(SID).pendingUserMessages.map(m => m.text))
+      .toEqual(['queued behind it']);
+  });
+
   // The bug this file exists for, in its original form: the limit throws, so no
   // result ever arrives, and the message that caused it used to survive as
   // pending — then get replayed on top of a resume that already held it.
