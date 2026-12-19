@@ -3501,6 +3501,8 @@
     "closeWorking": "Masih bekerja: {count}.",
     "closeConfirm": "Tutup semua",
     "pilot": "Sesi pilot: merencanakan topik dan membagikan bagian-bagiannya ke sesi lain",
+    "ledBy": "Dipimpin oleh {name}, sesi yang membukanya: sesi itu diberi tahu saat pekerjaannya selesai atau menunggunya",
+    "ledByYielded": "Dibuka oleh {name}. Pilot topik memberinya pekerjaan sejak itu: pilot diberi tahu saat pekerjaannya selesai atau menunggunya, dan {name} juga diberi tahu",
     "pilotOption": "Topik ini punya sesi pilot",
     "pilotOptionHint": "Sesi ini merencanakan topik dan menerima laporan dari sesi-sesi lainnya. Sesi ini memakai nama topik, tetap berupa chat, dan ditutup setelah sesi-sesi itu.",
     "pilotStaysOpenTitle": "“{name}” tetap terbuka",
@@ -6098,7 +6100,8 @@
     "notSent": "Tidak terkirim",
     "otherSession": "sesi lain",
     "otherTab": "tab lain",
-    "fromPilot": "Pilot"
+    "fromPilot": "Pilot",
+    "fromLead": "Dibuka oleh"
   },
   "pilotReports": {
     "toast": {

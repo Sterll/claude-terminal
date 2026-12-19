@@ -3498,6 +3498,8 @@
     "closeWorking": "Aún trabajando: {count}.",
     "closeConfirm": "Cerrar todo",
     "pilot": "Sesión piloto: planifica el tema y reparte sus partes entre las demás sesiones",
+    "ledBy": "Dirigida por {name}, la sesión que la abrió: sabe cuándo su trabajo termina o la espera",
+    "ledByYielded": "Abierta por {name}. El piloto del tema le dio trabajo después: él sabe cuándo su trabajo termina o lo espera, y {name} también se entera",
     "pilotOption": "Este tema tiene una sesión piloto",
     "pilotOptionHint": "Esta sesión planifica el tema y recibe lo que informan sus demás sesiones. Toma el nombre del tema, sigue siendo un chat y se cierra después de ellas.",
     "pilotStaysOpenTitle": "«{name}» sigue abierta",
@@ -6098,7 +6100,8 @@
     "notSent": "No enviado",
     "otherSession": "otra sesión",
     "otherTab": "otra pestaña",
-    "fromPilot": "Piloto"
+    "fromPilot": "Piloto",
+    "fromLead": "Abierta por"
   },
   "pilotReports": {
     "toast": {

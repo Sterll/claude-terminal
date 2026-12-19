@@ -3501,6 +3501,8 @@
     "closeWorking": "Encore au travail : {count}.",
     "closeConfirm": "Tout fermer",
     "pilot": "Session pilote : elle planifie le topic et confie ses parties aux autres sessions",
+    "ledBy": "Menée par {name}, la session qui l'a ouverte : elle apprend quand son travail aboutit ou l'attend",
+    "ledByYielded": "Ouverte par {name}. Le pilote du topic lui a confié du travail depuis : c'est lui qui apprend quand son travail aboutit ou l'attend, et {name} en est informée aussi",
     "pilotOption": "Ce topic a une session pilote",
     "pilotOptionHint": "Cette session planifie le topic et reçoit ce que ses autres sessions remontent. Elle prend le nom du topic, reste en chat et se ferme après elles.",
     "pilotStaysOpenTitle": "« {name} » reste ouverte",
@@ -6098,7 +6100,8 @@
     "notSent": "Non envoyé",
     "otherSession": "une autre session",
     "otherTab": "un autre onglet",
-    "fromPilot": "Pilote"
+    "fromPilot": "Pilote",
+    "fromLead": "Ouverte par"
   },
   "pilotReports": {
     "toast": {

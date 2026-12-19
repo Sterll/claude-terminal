@@ -3501,6 +3501,8 @@
     "closeWorking": "仍在工作：{count} 个。",
     "closeConfirm": "全部关闭",
     "pilot": "领航会话：规划主题，并把各部分交给其他会话",
+    "ledBy": "由打开它的会话 {name} 主导：其工作完成或等待它时会通知该会话",
+    "ledByYielded": "由 {name} 打开。此后主题的领航会话给它分派了工作：其工作完成或等待时由领航会话接收，{name} 也会收到通知",
     "pilotOption": "此主题设有领航会话",
     "pilotOptionHint": "此会话规划主题，并接收其他会话的汇报。它改用主题的名称，始终是聊天，并在那些会话之后关闭。",
     "pilotStaysOpenTitle": "“{name}”保持打开",
@@ -6098,7 +6100,8 @@
     "notSent": "未发送",
     "otherSession": "另一个会话",
     "otherTab": "另一个标签页",
-    "fromPilot": "领航会话"
+    "fromPilot": "领航会话",
+    "fromLead": "打开者"
   },
   "pilotReports": {
     "toast": {

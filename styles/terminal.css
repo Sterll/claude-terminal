@@ -1471,6 +1471,17 @@ body.has-topic-bar:not(.ct-layout-focus) .terminals-tabs-row.no-topic-open {
   pointer-events: none;
 }
 
+/* A session another session of its topic leads (TerminalManager._markLed):
+   an arrow in the topic's colour before its name, its lead in the tooltip. */
+.tab-led-mark {
+  flex-shrink: 0;
+  margin-right: -2px;
+  font-size: var(--font-xs);
+  line-height: 1;
+  color: var(--topic-color, var(--text-muted));
+  cursor: default;
+}
+
 /* An open topic's pilot stays at the start of the sessions bar while the
    sessions behind it scroll. They pass under it, so it is opaque: the row's
    surface (--topic-fold), mixed onto the theme's solid surface because the
