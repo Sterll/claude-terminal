@@ -9276,7 +9276,13 @@ class ChatView extends BaseComponent {
     //
     // Their uuids ride along so the bubbles already on screen stay matched to
     // the messages that finally get recorded.
-    let queued = [...(prep.context?.pendingUserMessages || []), ...held];
+    //
+    // Never the app's own idle compaction, which a limit can cut off mid-way:
+    // it was housekeeping for the session being left, and replayed first it
+    // opens the new one as a /compact, with a summary seed appended to it
+    // becoming that command's arguments.
+    let queued = [...(prep.context?.pendingUserMessages || []), ...held]
+      .filter(m => !isIdleCompactCommand(m.text));
     if (onSummary && realSid) {
       const moved = await moveOnSummary(newId, realSid, tokens, resumeTurn, queued);
       if (destroyed || moved.ok) return !destroyed;

@@ -75,7 +75,12 @@
     rgba(var(--theme-bg-rgb, 0, 0, 0), var(--scrim-alpha, 0.4));
 }
 
-html:has(body.ct-ambient),
+/* ThemeEngine puts the class on <html> as well as on <body>. Do not write this
+   as `html:has(body.ct-ambient)`: a :has() anchored on <html> scopes its match
+   to the whole document, and once any :has() argument holds a :not(), Blink
+   re-runs it on every DOM mutation. Streaming chat mutates the DOM constantly,
+   so that one rule turned every update into a walk of every mounted transcript. */
+html.ct-ambient,
 body.ct-ambient {
   background: transparent;
 }

@@ -1983,6 +1983,14 @@ class ChatService {
         // never reach this point (`continue` above) — the renderer auto-resumes
         // those, so they are not a session outcome.
         if (message.type === 'assistant') this._ackUserMessages(session, message);
+        // A turn that never calls the model (/compact, /context, any local
+        // command) has no reply frame to carry the stamp: its result is the
+        // only frame naming the prompt it consumed. Without this the app's own
+        // idle /compact stayed pending for good, and the next account switch
+        // replayed it as the new session's opening prompt. The list only: a
+        // delivery-failure result echoes the single uuid of a send that never
+        // arrived, and leaves the list out.
+        else if (message.type === 'result' && Array.isArray(message.user_message_uuids)) this._ackUserMessages(session, message);
 
         if (message.type === 'assistant' && (message.error || isApiErrorMessage(message))) {
           // An in-band failure: the CLI answers the turn with an ordinary
@@ -2121,9 +2129,22 @@ class ChatService {
         if (session) session.interrupting = false;
         this._rejectPendingPermissions(sessionId, 'Stream ended');
         if (session) session._streamEnded = true;
+        this._endBackgroundTasks(sessionId);
         this._emitEvent('session:closed', { sessionId });
       }
     }
+  }
+
+  /**
+   * The CLI process of this session is gone, and with it every background
+   * task it ran: nothing will ever announce their end. An empty live set
+   * settles them (backgroundTasks.state syncLive), as the registry already
+   * does at boot for tasks the file still shows as running. Without it a tab
+   * that moved on to a new session (an account switch, a handoff) kept a task
+   * "running" for good, and its dot said "still working" over a dated wait.
+   */
+  _endBackgroundTasks(sessionId) {
+    this._send('chat-background-tasks', { sessionId, tasks: [] });
   }
 
   /**
@@ -3082,6 +3103,7 @@ ${stderrLog || ''}`.toLowerCase();
     if (session.abortController) session.abortController.abort();
     if (session.queryStream?.close) session.queryStream.close();
     if (session.messageQueue) session.messageQueue.close();
+    this._endBackgroundTasks(sessionId);
     // Reject pending permissions for this session (wrap in try/catch
     // to prevent unhandled rejections if the SDK transport is gone)
     this._rejectPendingPermissions(sessionId, 'Session closed');
