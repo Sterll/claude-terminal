@@ -6068,7 +6068,8 @@
       "purpose": "Make this folder a Git repository to track every change Claude makes, review the diff before you commit, and undo what you do not want.",
       "action": "Initialize a Git repository",
       "done": "{name} is now a Git repository",
-      "failed": "Could not initialize the repository"
+      "failed": "Could not initialize the repository",
+      "nestedSkipped": "Its sub-folders were not searched for repositories: the list of mounted drives did not answer in time, which usually means a network drive is not responding. Reopen this tab to try again."
     },
     "files": {
       "purpose": "Browse a project's files, preview them, and see exactly what each Claude session changed, next to the code."
