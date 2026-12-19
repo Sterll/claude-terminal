@@ -5114,7 +5114,9 @@
       "useContextHint": "Claude melanjutkan salinan percakapan tersebut — sesi Anda sendiri tidak tersentuh — dan diberi tahu file apa saja yang telah diubahnya. Gunakan ini agar auto-commit hanya menyentuh pekerjaan dari percakapan tersebut ketika beberapa sesi Claude berbagi satu repositori.",
       "maxUsage": "Batas penggunaan",
       "maxUsageOff": "Selalu jalankan",
-      "maxUsageHint": "Lewati jalankan otomatis selama penggunaan sesi (5 jam) atau mingguan akun mencapai batas ini. Menjalankan manual selalu bisa."
+      "maxUsageHint": "Lewati jalankan otomatis selama penggunaan sesi (5 jam) atau mingguan akun mencapai batas ini. Menjalankan manual selalu bisa.",
+      "maxTurns": "Giliran maks.",
+      "maxTurnsHint": "Berapa giliran yang boleh dipakai Claude sebelum jalankan berhenti. Setiap panggilan alat adalah satu giliran: tugas yang membaca file, memeriksa hasilnya, atau menjalankan subagen butuh puluhan."
     },
     "menu": {
       "edit": "Edit",
@@ -6070,7 +6072,8 @@
       "purpose": "Jadikan folder ini repositori Git untuk melacak setiap perubahan Claude, meninjau diff sebelum commit, dan membatalkan yang tidak Anda inginkan.",
       "action": "Inisialisasi repositori Git",
       "done": "{name} sekarang adalah repositori Git",
-      "failed": "Gagal menginisialisasi repositori"
+      "failed": "Gagal menginisialisasi repositori",
+      "nestedSkipped": "Subfoldernya tidak dicari untuk repositori: daftar drive yang terpasang tidak menjawab tepat waktu, yang biasanya berarti sebuah drive jaringan tidak merespons. Buka kembali tab ini untuk mencoba lagi."
     },
     "files": {
       "purpose": "Jelajahi file proyek, pratinjau isinya, dan lihat persis apa yang diubah setiap sesi Claude, berdampingan dengan kodenya."

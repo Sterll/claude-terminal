@@ -1985,6 +1985,14 @@ class ChatService {
         // never reach this point (`continue` above) — the renderer auto-resumes
         // those, so they are not a session outcome.
         if (message.type === 'assistant') this._ackUserMessages(session, message);
+        // A turn that never calls the model (/compact, /context, any local
+        // command) has no reply frame to carry the stamp: its result is the
+        // only frame naming the prompt it consumed. Without this the app's own
+        // idle /compact stayed pending for good, and the next account switch
+        // replayed it as the new session's opening prompt. The list only: a
+        // delivery-failure result echoes the single uuid of a send that never
+        // arrived, and leaves the list out.
+        else if (message.type === 'result' && Array.isArray(message.user_message_uuids)) this._ackUserMessages(session, message);
 
         if (message.type === 'assistant' && (message.error || isApiErrorMessage(message))) {
           // An in-band failure: the CLI answers the turn with an ordinary
@@ -2123,9 +2131,22 @@ class ChatService {
         if (session) session.interrupting = false;
         this._rejectPendingPermissions(sessionId, 'Stream ended');
         if (session) session._streamEnded = true;
+        this._endBackgroundTasks(sessionId);
         this._emitEvent('session:closed', { sessionId });
       }
     }
+  }
+
+  /**
+   * The CLI process of this session is gone, and with it every background
+   * task it ran: nothing will ever announce their end. An empty live set
+   * settles them (backgroundTasks.state syncLive), as the registry already
+   * does at boot for tasks the file still shows as running. Without it a tab
+   * that moved on to a new session (an account switch, a handoff) kept a task
+   * "running" for good, and its dot said "still working" over a dated wait.
+   */
+  _endBackgroundTasks(sessionId) {
+    this._send('chat-background-tasks', { sessionId, tasks: [] });
   }
 
   /**
@@ -2845,7 +2866,14 @@ ${stderrLog || ''}`.toLowerCase();
 
       const queryStream = sdk.query({ prompt, options });
 
-      let stdout = '';
+      // The step's output is Claude's final reply: the `result` the SDK closes
+      // the run with. It used to be every text block of the run glued end to
+      // end, subagents' included, so an automation's notification showed the
+      // progress chatter and a subagent's English report instead of the answer
+      // the prompt asked for. The main thread's text, one message per
+      // paragraph, is kept only as a fallback for a run that ends without one.
+      const replies = [];
+      let finalReply = '';
       let structuredOutput = null;
 
       for await (const message of queryStream) {
@@ -2857,24 +2885,20 @@ ${stderrLog || ''}`.toLowerCase();
         if (message.type === 'assistant') {
           const content = message.message?.content;
           if (Array.isArray(content)) {
-            for (const block of content) {
-              if (block.type === 'text') {
-                stdout += block.text;
-                if (onOutput) onOutput(block.text);
-              }
+            const text = content.filter(b => b.type === 'text').map(b => b.text).join('');
+            if (text) {
+              if (onOutput) onOutput(text);
+              if (!message.parent_tool_use_id) replies.push(text.trim());
             }
           }
         }
         if (message.type === 'result') {
           if (message.structured_output) structuredOutput = message.structured_output;
-          // Fallback: if no text blocks were captured, use the result's text field
-          if (!stdout && message.result && typeof message.result === 'string') {
-            stdout = message.result;
-          }
+          if (typeof message.result === 'string' && message.result.trim()) finalReply = message.result.trim();
         }
       }
 
-      const result = { output: stdout.trim(), success: true };
+      const result = { output: finalReply || replies.filter(Boolean).join('\n\n'), success: true };
       if (structuredOutput && typeof structuredOutput === 'object') {
         Object.assign(result, structuredOutput);
       }
@@ -3084,6 +3108,7 @@ ${stderrLog || ''}`.toLowerCase();
     if (session.abortController) session.abortController.abort();
     if (session.queryStream?.close) session.queryStream.close();
     if (session.messageQueue) session.messageQueue.close();
+    this._endBackgroundTasks(sessionId);
     // Reject pending permissions for this session (wrap in try/catch
     // to prevent unhandled rejections if the SDK transport is gone)
     this._rejectPendingPermissions(sessionId, 'Session closed');

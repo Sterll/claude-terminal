@@ -127,7 +127,9 @@ function mountNotARepoState(container) {
     id: 'git-not-a-repo',
     icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="9" r="2.5"/><path d="M6 8.5v7"/><path d="M18 11.5c0 3-3 4-7.5 4.5"/></svg>',
     title: t('gitTab.notGitRepo'),
-    purpose: t('emptyStates.git.purpose'),
+    // Its sub-folders may hold repositories nobody looked for: say so rather
+    // than let "not a repository" read as the whole answer.
+    purpose: nestedRepos.wasScanSkipped(projectId) ? t('emptyStates.git.nestedSkipped') : t('emptyStates.git.purpose'),
     action: {
       id: 'git-empty-init',
       label: t('emptyStates.git.action'),

@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 417 test files)
+npm test                 # Run Jest tests (jsdom, 420 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -89,7 +89,7 @@ Electron Main Process (Node.js)
 ├── src/main/ipc/                    # 41 IPC files, 411 handlers total
 ├── src/main/services/               # 53 services
 ├── src/main/windows/                # 5 window managers
-├── src/main/utils/                  # 36 utilities
+├── src/main/utils/                  # 37 utilities
 ├── src/main/issue-trackers/         # Ticket provider adapters (*.tracker.js) + contract
 └── src/main/workflow-nodes/         # 31 workflow node types (*.node.js)
 
@@ -108,7 +108,7 @@ Electron Renderer Process (Browser)
 ├── src/renderer/workflow-fields/    # 14 custom UI fields for workflow nodes
 ├── src/renderer/workflow-triggers/  # 12 trigger types (definition + configurator)
 ├── src/renderer/viewers/            # PDF viewer + 3D (three.js) viewer
-├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5328 keys each)
+├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5331 keys each)
 └── src/renderer/utils/              # DOM, color, format, paths, icons, syntax highlighting, editor launch, projectFs (local/remote fs facade), nestedRepos (sub-folder repositories of a folder project and the one picked), focusGuard (keeps the user's focus and caret across a tab update an agent made)
 
 Project Types (Plugin System)
@@ -273,6 +273,7 @@ Remote UI (PWA for mobile)
 | `projectCreation.js` | Git init and web scaffolding for a new project, preserving an existing destination rather than overwriting it |
 | `secretBackups.js` | Finds the legacy plaintext secret backups earlier versions left behind and replaces them with verified encrypted copies. Recovery needs the original machine's keychain and writes to a separate, explicitly chosen file |
 | `git.js` | 20+ git operations via `execGit()`, `checkGitAvailable()` (a local `git --version`, asked once at startup so a fresh install hears that git is missing, with an Install Git toast and the same button in the Git tab's empty state), status parsing, safe.directory, 15s timeout, worktree support. `findNestedRepos()` lists the repositories one or two folders below a project folder that is not one itself (outermost only, dependencies and hidden folders skipped), each with its branch, drift and change count: a readdir walk locally, one request on a remote host. `execGitResult`, `spawnGit` and `execGitCallback` route an `ssh-remote://` path to its host over the command channel before the local `existsSync` bail-out, with the same result contracts and a new `disconnected` reason; read-only commands share a 2 s cache per host, dropped by any write. The local argv of every command is pinned by `tests/utils/gitLocalArgv.test.js` |
+| `mountPoints.js` | The mount points below a folder, read from the mount table (`/sbin/mount` on macOS, `/proc/self/mounts` on Linux) and never by touching them. A walk skips the ones that can stop answering (network, FUSE, autofs; a local disk or bind mount is walked): on a network share that stopped answering, such as OrbStack's NFS export at `~/OrbStack` in a home-folder project, even an `access()` waits for the server and parks a libuv threadpool thread, and `findNestedRepos` doing that with `existsSync` froze the whole app. The root is canonicalised (`realpath`) and compared case-insensitively on macOS, since the table only knows real paths. Reading the table can stall too (`/sbin/mount` took 14 s once with `~/OrbStack` hung), so the answer is bounded by a timer of its own (execFile's timeout still waits for the child's `close`) and is `null` past 5 s, which means "do not walk" (`reason: 'mount-table-unavailable'`, said in the Git tab); one read or realpath in flight is shared by every caller, and the table is cached for 3 s |
 | `commitMessageGenerator.js` | AI commit via GitHub Models API (gpt-4o-mini), heuristic fallback |
 | `prDescriptionGenerator.js` | AI-generated PR descriptions |
 | `shell.js` | Shell utilities, PATH resolution (macOS/Linux) |
@@ -480,7 +481,7 @@ A project dashboard has four sub-views, switched by `viewOf`/`setView` and rende
 ### Internationalization (`src/renderer/i18n/locales/`)
 
 - **Languages:** French (default), English (fallback), Spanish, Indonesian, Simplified Chinese, Brazilian Portuguese (`fr.json`, `en.json`, `es.json`, `id.json`, `zh-CN.json`, `pt-BR.json`)
-- **Keys:** 5328 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
+- **Keys:** 5331 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
 - **Loading:** only `en.json` is bundled eagerly, as the guaranteed-loaded fallback for `t()`; the others are fetched by `initI18n()`
 - **Detection:** auto-detect from `navigator.language`, `DEFAULT_LANGUAGE` is `fr`
 - **Usage:** `t('projects.openFolder')`, `t('key', { count: 5 })`, `data-i18n="..."` for static HTML
@@ -851,7 +852,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 417 unit test files (jsdom environment)
+npm test                    # Run all 420 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -860,7 +861,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 417 test files
+- **Framework:** Jest with jsdom, 420 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**

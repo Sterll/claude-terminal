@@ -5114,7 +5114,9 @@
       "useContextHint": "Claude reprend une copie de cette conversation — votre session n'est pas modifiée — et reçoit la liste des fichiers qu'elle a changés. Utile pour qu'un auto-commit ne touche que le travail de cette conversation quand plusieurs sessions Claude partagent un dépôt.",
       "maxUsage": "Limite d’usage",
       "maxUsageOff": "Toujours lancer",
-      "maxUsageHint": "Ne lance pas les exécutions automatiques tant que l’usage de session (5 h) ou hebdomadaire du compte atteint ce seuil. Le lancement manuel marche toujours."
+      "maxUsageHint": "Ne lance pas les exécutions automatiques tant que l’usage de session (5 h) ou hebdomadaire du compte atteint ce seuil. Le lancement manuel marche toujours.",
+      "maxTurns": "Tours max.",
+      "maxTurnsHint": "Nombre de tours que Claude peut faire avant l’arrêt du run. Chaque appel d’outil compte pour un tour : une tâche qui lit des fichiers, vérifie son travail ou lance un sous-agent en demande des dizaines."
     },
     "menu": {
       "edit": "Modifier",
@@ -6070,7 +6072,8 @@
       "purpose": "Faites de ce dossier un dépôt Git pour suivre chaque modification de Claude, relire le diff avant de commiter et annuler ce que vous ne voulez pas.",
       "action": "Initialiser un dépôt Git",
       "done": "{name} est maintenant un dépôt Git",
-      "failed": "Impossible d'initialiser le dépôt"
+      "failed": "Impossible d'initialiser le dépôt",
+      "nestedSkipped": "Ses sous-dossiers n'ont pas été parcourus à la recherche de dépôts : la liste des disques montés n'a pas répondu à temps, ce qui signifie souvent qu'un lecteur réseau ne répond plus. Rouvrez cet onglet pour réessayer."
     },
     "files": {
       "purpose": "Parcourez les fichiers d'un projet, prévisualisez-les et voyez exactement ce que chaque session Claude a modifié, à côté du code."

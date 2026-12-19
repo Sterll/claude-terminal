@@ -112,6 +112,9 @@ function ambientOptions() {
 
 function applyScene(theme) {
   const scene = theme.scene ? getScene(theme.scene) : null;
+  // On <html> too, so styles/ambience.css can clear its background with a
+  // plain class instead of a document-wide :has().
+  document.documentElement.classList.toggle('ct-ambient', !!scene);
   document.body.classList.toggle('ct-ambient', !!scene);
   if (!scene) {
     state.background?.unmount();

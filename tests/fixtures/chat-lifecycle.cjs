@@ -93,11 +93,16 @@ async function races() {
   fresh.sessions.set('reused', old);
   const processing = fresh._processStream('reused', (async function* () { await oldStream.promise; yield { type: 'assistant', message: { content: [] } }; })());
   fresh.closeSession('reused');
+  // The close's own word: its process is gone, so are its background tasks.
+  // Sent before the replacement exists, it cannot reach the new session's.
+  // (JSON: the service runs in its own vm realm, so its objects never deep-equal ours.)
+  assert.equal(JSON.stringify(fresh.events), JSON.stringify([{ event: 'chat-background-tasks', data: { sessionId: 'reused', tasks: [] } }]));
+  const afterClose = fresh.events.length;
   fresh.sessions.set('reused', {});
   fresh.pendingPermissions.set('new-permission', { sessionId: 'reused', reject() { throw new Error('new permission rejected'); } });
   oldStream.resolve();
   await processing;
-  assert.equal(fresh.events.length, 0);
+  assert.equal(fresh.events.length, afterClose);
   assert(fresh.pendingPermissions.has('new-permission'));
   fresh.pendingPermissions.clear();
   fresh.closeAll();
@@ -108,10 +113,11 @@ async function races() {
   const failing = limited._processStream('reused', (async function* () { throw new Error('rate limit exceeded'); })());
   await wait(0);
   limited.closeSession('reused');
+  const limitedAfterClose = limited.events.length;
   limited.sessions.set('reused', {});
   accountLookup.resolve({ defaultId: 'account' });
   await failing;
-  assert.equal(limited.events.length, 0);
+  assert.equal(limited.events.length, limitedAfterClose);
   limited.closeAll();
   console.log('PASS pending SDK/account close, replacement ownership, active close and stale stream');
 }

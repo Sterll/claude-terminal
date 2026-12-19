@@ -21,6 +21,8 @@ const _cache = new Map();
 /** projectId -> repository path the user picked */
 const _selected = _loadSelection();
 const _listeners = new Set();
+/** projectIds whose last look had main skip the sub-folder search */
+const _skipped = new Set();
 
 function _api() {
   return window.electron_api;
@@ -53,6 +55,9 @@ async function _fetch(project) {
   if (root.disconnected || root.gitUnavailable) return { repos: [], cacheable: false };
   const res = await api.git.nestedRepos({ projectPath: project.path }).catch(() => null);
   if (!res || !res.ok) return { repos: [], cacheable: false };
+  // Main skipped the walk (a mount it could not see past): not "none", so
+  // not cached, and the Git tab says the sub-folders were not searched.
+  if (res.reason === 'mount-table-unavailable') return { repos: [], cacheable: false, skipped: true };
   return { repos: Array.isArray(res.repos) ? res.repos : [], cacheable: true };
 }
 
@@ -73,7 +78,9 @@ function listNestedRepos(project, { force = false } = {}) {
   // The previous listing stays readable while the new one is asked for, so
   // getSelectedRepoPath() does not fall back to the root in between.
   const entry = { path: project.path, repos: hit && hit.path === project.path ? hit.repos : undefined };
-  entry.promise = _fetch(project).then(({ repos, cacheable }) => {
+  entry.promise = _fetch(project).then(({ repos, cacheable, skipped }) => {
+    if (skipped) _skipped.add(project.id);
+    else _skipped.delete(project.id);
     if (_cache.get(project.id) === entry) {
       if (cacheable) _cache.set(project.id, { path: project.path, at: Date.now(), repos });
       else _cache.delete(project.id);
@@ -103,6 +110,15 @@ function getSelectedRepo(projectId, repos = getCachedNestedRepos(projectId)) {
   if (!repos.length) return null;
   const picked = _selected.get(projectId);
   return repos.find((r) => r.path === picked) || repos[0];
+}
+
+/**
+ * Whether the last look at a project's sub-folders was skipped by main (it
+ * could not tell where network drives are mounted in time), so an empty
+ * listing means "not searched" rather than "none".
+ */
+function wasScanSkipped(projectId) {
+  return _skipped.has(projectId);
 }
 
 /** Synchronous form for callers that only need the path, `null` when the project has no nested repositories. */
@@ -148,6 +164,7 @@ module.exports = {
   getCachedNestedRepos,
   getSelectedRepo,
   getSelectedRepoPath,
+  wasScanSkipped,
   selectRepo,
   onSelectionChange,
   invalidateNestedRepos,

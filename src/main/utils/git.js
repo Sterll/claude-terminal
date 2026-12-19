@@ -6,6 +6,7 @@
 const { execFile, execFileSync, exec } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const mountPoints = require('./mountPoints');
 
 // Track all active git child processes for cleanup on app quit
 const _activeProcesses = new Set();
@@ -1323,8 +1324,28 @@ function _outermostRepos(relPaths) {
   return kept;
 }
 
-/** Relative paths (POSIX) of the folders under `root` holding a `.git`, up to the depth limit. */
+/** folder key -> local nested-repo walk in flight (see findNestedRepos) */
+const _nestedRepoWalks = new Map();
+
+/** Whether `p` exists, without holding the main process while a slow disk answers. */
+function _pathExists(p) {
+  return fs.promises.access(p).then(() => true, () => false);
+}
+
+/**
+ * Relative paths (POSIX) of the folders under `root` holding a `.git`, up to
+ * the depth limit, or null when the walk was skipped because the mount table
+ * could not be read in time.
+ */
 async function _findLocalNestedRepoDirs(root) {
+  // Another filesystem mounted inside the folder is not entered: on a network
+  // share that stopped answering (~/OrbStack in a home-folder project), even
+  // checking for its .git waits for the server, and froze the whole app. Worse
+  // than slow: each such check parks one of libuv's four threadpool threads,
+  // and four of them stall every async fs call and DNS lookup in main.
+  const mounted = await mountPoints.mountPointsUnder(root);
+  // No mount table in time: something is already waiting on a server.
+  if (!mounted) return null;
   const found = [];
   let level = [''];
   for (let depth = 1; depth <= NESTED_REPO_MAX_DEPTH && level.length; depth++) {
@@ -1340,8 +1361,9 @@ async function _findLocalNestedRepoDirs(root) {
         // Symlinks and junctions are not followed: they can loop, or leave the project.
         if (!entry.isDirectory() || entry.name.startsWith('.') || NESTED_REPO_SKIP.has(entry.name)) continue;
         const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+        if (mounted.has(mountPoints.mountKey(path.join(root, childRel)))) continue;
         // A .git file is a worktree or a submodule checkout, still a repository.
-        if (fs.existsSync(path.join(root, childRel, '.git'))) found.push(childRel);
+        if (await _pathExists(path.join(root, childRel, '.git'))) found.push(childRel);
         else next.push(childRel);
       }
     }
@@ -1356,6 +1378,9 @@ async function _findLocalNestedRepoDirs(root) {
  *
  * Local: a readdir walk, then one `git status` per repository. Remote (SSH):
  * one request for the whole listing.
+ *
+ * A local walk that could not tell where other filesystems are mounted is
+ * skipped: `ok` with `reason: 'mount-table-unavailable'` and no repositories.
  *
  * @param {string} projectPath - local path or ssh-remote:// URI
  * @returns {Promise<{ ok: boolean, reason?: string|null, error?: string, repos: Array<{ name: string, path: string, branch: string|null, upstream: string|null, ahead: number, behind: number, changes: number }> }>}
@@ -1390,8 +1415,27 @@ async function findNestedRepos(projectPath) {
     return { ok: true, reason: null, repos };
   }
 
-  if (!fs.existsSync(projectPath)) return { ok: false, reason: 'nodir', error: GIT_FAILURE_MESSAGES.nodir, repos: [] };
-  const rels = _outermostRepos(await _findLocalNestedRepoDirs(projectPath));
+  // One walk per folder at a time: the dashboard, the Git tab and the Changes
+  // panel all ask on the same load, and on a folder that stalls each extra
+  // walk would only park more threadpool threads behind the first.
+  const key = mountPoints.mountKey(path.resolve(projectPath));
+  let walk = _nestedRepoWalks.get(key);
+  if (!walk) {
+    walk = _findLocalNestedRepos(projectPath);
+    _nestedRepoWalks.set(key, walk);
+    const done = () => { if (_nestedRepoWalks.get(key) === walk) _nestedRepoWalks.delete(key); };
+    walk.then(done, done);
+  }
+  return walk;
+}
+
+async function _findLocalNestedRepos(projectPath) {
+  if (!(await _pathExists(projectPath))) return { ok: false, reason: 'nodir', error: GIT_FAILURE_MESSAGES.nodir, repos: [] };
+  const dirs = await _findLocalNestedRepoDirs(projectPath);
+  // Skipped, not empty: the renderer says so and asks again next time rather
+  // than caching "no repositories".
+  if (!dirs) return { ok: true, reason: 'mount-table-unavailable', repos: [] };
+  const rels = _outermostRepos(dirs);
   const repos = await Promise.all(rels.map(async (rel) => {
     const repoPath = path.join(projectPath, ...rel.split('/'));
     const status = await execGitResult(repoPath, ['--no-optional-locks', 'status', '--porcelain=v1', '-b']);

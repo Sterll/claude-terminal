@@ -5114,7 +5114,9 @@
       "useContextHint": "Claude retoma una copia de esa conversación — tu sesión no se toca — y recibe la lista de archivos que modificó. Úsalo para que un auto-commit solo toque el trabajo de esa conversación cuando varias sesiones de Claude comparten un repositorio.",
       "maxUsage": "Límite de uso",
       "maxUsageOff": "Ejecutar siempre",
-      "maxUsageHint": "Omite las ejecuciones automáticas mientras el uso de sesión (5 h) o semanal de la cuenta alcance este nivel. Ejecutarla a mano siempre funciona."
+      "maxUsageHint": "Omite las ejecuciones automáticas mientras el uso de sesión (5 h) o semanal de la cuenta alcance este nivel. Ejecutarla a mano siempre funciona.",
+      "maxTurns": "Turnos máx.",
+      "maxTurnsHint": "Cuántos turnos puede usar Claude antes de que se detenga la ejecución. Cada llamada a una herramienta es un turno: una tarea que lee archivos, revisa su trabajo o lanza un subagente necesita decenas."
     },
     "menu": {
       "edit": "Editar",
@@ -6070,7 +6072,8 @@
       "purpose": "Convierte esta carpeta en un repositorio Git para seguir cada cambio de Claude, revisar el diff antes de hacer commit y deshacer lo que no quieras.",
       "action": "Inicializar un repositorio Git",
       "done": "{name} ya es un repositorio Git",
-      "failed": "No se pudo inicializar el repositorio"
+      "failed": "No se pudo inicializar el repositorio",
+      "nestedSkipped": "No se buscaron repositorios en sus subcarpetas: la lista de unidades montadas no respondió a tiempo, lo que suele indicar que una unidad de red no responde. Vuelve a abrir esta pestaña para intentarlo de nuevo."
     },
     "files": {
       "purpose": "Explora los archivos de un proyecto, previsualízalos y mira exactamente qué cambió cada sesión de Claude, junto al código."

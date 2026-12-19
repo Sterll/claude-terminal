@@ -296,6 +296,36 @@ describe('chat account switch', () => {
     expect(wrapper.querySelector('.chat-handoff-divider .chat-handoff-summary')).not.toBeNull();
   });
 
+  // A limit can cut the app's idle compaction off mid-way, which leaves its
+  // /compact among the messages main hands back. Replayed, it opened the new
+  // session as a /compact on an empty conversation ("Not enough messages to
+  // compact") with the whole summary swallowed as the command's arguments.
+  it('does not replay an idle compaction the switch caught in flight', async () => {
+    const { IDLE_COMPACT_COMMAND } = require('../../src/renderer/ui/components/chat/idleCompact');
+    giveSessionId();
+    await fillContext(600000);
+    answerOffer('summary');
+    responses['chat.handoffSummary'] = { success: true, summary: '## Interrupted actions to relaunch\nnpm test' };
+    responses['chat.prepareSwitchAccount'] = {
+      success: true,
+      context: {
+        cwd: '/tmp/test', projectId: 'p1', accountId: 'acc-max',
+        pendingUserMessages: [{ text: IDLE_COMPACT_COMMAND, images: [], mentions: [], userMessageUuid: 'uuid-compact' }],
+      },
+    };
+
+    await hitLimit();
+
+    const start = lastStart();
+    expect(start.resumeSessionId).toBeNull();
+    expect(start.prompt.startsWith('/compact')).toBe(false);
+    expect(parseHandoffSeed(start.prompt)).toMatchObject({
+      text: 'Continue from where you left off.',
+      summary: '## Interrupted actions to relaunch\nnpm test',
+    });
+    expect(callsOf('send').map(c => c.args[0].text)).not.toContain(IDLE_COMPACT_COMMAND);
+  });
+
   it('moves with the full history when no summary comes back', async () => {
     giveSessionId();
     await fillContext(600000);

@@ -5114,7 +5114,9 @@
       "useContextHint": "Claude resumes a copy of that conversation — your own session is left untouched — and is told which files it changed. Use this so an auto-commit only touches that conversation's work when several Claude sessions share a repository.",
       "maxUsage": "Usage limit",
       "maxUsageOff": "Always run",
-      "maxUsageHint": "Skip automatic runs while the account’s session (5 h) or weekly usage is at or above this level. Running it by hand always works."
+      "maxUsageHint": "Skip automatic runs while the account’s session (5 h) or weekly usage is at or above this level. Running it by hand always works.",
+      "maxTurns": "Max turns",
+      "maxTurnsHint": "How many turns Claude may take before the run stops. Each tool call is a turn: a task that reads files, checks its work or starts a subagent needs dozens."
     },
     "menu": {
       "edit": "Edit",
@@ -6070,7 +6072,8 @@
       "purpose": "Make this folder a Git repository to track every change Claude makes, review the diff before you commit, and undo what you do not want.",
       "action": "Initialize a Git repository",
       "done": "{name} is now a Git repository",
-      "failed": "Could not initialize the repository"
+      "failed": "Could not initialize the repository",
+      "nestedSkipped": "Its sub-folders were not searched for repositories: the list of mounted drives did not answer in time, which usually means a network drive is not responding. Reopen this tab to try again."
     },
     "files": {
       "purpose": "Browse a project's files, preview them, and see exactly what each Claude session changed, next to the code."
