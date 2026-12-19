@@ -124,6 +124,22 @@ const PROJECT_ACCOUNT = '__project__';
 const USAGE_THRESHOLDS = [0, 50, 60, 70, 75, 80, 85, 90, 95];
 
 /**
+ * How many turns a task's Claude step may take before the SDK stops it with
+ * "Reached maximum number of turns". Every tool call costs a turn, so the 30
+ * that used to be compiled in, unchangeable, ended any task that reads a few
+ * files, checks its work and starts a subagent, and the run failed without
+ * the user being able to do anything about it. 100 is what a chat tab gets.
+ */
+const DEFAULT_TASK_TURNS = 100;
+const MAX_TASK_TURNS = 500;
+
+/**
+ * The turn limit tasks saved before it became a setting were compiled with.
+ * Only used to read such a task back truthfully, see simpleOf().
+ */
+const LEGACY_TASK_TURNS = 30;
+
+/**
  * Every Claude step of a workflow, as its configuration: the graph's Claude
  * nodes when there is a graph, the legacy step list otherwise. What the run
  * gates and the account checks look at, so both see the same steps the runner
@@ -173,6 +189,8 @@ const DEFAULT_SIMPLE = {
   // Skip the run when that account's session or weekly usage is at or above
   // this percentage. 0 = always run.
   maxUsage:  0,
+  // Turns the Claude step may take before the SDK stops the run.
+  maxTurns:  DEFAULT_TASK_TURNS,
   // Named `when` because it now holds either a clock schedule or an event.
   // Tasks saved before events existed carry `schedule`; normalizeSimple migrates.
   when:      { ...DEFAULT_SCHEDULE },
@@ -431,6 +449,7 @@ function normalizeSimple(raw) {
     effort:    typeof src.effort === 'string' ? src.effort : DEFAULT_SIMPLE.effort,
     account:   typeof src.account === 'string' ? src.account : DEFAULT_SIMPLE.account,
     maxUsage:  clampInt(src.maxUsage, 0, 100, DEFAULT_SIMPLE.maxUsage),
+    maxTurns:  clampInt(src.maxTurns, 1, MAX_TASK_TURNS, DEFAULT_SIMPLE.maxTurns),
     when: {
       kind,
       time:    /^\d{1,2}:\d{2}$/.test(rawWhen.time || '') ? rawWhen.time : DEFAULT_SCHEDULE.time,
@@ -573,7 +592,7 @@ function buildSimpleGraph(simple, name) {
       // Resume the conversation that fired the event. claude.node.js forks it
       // rather than appending, so the user's own session is never written to.
       resumeFrom: s.useContext ? '$trigger.sdkSessionId' : '',
-      maxTurns: 30,
+      maxTurns: s.maxTurns,
       _customTitle: name || 'Task',
     },
     inputs: [{ name: 'In', type: -1, link: 1 }],
@@ -657,6 +676,24 @@ function compileTask(task) {
 /** True when `wf` is a task (simple mode) rather than a hand-built workflow. */
 function isSimpleTask(wf) {
   return wf?.mode === 'simple' && !!wf.simple;
+}
+
+/**
+ * A saved task's settings, normalized, as its next run will use them.
+ *
+ * Tasks saved before `maxTurns` was a setting have none in `simple`, and
+ * normalizing would report the new default while their compiled step still
+ * says 30. Read the step instead, so the form and the MCP tools show the
+ * limit that actually applies, and editing such a task does not silently
+ * raise it.
+ *
+ * @param {Object} wf  a workflow object holding `simple`
+ */
+function simpleOf(wf) {
+  const raw = wf?.simple && typeof wf.simple === 'object' ? wf.simple : {};
+  if (raw.maxTurns !== undefined) return normalizeSimple(raw);
+  const compiled = parseInt(claudeStepsOf(wf)[0]?.maxTurns, 10);
+  return normalizeSimple({ ...raw, maxTurns: Number.isFinite(compiled) ? compiled : LEGACY_TASK_TURNS });
 }
 
 /** Validate a task before save. @returns {{ valid: boolean, errorKey?: string }} */
@@ -758,6 +795,8 @@ module.exports = {
   TRIGGER_PROJECT,
   PROJECT_ACCOUNT,
   USAGE_THRESHOLDS,
+  DEFAULT_TASK_TURNS,
+  MAX_TASK_TURNS,
   claudeStepsOf,
   accountsUsedBy,
   EVENT_KINDS,
@@ -779,6 +818,7 @@ module.exports = {
   buildSimpleGraph,
   compileTask,
   isSimpleTask,
+  simpleOf,
   isOnce,
   validateTask,
 };

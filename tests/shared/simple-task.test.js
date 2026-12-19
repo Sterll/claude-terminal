@@ -1,7 +1,7 @@
 const {
   scheduleToCron, normalizeSimple, buildSimpleGraph, compileTask,
   isSimpleTask, isOnce, validateTask, describeSchedule, buildTrigger, isEventKind, nextRunForTask,
-  MAX_MONTH_DAY, TASK_PRESETS, ANY_PROJECT, TRIGGER_PROJECT,
+  MAX_MONTH_DAY, TASK_PRESETS, ANY_PROJECT, TRIGGER_PROJECT, DEFAULT_TASK_TURNS, MAX_TASK_TURNS, simpleOf,
 } = require('../../src/shared/simple-task');
 
 const { validateWorkflowGraph } = require('../../src/main/services/WorkflowStorage');
@@ -538,5 +538,37 @@ describe('event tasks end to end', () => {
     expect(isOnce({ when: { kind: 'git' } })).toBe(false);
     expect(isEventKind('git')).toBe(true);
     expect(isEventKind('daily')).toBe(false);
+  });
+});
+
+// Every tool call is a turn. A fixed 30 stopped any task that reads a few
+// files, checks its work and starts a subagent, and nothing let the user
+// change it.
+describe('the turn limit', () => {
+  const claudeNode = wf => wf.graph.nodes.find(n => n.type === 'workflow/claude');
+  const task = simple => compileTask({ name: 'T', simple: { prompt: 'p', ...simple } });
+
+  it('compiles the chosen limit into the Claude step', () => {
+    expect(claudeNode(task({ maxTurns: 150 })).properties.maxTurns).toBe(150);
+  });
+
+  it('gives a new task the default, and clamps what it is given', () => {
+    expect(normalizeSimple({}).maxTurns).toBe(DEFAULT_TASK_TURNS);
+    expect(normalizeSimple({ maxTurns: 0 }).maxTurns).toBe(1);
+    expect(normalizeSimple({ maxTurns: 10000 }).maxTurns).toBe(MAX_TASK_TURNS);
+    expect(normalizeSimple({ maxTurns: 'lots' }).maxTurns).toBe(DEFAULT_TASK_TURNS);
+  });
+
+  it('reads back the limit a task saved before the setting was compiled with', () => {
+    const legacy = task({});
+    delete legacy.simple.maxTurns;
+    claudeNode(legacy).properties.maxTurns = 30;
+    expect(simpleOf(legacy).maxTurns).toBe(30);
+    // Re-saving it keeps 30 rather than silently raising it to the default.
+    expect(claudeNode(compileTask({ name: 'T', simple: simpleOf(legacy) })).properties.maxTurns).toBe(30);
+  });
+
+  it('prefers the saved setting once there is one', () => {
+    expect(simpleOf(task({ maxTurns: 80 })).maxTurns).toBe(80);
   });
 });

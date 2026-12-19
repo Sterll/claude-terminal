@@ -104,6 +104,11 @@ function formatStepOutputText(nodeId, stepType, output, indent = '') {
   const type = stepType || output._type || '';
   const lines = [];
 
+  // A failed step's output is `{ error }` (WorkflowRunner). Without this line
+  // run_logs showed the failed step with no reason at all.
+  const hasError = typeof output.error === 'string' && output.error;
+  if (hasError) lines.push(`${indent}error: ${output.error.trim().slice(0, 1000)}`);
+
   if (type === 'shell' || type === 'git') {
     if (output.stdout && output.stdout.trim()) {
       lines.push(`${indent}stdout: ${output.stdout.trim().slice(0, 1000)}`);
@@ -158,7 +163,7 @@ function formatStepOutputText(nodeId, stepType, output, indent = '') {
     if (output.firstRow) lines.push(`${indent}first row: ${JSON.stringify(output.firstRow).slice(0, 200)}`);
   } else {
     // Generic fallback: print non-private keys
-    const entries = Object.entries(output).filter(([k]) => !k.startsWith('_'));
+    const entries = Object.entries(output).filter(([k]) => !k.startsWith('_') && !(hasError && k === 'error'));
     for (const [k, v] of entries.slice(0, 8)) {
       const val = typeof v === 'string' ? v.slice(0, 300) : JSON.stringify(v).slice(0, 300);
       lines.push(`${indent}${k}: ${val}`);
@@ -894,14 +899,9 @@ async function handle(name, args) {
           line += `\n  Steps: ${stepSummary}`;
         }
 
-        // Error info
-        if (r.status === 'failed' && r.steps) {
-          const failedStep = r.steps.find(s => s.status === 'failed');
-          if (failedStep && failedStep.output) {
-            const errLine = String(failedStep.output).split('\n')[0].slice(0, 120);
-            line += `\n  Error: ${errLine}`;
-          }
-        }
+        // Why it failed or was skipped
+        const problem = store.runProblem(r);
+        if (problem) line += `\n  ${r.skip ? 'Reason' : 'Error'}: ${problem.slice(0, 200)}`;
 
         return line;
       });
@@ -1047,6 +1047,7 @@ async function handle(name, args) {
 
         if (step.status === 'failed') {
           const errMsg = step.error
+            || (typeof detail?.error === 'string' && detail.error)
             || (step.type === 'shell' && (detail?.stderr || detail?.stdout))
             || (typeof detail === 'string' && detail)
             || '';

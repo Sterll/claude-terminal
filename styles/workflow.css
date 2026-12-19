@@ -7253,6 +7253,7 @@ select.wf-step-edit-input {
 .auto-field--inline .auto-input { flex: 1; min-width: 0; }
 /* A time or day picker should not stretch across the whole row. */
 .auto-field--inline .auto-input--time,
+.auto-field--inline .auto-input--turns,
 .auto-field--inline select { flex: 0 1 auto; width: auto; min-width: 130px; }
 
 .auto-field-label {
@@ -7304,7 +7305,8 @@ select.wf-step-edit-input {
   background: var(--accent-dim);
 }
 .auto-pchip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.auto-input--time { max-width: 130px; }
+.auto-input--time,
+.auto-input--turns { max-width: 130px; }
 .auto-input--mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .auto-textarea { resize: vertical; min-height: 76px; line-height: 1.5; }
 

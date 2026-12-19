@@ -306,3 +306,113 @@ describe('_workflowStore', () => {
     expect(() => store.upsertDefinition({ id: 'x', name: 'X' })).not.toThrow();
   });
 });
+
+// ── The turn limit ──
+
+describe('max_turns', () => {
+  const claudeNode = () => readDefs()[0].graph.nodes.find(n => n.type === 'workflow/claude');
+
+  test('create and update carry it into the Claude step', async () => {
+    await create({ max_turns: 150 });
+    expect(claudeNode().properties.maxTurns).toBe(150);
+
+    await call('automation_update', { automation: 'Test', max_turns: 60 });
+    expect(claudeNode().properties.maxTurns).toBe(60);
+  });
+
+  test('refuses what the step cannot use', async () => {
+    const res = await create({ max_turns: 0 });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toContain('max_turns');
+  });
+
+  test('updating an automation saved before the setting keeps its compiled limit', async () => {
+    await create();
+    const [wf] = readDefs();
+    delete wf.simple.maxTurns;
+    wf.graph.nodes.find(n => n.type === 'workflow/claude').properties.maxTurns = 30;
+    writeDefs([wf]);
+
+    await call('automation_update', { automation: 'Test', prompt: 'Something else.' });
+    expect(claudeNode().properties.maxTurns).toBe(30);
+    expect(textOf(await call('automation_get', { automation: 'Test' }))).toContain('stops after 30 turns');
+  });
+
+  // automation_enable recompiles the task too, so pausing then re-arming one
+  // saved before the setting must not raise its limit to the new default.
+  test('pausing and re-arming an automation saved before the setting keeps its compiled limit', async () => {
+    await create();
+    const [wf] = readDefs();
+    delete wf.simple.maxTurns;
+    wf.graph.nodes.find(n => n.type === 'workflow/claude').properties.maxTurns = 30;
+    writeDefs([wf]);
+
+    await call('automation_enable', { automation: 'Test', enabled: false });
+    expect(claudeNode().properties.maxTurns).toBe(30);
+    await call('automation_enable', { automation: 'Test', enabled: true });
+    expect(claudeNode().properties.maxTurns).toBe(30);
+    expect(readDefs()[0].enabled).toBe(true);
+  });
+});
+
+// ── Reading run history back ──
+
+describe('run history as the tools show it', () => {
+  const HISTORY = path.join(DATA_DIR, 'workflows', 'history.json');
+  const failed = {
+    id: 'run_failed', status: 'failed', trigger: 'cron', duration: '385s',
+    startedAt: '2026-12-15T07:30:02.003Z', finishedAt: '2026-12-15T07:36:27.501Z',
+    steps: [
+      { id: 'node_2', type: 'claude', status: 'failed', output: { error: 'Claude Code returned an error result: Reached maximum number of turns (30)' } },
+      { id: 'node_3', type: 'notify', status: 'skipped' },
+    ],
+  };
+  const skipped = {
+    id: 'run_skipped', status: 'skipped', trigger: 'cron', duration: '0s',
+    startedAt: '2026-12-14T07:30:02.024Z', finishedAt: '2026-12-14T07:30:02.024Z',
+    skip: { reason: 'usage', bucket: 'weekly', utilization: 100, threshold: 80 },
+    steps: [{ id: 'node_2', type: 'claude', status: 'skipped' }],
+  };
+
+  async function withHistory() {
+    await create();
+    const id = readDefs()[0].id;
+    fs.writeFileSync(HISTORY, JSON.stringify([
+      { ...failed, workflowId: id, workflowName: 'Test' },
+      { ...skipped, workflowId: id, workflowName: 'Test' },
+    ]), 'utf8');
+    return id;
+  }
+
+  afterEach(() => fs.rmSync(HISTORY, { force: true }));
+
+  test('automation_get gives durations and the reason of each run, not NaN', async () => {
+    await withHistory();
+    const text = textOf(await call('automation_get', { automation: 'Test' }));
+    expect(text).not.toContain('NaN');
+    expect(text).toContain('failed (6m 25s): node_2: Claude Code returned an error result: Reached maximum number of turns (30)');
+    expect(text).toContain('skipped: weekly usage at 100% (limit 80%)');
+  });
+
+  test('automation_list names why the last run failed', async () => {
+    await withHistory();
+    const text = textOf(await call('automation_list', {}));
+    expect(text).toContain('Reason:   node_2: Claude Code returned an error result');
+  });
+
+  test('workflow_runs prints the error, not [object Object]', async () => {
+    const id = await withHistory();
+    const text = textOf(await workflowTools.handle('workflow_runs', { workflow: id }));
+    expect(text).not.toContain('[object Object]');
+    expect(text).toContain('Error: node_2: Claude Code returned an error result: Reached maximum number of turns (30)');
+    expect(text).toContain('Reason: skipped: weekly usage at 100% (limit 80%)');
+  });
+
+  test('workflow_run_logs and workflow_diagnose show the failed step\'s error', async () => {
+    await withHistory();
+    const logs = textOf(await workflowTools.handle('workflow_run_logs', { run_id: 'run_failed' }));
+    expect(logs).toContain('error: Claude Code returned an error result: Reached maximum number of turns (30)');
+    const diagnosis = textOf(await workflowTools.handle('workflow_diagnose', { run_id: 'run_failed' }));
+    expect(diagnosis).toContain('Error: Claude Code returned an error result: Reached maximum number of turns (30)');
+  });
+});
