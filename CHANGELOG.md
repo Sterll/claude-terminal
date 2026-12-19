@@ -2,6 +2,15 @@
 
 All notable changes to Claude Terminal are documented in this file.
 
+## [1.4.3] - 2026-12-19
+
+### Changed
+- **Voice**: Settings, Voice has a microphone picker, falling back to the default one when the chosen mic is gone, and a test with a live level bar. The page is redrawn: the engine as a two-way switch, the local models as cards
+
+### Fixed
+- **Voice**: a take no longer stops 1.2 s after the click when nothing loud enough came in. Silence only ends a take once someone spoke; before that it waits up to 8 s, and room noise under the speech level does not count, so a pause before speaking or a quiet microphone no longer ends on "Nothing heard"
+- **Chat**: the stop and send buttons stay side by side after the mic button
+
 ## [1.4.2] - 2026-12-19
 
 ### Added
