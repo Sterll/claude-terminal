@@ -965,6 +965,7 @@ function openTaskModal(deps, existing, preset = null) {
 
     const projectId = simple.projectId;
     const project   = (projectsState.get().projects || []).find(p => p.id === projectId);
+    const turns     = parseInt($('#auto-max-turns').value, 10);
 
     const draft = {
       ...(editing ? { id: existing.id } : {}),
@@ -985,8 +986,10 @@ function openTaskModal(deps, existing, preset = null) {
         // Absent when no account is captured: keep whatever was stored.
         account: $('#auto-account') ? $('#auto-account').value : simple.account,
         maxUsage: parseInt($('#auto-max-usage').value, 10) || 0,
-        // normalizeSimple clamps it; an emptied field falls back to the default.
-        maxTurns: parseInt($('#auto-max-turns').value, 10) || DEFAULT_SIMPLE.maxTurns,
+        // normalizeSimple clamps it, so 0 becomes 1 like a negative does; only
+        // an emptied field falls back to the default. `|| default` read 0 as
+        // empty and turned it into 100.
+        maxTurns: Number.isFinite(turns) ? turns : DEFAULT_SIMPLE.maxTurns,
         notify: {
           desktop:       $('#auto-notify-desktop').checked,
           includeResult: $('#auto-notify-result').checked,

@@ -2,6 +2,19 @@
 
 const { resolveVars, assertSafeUrl } = require('./_registry');
 
+/**
+ * Discord refuses a message whose content is over 2000 characters with a 400,
+ * and a task's notification can now carry Claude's whole final reply. Cut it
+ * with room to spare, so the user still gets the start of the reply rather
+ * than nothing.
+ */
+const DISCORD_CONTENT_MAX = 1900;
+
+function capDiscordContent(text) {
+  const chars = Array.from(text);  // by code point, so an emoji is never split
+  return chars.length > DISCORD_CONTENT_MAX ? `${chars.slice(0, DISCORD_CONTENT_MAX - 1).join('')}…` : text;
+}
+
 module.exports = {
   type:     'workflow/notify',
   title:    'Notify',
@@ -72,12 +85,19 @@ module.exports = {
       const onAbort = () => aborter.abort();
       signal?.addEventListener('abort', onAbort, { once: true });
       try {
-        await fetch(url, {
+        const res = await fetch(url, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify(bodyObj),
           signal:  aborter.signal,
         });
+        // fetch only rejects on a network failure: a webhook that refuses the
+        // message (a 400 for a Discord content over its limit, a revoked URL)
+        // resolves, and used to be dropped without a trace.
+        if (!res.ok) {
+          const text = await res.text().catch(() => '');
+          console.warn(`[notify.node] ${type} failed: HTTP ${res.status} ${text.slice(0, 200)}`);
+        }
       } catch (err) {
         console.warn(`[notify.node] ${type} failed:`, err.message);
       } finally {
@@ -96,7 +116,7 @@ module.exports = {
       const url = String(resolveVars(ch.url || '', vars) ?? '').trim();
       if (!url || url.startsWith('$')) continue;
       let bodyObj;
-      if (ch.type === 'discord')     bodyObj = { content: message };
+      if (ch.type === 'discord')     bodyObj = { content: capDiscordContent(message) };
       else if (ch.type === 'slack')  bodyObj = { text: message };
       else                           bodyObj = { message };
       tasks.push(postJson(url, bodyObj, ch.type));

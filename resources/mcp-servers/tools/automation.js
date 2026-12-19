@@ -681,18 +681,23 @@ async function handle(name, args) {
       const wf = findAutomation(args.automation);
       if (!wf) return fail(`Automation "${args.automation}" not found. Use automation_list to see them.`);
 
+      // simpleOf, not the stored `simple`: persist() recompiles the task, and
+      // one saved before maxTurns was a setting would come back with the new
+      // default instead of the limit its step was compiled with. Pausing a
+      // task must not raise how far it may run once it is armed again.
+      const simple = simpleTask.simpleOf(wf);
       const saved = persist({
         id: wf.id,
         name: wf.name,
         enabled: args.enabled !== false,
         favorite: wf.favorite,
-        simple: wf.simple,
+        simple,
       }, args.enabled !== false ? 'Armed' : 'Paused');
       if (saved.error) return fail(saved.error);
 
       return ok(
         `Automation "${wf.name}" is now ${args.enabled !== false ? 'armed' : 'paused'}.`
-        + (args.enabled !== false ? `\nRuns: ${describeWhen(simpleTask.normalizeSimple(wf.simple).when)}` : '')
+        + (args.enabled !== false ? `\nRuns: ${describeWhen(simple.when)}` : '')
         + (saved.reloaded ? '' : RELOAD_WARNING)
       );
     }

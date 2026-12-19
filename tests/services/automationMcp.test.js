@@ -337,6 +337,22 @@ describe('max_turns', () => {
     expect(claudeNode().properties.maxTurns).toBe(30);
     expect(textOf(await call('automation_get', { automation: 'Test' }))).toContain('stops after 30 turns');
   });
+
+  // automation_enable recompiles the task too, so pausing then re-arming one
+  // saved before the setting must not raise its limit to the new default.
+  test('pausing and re-arming an automation saved before the setting keeps its compiled limit', async () => {
+    await create();
+    const [wf] = readDefs();
+    delete wf.simple.maxTurns;
+    wf.graph.nodes.find(n => n.type === 'workflow/claude').properties.maxTurns = 30;
+    writeDefs([wf]);
+
+    await call('automation_enable', { automation: 'Test', enabled: false });
+    expect(claudeNode().properties.maxTurns).toBe(30);
+    await call('automation_enable', { automation: 'Test', enabled: true });
+    expect(claudeNode().properties.maxTurns).toBe(30);
+    expect(readDefs()[0].enabled).toBe(true);
+  });
 });
 
 // ── Reading run history back ──
