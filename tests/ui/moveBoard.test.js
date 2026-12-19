@@ -228,7 +228,8 @@ describe('badges', () => {
     setTabs([[1, tab({ status: 'error' })], [2, tab({ attention: 'result' })], [3, tab({ status: 'working' })]]);
     expect(Board.updateBadges()).toBe(2);
     expect(document.querySelector('.nav-tab-badge').textContent).toBe('2');
-    expect(api.app.setBadgeCount).toHaveBeenLastCalledWith(2);
+    // The count, and the sentence the Windows taskbar dot is described with.
+    expect(api.app.setBadgeCount).toHaveBeenLastCalledWith(2, expect.stringContaining('2'));
 
     api.app.setBadgeCount.mockClear();
     Board.updateBadges();
@@ -237,7 +238,7 @@ describe('badges', () => {
     setTabs([[3, tab({ status: 'working' })]]);
     expect(Board.updateBadges()).toBe(0);
     expect(document.querySelector('.nav-tab-badge')).toBeNull();
-    expect(api.app.setBadgeCount).toHaveBeenLastCalledWith(0);
+    expect(api.app.setBadgeCount).toHaveBeenLastCalledWith(0, '');
   });
 
   test('kept current from boot, whatever the screen', async () => {

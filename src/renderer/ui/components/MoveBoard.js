@@ -325,7 +325,7 @@ function updateBadges(cards = currentCards()) {
       } else badge.remove();
     }
   }
-  window.electron_api?.app?.setBadgeCount?.(count);
+  window.electron_api?.app?.setBadgeCount?.(count, count ? t('dashboard.moves.count', { count }) : '');
   return count;
 }
 

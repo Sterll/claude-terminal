@@ -1503,7 +1503,8 @@ body.platform-darwin .titlebar-drag {
 }
 
 /* The Dashboard tab's count of cards waiting on the user (MoveBoard.updateBadges).
-   On the collapsed rail it sits on the icon's corner, the label being gone. */
+   On the collapsed rail it becomes a dot on the icon's corner, the count in its
+   tooltip. */
 .nav-tab-badge {
   margin-left: auto;
   min-width: 18px;
@@ -1521,9 +1522,16 @@ body.platform-darwin .titlebar-drag {
 .sidebar.collapsed .nav-tabs .nav-tab .nav-tab-badge {
   display: block;
   position: absolute;
-  top: 2px;
-  right: 2px;
-  min-width: 15px;
-  padding: 0 3px;
-  line-height: 15px;
+  /* On the icon's top-right corner (the icon is centred, 20px wide, 10px
+     down), as the More button's dot does: a figure there covered the icon. */
+  top: 6px;
+  left: calc(50% + 5px);
+  width: 9px;
+  height: 9px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0;
+  /* A ring in the rail's own colour detaches it from the icon. */
+  box-shadow: 0 0 0 2px var(--ct-surface);
 }

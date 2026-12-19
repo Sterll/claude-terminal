@@ -414,10 +414,23 @@ function registerDialogHandlers() {
   });
 
   // The dashboard's sessions board count on the dock icon (macOS) or launcher
-  // (Linux, Unity). Windows has no number on a taskbar icon: setBadgeCount
-  // answers false there and nothing shows, which is the intended no-op.
-  ipcMain.on('app-set-badge-count', (event, count) => {
+  // (Linux, Unity). On Windows a dot on the taskbar button instead of the
+  // number Electron would draw there (taskbarBadge.js says why); the count
+  // goes in its description.
+  ipcMain.on('app-set-badge-count', (event, count, label) => {
     const n = Number.isInteger(count) && count > 0 ? Math.min(count, 999) : 0;
+    if (process.platform === 'win32') {
+      const { nativeImage } = require('electron');
+      const { setTaskbarBadge } = require('../utils/taskbarBadge');
+      const { loadAccentColor } = require('../utils/paths');
+      const description = typeof label === 'string' ? label.slice(0, 120) : '';
+      try {
+        setTaskbarBadge(mainWindow, n, { nativeImage, accent: loadAccentColor(), description });
+      } catch (e) {
+        console.warn('[Badge] taskbar overlay failed:', e.message);
+      }
+      return;
+    }
     try { app.setBadgeCount(n); } catch (e) { /* unsupported desktop */ }
   });
 

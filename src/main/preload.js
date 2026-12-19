@@ -317,7 +317,7 @@ contextBridge.exposeInMainWorld('electron_api', {
     installUpdate: () => ipcRenderer.send('update-install'),
     clipboardRead: () => ipcRenderer.invoke('clipboard-read'),
     clipboardWrite: (text) => ipcRenderer.invoke('clipboard-write', text),
-    setBadgeCount: (count) => ipcRenderer.send('app-set-badge-count', count)
+    setBadgeCount: (count, label) => ipcRenderer.send('app-set-badge-count', count, label)
   },
 
   // ==================== NOTIFICATIONS ====================
