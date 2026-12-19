@@ -150,41 +150,245 @@
 /* ── Settings → Voice ────────────────────────────────────────────────────── */
 
 .voice-settings-intro {
-  margin: 0 0 12px;
+  margin: 0 0 10px;
+  padding-left: 4px;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  line-height: 1.5;
+}
+
+.voice-subtitle { margin-top: 22px; }
+
+.voice-settings .settings-row { min-height: 56px; box-sizing: border-box; }
+
+.voice-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+/* Buttons: one quiet shape, the accent only for the action that starts something. */
+.voice-btn {
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--bg-tertiary);
   color: var(--text-secondary);
+  font: inherit;
   font-size: var(--font-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.voice-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.voice-btn:focus-visible,
+.voice-segment:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-dim);
+  border-color: var(--accent);
+}
+
+.voice-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.voice-btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.voice-btn-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--ct-bg);
+  font-weight: 500;
+}
+
+.voice-btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--ct-bg);
+}
+
+.voice-btn-danger {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.voice-btn-danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: transparent;
+  color: var(--danger);
+}
+
+/* Dropdowns: the panel's own, with a button for a trigger. */
+.voice-dropdown { min-width: 230px; }
+
+.voice-dropdown .settings-dropdown-trigger {
+  width: 100%;
+  font-family: inherit;
+  text-align: left;
+}
+
+.voice-dropdown .voice-dropdown-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voice-dropdown .settings-dropdown-trigger .voice-dropdown-text { max-width: 260px; }
+
+.voice-dropdown .settings-dropdown-menu {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* Keys of the push-to-talk shortcut. */
+.voice-keys {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.voice-keys kbd {
+  padding: 2px 7px;
+  border: 1px solid var(--border-color);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--font-xs);
+}
+
+/* Microphone test: a level bar and one line, only while it says something. */
+.voice-mic-test-area {
+  padding: 0 18px;
+}
+
+.voice-mic-meter {
+  height: 6px;
+  margin: 0 0 8px;
+  border-radius: 3px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+
+.voice-mic-meter[hidden] { display: none; }
+
+.voice-mic-meter span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--success);
+  transition: width 0.08s linear;
+}
+
+.voice-mic-status {
+  margin: 0 0 12px;
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+}
+
+.voice-mic-status:empty { display: none; }
+.voice-mic-status[data-state="ok"] { color: var(--success); }
+.voice-mic-status[data-state="silent"] { color: var(--warning); }
+
+/* Engine: two choices side by side, not a menu of two. */
+.voice-segmented {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--bg-tertiary);
+}
+
+.voice-segment {
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.voice-segment:hover { color: var(--text-primary); }
+
+.voice-segment.active {
+  background: var(--bg-hover);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.voice-engine-panel {
+  border-top: 1px solid var(--border-color);
 }
 
 .voice-engine-panel[hidden] { display: none; }
 
+.voice-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .voice-gpu {
-  margin: 4px 0 10px;
-  padding: 0 18px;
-  font-size: var(--font-sm);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px 10px;
+  font-size: var(--font-xs);
   color: var(--text-secondary);
 }
 
 .voice-gpu.ok { color: var(--success); }
 .voice-gpu.unsupported { color: var(--warning); }
 
+/* Local models: one card each, the chosen one outlined. */
 .voice-models {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  padding: 0 18px 16px;
 }
 
 .voice-model {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
+  background: var(--bg-tertiary);
+  overflow: hidden;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.voice-model:hover { border-color: var(--text-muted); }
+
+.voice-model.selected {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.06);
 }
 
 .voice-model-pick {
-  flex: 1;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -192,27 +396,61 @@
   min-width: 0;
 }
 
-.voice-model-pick input { margin-top: 3px; }
+.voice-model-pick input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
 
 .voice-model-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
-.voice-model-name { font-weight: 600; color: var(--text-primary); }
-.voice-model-desc,
-.voice-model-state { font-size: var(--font-xs); color: var(--text-secondary); }
-.voice-model[data-installed="true"] .voice-model-state { color: var(--success); }
+.voice-model-name {
+  font-size: var(--font-base);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.voice-model-desc {
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+}
+
+.voice-model-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-left: 23px;
+}
+
+.voice-model-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+
+.voice-model[data-state="installed"] .voice-model-state { color: var(--success); }
+.voice-model[data-state="downloading"] .voice-model-state { color: var(--accent); }
 
 .voice-model-progress {
-  flex-basis: 100%;
-  height: 4px;
-  border-radius: 2px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
   background: var(--bg-hover);
-  overflow: hidden;
 }
+
+.voice-model-progress[hidden] { display: none; }
 
 .voice-model-progress span {
   display: block;
@@ -221,26 +459,34 @@
   transition: width 0.25s linear;
 }
 
-.voice-inline {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.voice-groq-input { width: 220px; }
-
 .voice-status {
-  min-height: 1.2em;
-  margin-top: 8px;
-  padding: 0 18px;
-  font-size: var(--font-sm);
+  padding: 0 18px 14px;
+  font-size: var(--font-xs);
   color: var(--text-secondary);
 }
 
-/* Buttons keep their own width: a settings row otherwise stretched "Change"
-   across the whole column. */
-.voice-settings .btn-sm {
-  flex: none;
-  width: auto;
-  white-space: nowrap;
+.voice-status:empty { display: none; }
+
+.voice-groq-input {
+  width: 220px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-sm);
 }
+
+.voice-groq-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+
+.voice-groq-link {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.voice-groq-link:hover { text-decoration: underline; }

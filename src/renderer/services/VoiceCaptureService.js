@@ -21,13 +21,100 @@ const DEFAULT_OPTIONS = {
   // headset picks up fans and game audio bleed, and cutting someone off
   // mid-sentence is far worse than a little trailing silence.
   silenceThreshold: 0.012,
-  // How long the level must stay down before we stop.
+  // A level this high counts as someone speaking, not as room noise. Until
+  // it is reached, silence never ends the take: people look for their words
+  // first, and a quiet or badly chosen mic must not read as "said nothing"
+  // a second after the click.
+  speechThreshold: 0.02,
+  // How long to wait for the first word before giving up.
+  waitForSpeechMs: 8000,
+  // How long the level must stay down, once someone spoke, before we stop.
   silenceHangoverMs: 1200,
   // Never wait forever if the mic is picking up constant noise.
   maxDurationMs: 30000,
-  // Ignore silence during the first moments: people pause before starting.
+  // Ignore silence during the first moments after speech started.
   leadInMs: 700,
 };
+
+function audioConstraints(deviceId) {
+  return {
+    channelCount: 1,
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+    ...(deviceId && deviceId !== 'default' ? { deviceId: { exact: deviceId } } : {}),
+  };
+}
+
+/**
+ * Open the microphone. A chosen mic that is gone (a headset unplugged) falls
+ * back to the system default rather than failing every take until the user
+ * finds the setting; `fellBack` says so.
+ *
+ * @returns {Promise<{stream: MediaStream, fellBack: boolean}>}
+ */
+async function openMicrophone(deviceId) {
+  try {
+    return { stream: await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(deviceId) }), fellBack: false };
+  } catch (err) {
+    const chosenIsGone = deviceId && deviceId !== 'default'
+      && (err?.name === 'OverconstrainedError' || err?.name === 'NotFoundError');
+    if (!chosenIsGone) throw err;
+    return { stream: await navigator.mediaDevices.getUserMedia({ audio: audioConstraints(null) }), fellBack: true };
+  }
+}
+
+/**
+ * The microphones this machine has, for the picker in Settings → Voice.
+ * Labels are empty until the page was once allowed to use the mic, so the
+ * caller opens it first when it wants names.
+ *
+ * @returns {Promise<Array<{deviceId: string, label: string}>>}
+ */
+async function listMicrophones() {
+  if (!navigator.mediaDevices?.enumerateDevices) return [];
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  return devices
+    .filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications')
+    .map((d) => ({ deviceId: d.deviceId, label: d.label || '' }));
+}
+
+/**
+ * A live level meter on one mic, with nothing recorded: what the settings'
+ * test uses to show which microphone actually hears the user.
+ *
+ * @param {string|null} deviceId
+ * @param {(rms: number) => void} onLevel
+ * @returns {Promise<{stop: () => void, fellBack: boolean}>}
+ */
+async function openLevelMeter(deviceId, onLevel) {
+  const { stream, fellBack } = await openMicrophone(deviceId);
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AudioCtx();
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 1024;
+  ctx.createMediaStreamSource(stream).connect(analyser);
+  const buffer = new Float32Array(analyser.fftSize);
+  const timer = setInterval(() => {
+    analyser.getFloatTimeDomainData(buffer);
+    let sum = 0;
+    for (let i = 0; i < buffer.length; i++) sum += buffer[i] * buffer[i];
+    onLevel(Math.sqrt(sum / buffer.length));
+  }, 80);
+  let stopped = false;
+  return {
+    fellBack,
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      clearInterval(timer);
+      try { ctx.close(); } catch (_) { /* already closed */ }
+      for (const track of stream.getTracks()) {
+        try { track.stop(); } catch (_) { /* already stopped */ }
+      }
+    },
+  };
+}
 
 class VoiceCaptureService {
   constructor(opts = {}) {
@@ -40,6 +127,8 @@ class VoiceCaptureService {
     this._levelTimer = null;
     this._startedAt = 0;
     this._lastLoudAt = 0;
+    this._heardSpeech = false;
+    this._fellBack = false;
     this._state = 'idle';
     this._listeners = { state: [], level: [] };
     this._settle = null;
@@ -109,7 +198,7 @@ class VoiceCaptureService {
    * duration, or an explicit stop() ends it.
    *
    * @param {Object} [opts] { deviceId? }
-   * @returns {Promise<{ok: boolean, audio?: ArrayBuffer, mimeType?: string, durationMs?: number, error?: string, cancelled?: boolean}>}
+   * @returns {Promise<{ok: boolean, audio?: ArrayBuffer, mimeType?: string, durationMs?: number, fellBack?: boolean, error?: string, cancelled?: boolean}>}
    */
   async start(opts = {}) {
     if (this._state !== 'idle') {
@@ -122,15 +211,9 @@ class VoiceCaptureService {
     this._setState('starting');
 
     try {
-      this._stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          ...(opts.deviceId && opts.deviceId !== 'default' ? { deviceId: { exact: opts.deviceId } } : {}),
-        },
-      });
+      const opened = await openMicrophone(opts.deviceId);
+      this._stream = opened.stream;
+      this._fellBack = opened.fellBack;
     } catch (err) {
       this._setState('idle');
       return { ok: false, error: this._describeMicFailure(err) };
@@ -164,6 +247,7 @@ class VoiceCaptureService {
           audio: await blob.arrayBuffer(),
           mimeType: blob.type,
           durationMs,
+          fellBack: this._fellBack,
         });
       };
 
@@ -175,6 +259,7 @@ class VoiceCaptureService {
 
       this._startedAt = Date.now();
       this._lastLoudAt = this._startedAt;
+      this._heardSpeech = false;
       this._recorder.start(250);
       this._startSilenceWatch();
       this._setState('recording');
@@ -249,9 +334,15 @@ class VoiceCaptureService {
       const elapsed = now - this._startedAt;
 
       if (rms >= this._opts.silenceThreshold) this._lastLoudAt = now;
+      if (rms >= this._opts.speechThreshold) this._heardSpeech = true;
 
       if (elapsed >= this._opts.maxDurationMs) {
         this.stop();
+        return;
+      }
+      // Nobody spoke yet: wait for the first word, not for a silence.
+      if (!this._heardSpeech) {
+        if (elapsed >= this._opts.waitForSpeechMs) this.stop();
         return;
       }
       // Give the speaker a moment to get going before silence can end it.
@@ -300,4 +391,4 @@ class VoiceCaptureService {
   }
 }
 
-module.exports = { VoiceCaptureService, DEFAULT_OPTIONS };
+module.exports = { VoiceCaptureService, DEFAULT_OPTIONS, listMicrophones, openLevelMeter };

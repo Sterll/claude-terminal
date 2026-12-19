@@ -166,12 +166,25 @@ describe('setup is checked before the microphone opens', () => {
   });
 });
 
-test('a silent take is never transcribed', async () => {
+test('a silent take is never transcribed, and points at the microphone setting', async () => {
   const ctx = setup();
   await recordAndFinish(ctx, { rms: SPEECH_PEAK_RMS / 2 });
   expect(ctx.localEngine.transcribe).not.toHaveBeenCalled();
   expect(ctx.chatInsert).not.toHaveBeenCalled();
-  expect(ctx.deps.toast).toHaveBeenCalledWith(expect.objectContaining({ message: 'voice.nothingHeard' }));
+  expect(ctx.deps.toast).toHaveBeenCalledWith(expect.objectContaining({ message: 'voice.nothingHeardMic', action: 'voice.openSettings' }));
+});
+
+test('the take opens the microphone chosen in the settings', async () => {
+  const ctx = setup({ getSettings: () => ({ voiceEngine: 'local', voiceLocalModel: 'turbo', voiceInputDevice: 'headset-1' }) });
+  await recordAndFinish(ctx);
+  expect(ctx.capture.start).toHaveBeenCalledWith({ deviceId: 'headset-1' });
+});
+
+test('a chosen microphone that is gone is said, and the take still goes through', async () => {
+  const ctx = setup();
+  await recordAndFinish(ctx, { take: { ok: true, audio: new ArrayBuffer(8), durationMs: 2000, fellBack: true } });
+  expect(ctx.deps.toast).toHaveBeenCalledWith(expect.objectContaining({ message: 'voice.micFellBack' }));
+  expect(ctx.chatInsert).toHaveBeenCalledWith('Bonjour Claude.');
 });
 
 test('a hallucinated credit line never reaches the composer', async () => {

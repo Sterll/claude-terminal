@@ -190,7 +190,7 @@ function createVoiceDictation(deps) {
     setState({ phase: 'recording', level: 0 });
     let take;
     try {
-      take = await capture.start();
+      take = await capture.start({ deviceId: settings.voiceInputDevice || null });
     } finally {
       offLevel();
     }
@@ -200,9 +200,11 @@ function createVoiceDictation(deps) {
       if (!take?.cancelled) toast({ message: take?.error || t('voice.failed'), type: 'error' });
       return;
     }
+    if (take.fellBack) toast({ message: t('voice.micFellBack'), type: 'info' });
     if (peak < SPEECH_PEAK_RMS) {
       setState({ phase: 'idle', targetId: null, level: 0 });
-      toast({ message: t('voice.nothingHeard'), type: 'info' });
+      // Silence from start to end is most often the wrong microphone.
+      setupToast(t('voice.nothingHeardMic'));
       return;
     }
 

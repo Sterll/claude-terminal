@@ -160,6 +160,7 @@ const defaultSettings = {
   voiceLocalModel: 'turbo', // Id from src/shared/voice-models.js
   voiceGroqModel: 'whisper-large-v3-turbo', // Id from VoiceService.MODELS
   voiceLanguage: 'app', // 'app' = the interface language, 'auto' = detected by Whisper, or an ISO code
+  voiceInputDevice: '', // Microphone deviceId ('' = the system default); a mic that is gone falls back to the default
   autoClaudeMdUpdate: true, // Suggest CLAUDE.md updates after chat sessions
   dailyGoal: 0, // Daily time goal in minutes (0 = disabled)
   githubApiUrl: 'https://api.github.com', // GitHub API base URL (for GitHub Enterprise)

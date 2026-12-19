@@ -108,7 +108,7 @@ Electron Renderer Process (Browser)
 ├── src/renderer/workflow-fields/    # 14 custom UI fields for workflow nodes
 ├── src/renderer/workflow-triggers/  # 12 trigger types (definition + configurator)
 ├── src/renderer/viewers/            # PDF viewer + 3D (three.js) viewer
-├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5399 keys each)
+├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5411 keys each)
 └── src/renderer/utils/              # DOM, color, format, paths, icons, syntax highlighting, editor launch, projectFs (local/remote fs facade), nestedRepos (sub-folder repositories of a folder project and the one picked), focusGuard (keeps the user's focus and caret across a tab update an agent made)
 
 Project Types (Plugin System)
@@ -375,7 +375,7 @@ Base class `State.js`: observable, `subscribe()`, batched notifications via `req
 | `DiffRenderer.js` | Renders a unified diff the way GitHub does: two gutters, hunk headers, syntax highlighting, word-level marks. Input is Claude Code's `structuredPatch`, which every file-editing tool call already carries in the transcript |
 | `ArtifactService.js` | Renderer side of the artifact library |
 | `ModelCatalogClient.js` | Renderer cache over `ModelCatalogService`. Loaded once per window, then kept current by `chat-model-catalog-changed` pushes; `subscribe()` is how the chat footer learns to repaint. **A push repaints; it never re-derives a running conversation.** The handler does not talk to the SDK, so moving the chip or the effort level on a tab that already has a session would leave the footer naming something the turn is not using, and would arrive without the parking a mid-turn pick goes through. Only a tab with no `sessionId` re-resolves — that is the one this exists for, the one that opened against the offline fallback before the CLI answered |
-| `VoiceCaptureService.js` | Microphone capture (MediaRecorder, opus in WebM) that ends on silence, with a level meter |
+| `VoiceCaptureService.js` | Microphone capture (MediaRecorder, opus in WebM) on the mic chosen in Settings → Voice (`voiceInputDevice`, the default one if it is gone), with a level meter. Silence only ends a take once someone spoke: before the first word it waits up to 8 s, since stopping 1.2 s after the click read as "nothing heard" to anyone who paused or had the wrong mic. `openLevelMeter` is the settings' mic test, nothing recorded |
 | `voice/` | Voice dictation. `VoiceDictation.js` is the one take of the window: aimed at a tab when it starts (the composer's mic button, or the push-to-talk global shortcut for the active tab), the engine checked before the mic opens (a toast with a Set up action otherwise), a silent take never transcribed, and the words inserted unsent into the chat composer or pasted through xterm into a terminal tab, or put on the clipboard if that tab closed meanwhile. `LocalWhisperEngine.js` owns the worker (`dist/voice-worker.bundle.js`, built from `src/renderer/voice/whisper.worker.js`: transformers.js on onnxruntime-web WebGPU, every huggingface.co URL rewritten to `ct-voice://` in `env.fetch`), loads the model while the user is still talking and unloads it after 10 idle minutes to give the GPU memory back; WebGPU with shader-f16 is required, since the WASM backend measured 25 s for 8.8 s of speech. `audio.js` decodes a take to 16 kHz mono, `transcript.js` drops Whisper's silence hallucinations ("Sous-titres réalisés par...") and joins lines |
 | `MentionSourceRegistry.js` | Pluggable registry feeding **both** the ChatView `@`-mention dropdown (`surface: 'mention'`) and the Ctrl+P quick picker (`surface: 'palette'`). Sources live in `mention-sources/`. A source may give its chip a `chipLabel` and a `resolve(data, ctx)` that computes the chip's content at send time; `@tickets` uses both, sending the ticket's current status, description, comments and sub-issues, and linking it to the session. A source's `id` must equal its keyword without the `@`: the dropdown filters on the id as the user types |
 | `BackgroundTaskReconciler.js` | Decides when a background-task card whose end was never announced should be settled anyway. The CLI describes tasks through two feeds: `task_started`/`task_notification` are edge bookends and the only source that knows *how* a task ended; `background_tasks_changed` carries the full live set and is authoritative about *whether* one still runs |
@@ -485,7 +485,7 @@ A project dashboard has four sub-views, switched by `viewOf`/`setView` and rende
 ### Internationalization (`src/renderer/i18n/locales/`)
 
 - **Languages:** French (default), English (fallback), Spanish, Indonesian, Simplified Chinese, Brazilian Portuguese (`fr.json`, `en.json`, `es.json`, `id.json`, `zh-CN.json`, `pt-BR.json`)
-- **Keys:** 5399 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
+- **Keys:** 5411 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
 - **Loading:** only `en.json` is bundled eagerly, as the guaranteed-loaded fallback for `t()`; the others are fetched by `initI18n()`
 - **Detection:** auto-detect from `navigator.language`, `DEFAULT_LANGUAGE` is `fr`
 - **Usage:** `t('projects.openFolder')`, `t('key', { count: 5 })`, `data-i18n="..."` for static HTML
