@@ -2,6 +2,15 @@
 
 All notable changes to Claude Terminal are documented in this file.
 
+## [1.4.4] - 2026-12-19
+
+### Changed
+- **Taskbar**: on Windows, sessions waiting on you show as a dot in the accent colour on the taskbar icon, with the count in its tooltip, instead of Electron's generic number. The collapsed sidebar's Dashboard badge becomes a small dot on the icon corner
+
+### Fixed
+- **Voice**: the microphone picker in Settings, Voice lists every microphone again. The app refused the media permission check Chromium makes before listing devices, so only the system default was offered
+- **Settings**: dropdown menus open right under their button and on a solid surface, instead of offset or see-through inside a floating or glass pane
+
 ## [1.4.3] - 2026-12-19
 
 ### Changed
