@@ -14,7 +14,7 @@
 'use strict';
 
 const { t } = require('../../i18n');
-const { escapeHtml } = require('../../utils');
+const { escapeHtml, placeMenuUnder } = require('../../utils');
 const settingsStore = require('../../state/settings.state');
 const { LOCAL_VOICE_MODELS, DEFAULT_LOCAL_VOICE_MODEL } = require('../../../shared/voice-models');
 
@@ -64,12 +64,7 @@ function wireDropdown(el, onChange) {
     document.querySelectorAll('.settings-dropdown.open').forEach((d) => { if (d !== el) d.classList.remove('open'); });
     const opening = !el.classList.contains('open');
     el.classList.toggle('open', opening);
-    if (opening) {
-      const rect = trigger.getBoundingClientRect();
-      menu.style.top = `${rect.bottom + 4}px`;
-      menu.style.right = `${window.innerWidth - rect.right}px`;
-      menu.style.minWidth = `${rect.width}px`;
-    }
+    if (opening) placeMenuUnder(menu, trigger);
   });
   for (const opt of menu.querySelectorAll('.settings-dropdown-option')) {
     opt.addEventListener('click', (e) => {

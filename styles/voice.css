@@ -243,8 +243,14 @@
 .voice-dropdown .settings-dropdown-trigger .voice-dropdown-text { max-width: 260px; }
 
 .voice-dropdown .settings-dropdown-menu {
+  max-width: 380px;
   max-height: 320px;
   overflow-y: auto;
+}
+
+.voice-dropdown .settings-dropdown-option .voice-dropdown-text {
+  min-width: 0;
+  white-space: nowrap;
 }
 
 /* Keys of the push-to-talk shortcut. */

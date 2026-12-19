@@ -2522,12 +2522,7 @@ class SettingsPanel extends BasePanel {
         container.querySelectorAll('.settings-dropdown.open').forEach(d => { if (d !== dropdown) d.classList.remove('open'); });
         const wasOpen = dropdown.classList.contains('open');
         dropdown.classList.toggle('open');
-        if (!wasOpen) {
-          const rect = trigger.getBoundingClientRect();
-          menu.style.top = (rect.bottom + 4) + 'px';
-          menu.style.right = (window.innerWidth - rect.right) + 'px';
-          menu.style.minWidth = rect.width + 'px';
-        }
+        if (!wasOpen) require('../../utils/dom').placeMenuUnder(menu, trigger);
       };
       menu.querySelectorAll('.settings-dropdown-option').forEach(opt => {
         opt.onclick = (e) => {

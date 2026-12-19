@@ -295,7 +295,9 @@
 .settings-dropdown-menu {
   position: fixed;
   min-width: 160px;
-  background: var(--bg-secondary);
+  /* Solid: inside a themed pane --bg-secondary is see-through, and the row
+     under an open menu read through it. */
+  background: var(--ct-surface);
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
   padding: 4px;

@@ -103,7 +103,47 @@ function debounce(func, wait) {
   };
 }
 
+/**
+ * Open a `position: fixed` menu under its trigger, right edges aligned, or
+ * above it when the window has no room below.
+ *
+ * Fixed is not always relative to the window: an ancestor with a transform,
+ * a filter or a backdrop-filter becomes its containing block, which is what
+ * the floating panes and the glass themes do. So the menu is placed, measured
+ * where it actually landed, and moved by the difference.
+ *
+ * @param {HTMLElement} menu
+ * @param {HTMLElement} trigger
+ * @param {{ gap?: number }} [opts]
+ */
+function placeMenuUnder(menu, trigger, { gap = 4 } = {}) {
+  const anchor = trigger.getBoundingClientRect();
+  menu.style.left = 'auto';
+  menu.style.bottom = 'auto';
+  menu.style.minWidth = `${anchor.width}px`;
+  let top = anchor.bottom + gap;
+  let right = window.innerWidth - anchor.right;
+  menu.style.top = `${top}px`;
+  menu.style.right = `${right}px`;
+  // Measured without the opening animation, whose scale would read as an
+  // offset; clearing the inline style afterwards replays it from the start.
+  menu.style.animation = 'none';
+  const landed = menu.getBoundingClientRect();
+  menu.style.animation = '';
+  const dy = landed.top - (anchor.bottom + gap);
+  right += landed.right - anchor.right;
+  const roomBelow = window.innerHeight - anchor.bottom - gap - 8;
+  const roomAbove = anchor.top - gap - 8;
+  const wanted = landed.height > roomBelow && roomAbove > roomBelow
+    ? anchor.top - gap - landed.height
+    : anchor.bottom + gap;
+  top = wanted - dy;
+  menu.style.top = `${top}px`;
+  menu.style.right = `${right}px`;
+}
+
 module.exports = {
+  placeMenuUnder,
   escapeHtml,
   formatNumber,
   createElement,
