@@ -549,3 +549,66 @@ describe('ownsCliSession', () => {
     expect(chatService.ownsCliSession(null)).toBe(false);
   });
 });
+
+// ── Background tasks of a session that went away ──
+
+describe('ChatService background tasks on session end', () => {
+  // A background task's end is announced by the CLI that ran it. Once that
+  // process is gone nothing ever will, so the host reports the session's live
+  // set as empty and the registry settles what it still shows as running.
+  // Without it, a tab that moved on to a new session (an account switch with a
+  // handoff) kept a "running" task for good, and its dot said "working".
+  let sent;
+  let originalSend;
+  let originalLifecycle;
+
+  beforeEach(() => {
+    sent = [];
+    originalSend = chatService._send;
+    originalLifecycle = chatService._emitLifecycle;
+    chatService._send = (channel, payload) => sent.push({ channel, payload });
+    chatService._emitLifecycle = () => {};
+  });
+
+  afterEach(() => {
+    chatService._send = originalSend;
+    chatService._emitLifecycle = originalLifecycle;
+    chatService.sessions.delete('sess-bg');
+  });
+
+  const emptySets = () => sent
+    .filter(e => e.channel === 'chat-background-tasks')
+    .map(e => e.payload);
+
+  test('closing a session reports its live set as empty', () => {
+    chatService.sessions.set('sess-bg', { queryStream: { close: () => {} }, _streamEnded: true });
+
+    chatService.closeSession('sess-bg');
+
+    expect(emptySets()).toEqual([{ sessionId: 'sess-bg', tasks: [] }]);
+  });
+
+  test('a stream that ends on its own reports its live set as empty', async () => {
+    const session = {};
+    chatService.sessions.set('sess-bg', session);
+    async function* stream() { yield { type: 'result', subtype: 'success' }; }
+
+    await chatService._processStream('sess-bg', stream());
+
+    expect(emptySets()).toContainEqual({ sessionId: 'sess-bg', tasks: [] });
+  });
+
+  test('a stream replaced by a newer query under the same id leaves its tasks alone', async () => {
+    chatService.sessions.set('sess-bg', {});
+    async function* stream() {
+      // A restart under the same handle (the fork guard's replay) puts a new
+      // session in the map while the old stream is still draining.
+      chatService.sessions.set('sess-bg', { newer: true });
+      yield { type: 'result', subtype: 'success' };
+    }
+
+    await chatService._processStream('sess-bg', stream());
+
+    expect(emptySets()).toEqual([]);
+  });
+});
