@@ -2,13 +2,14 @@
 
 All notable changes to Claude Terminal are documented in this file.
 
-## [1.4.2] - 2026-12-14
+## [1.4.2] - 2026-12-19
 
 ### Added
+- **Voice**: dictate into a chat or a terminal tab. The words are inserted where you would have typed, never sent, from the composer's mic button or a push-to-talk shortcut that works over any app. Two engines: Whisper running locally on your GPU (no account, no audio leaves the machine, the model downloaded once and checked against a pinned hash) or Groq with your own key. Set it up in Settings, Voice
 - **Topics**: group the sessions that work on one thing into a topic, drawn like Chrome's tab groups on a bar above the sessions. Each topic's chip says what its sessions are doing, closing a tab hands over inside its topic, and a session another session opens joins its topic (#330, #342)
 - **Your turn**: a button at the end of the sessions bar (Ctrl+Shift+J) takes you through every session waiting on you, oldest first, and back to where you started (#332)
 - **Dashboard**: a Cockpit tab opens first, with every Claude session on a board by who has the move (you, working, pending, resting), and a tile saying how long sessions waited on you this week compared with last week (#334, #355)
-- **Pilot**: a topic can have a pilot session that plans its work. The other sessions report to it, a session it briefed reports before it rests, and work they find can become a ticket with its own session in one click (#344, #346, #353)
+- **Pilot**: a topic can have a pilot session that plans its work. The other sessions report to it, a session it briefed reports before it rests, and work they find can become a ticket with its own session in one click. In a piloted topic, a session that opens sessions leads them and hears when their work is done (#344, #346, #353, #358)
 - **Sessions**: put a conversation on hold until a date, from the tab's menu or from the session itself. It comes back on its own when the date arrives, even after a restart, and the jobs a chat session schedules are kept by the app instead of being lost when the CLI restarts (#294, #326)
 - **Sessions**: continue a claude.ai/code session on this machine from the resume dialog (#324)
 - **Chat**: a conversation left idle is compacted before its prompt cache expires, so the next message no longer writes the whole history back at twice the input price (#317)
@@ -17,6 +18,7 @@ All notable changes to Claude Terminal are documented in this file.
 - **Accounts**: moving a long conversation to another account can carry a summary instead of its whole history, which the new account would otherwise write to its cache again at twice the input price (#285)
 - **Tickets**: start a ticket's session in its own git worktree, and a ticket Claude creates is linked to the session that created it (#305, #310)
 - **Tabs**: a tab whose session finished while you were elsewhere is marked until you open it (#304)
+- **Automations**: a task sets its own turn limit (30 before, now up to 500), and its notification carries the final reply instead of every message of the run (#362)
 - **MCP**: `terminal_create` can name the new tab, give it its first message and link it to a ticket, and a tab closed in the last 10 minutes is answered with who closed it instead of "Tab not found" (#303, #292)
 
 ### Changed
@@ -25,6 +27,9 @@ All notable changes to Claude Terminal are documented in this file.
 - **Accounts**: the dialogs that move a conversation to another account are redrawn (#321)
 
 ### Fixed
+- **Chat**: the background tasks of a session that went away are settled instead of staying "running" until a restart, and a finished `/compact` is no longer replayed when the next session opens (#364, #365)
+- **Chat**: tab names, prompt enhancement, commit messages and PR descriptions cost far fewer tokens (a tab title used to send ~41k), and a tab is no longer named after another tab's message
+- **Projects**: a folder project holding a network share that stopped answering no longer freezes the app (#369)
 - **Chat**: the preview an option of a question carries is shown next to the options (#359)
 - **Chat**: a question card with both a single-choice and a multiple-choice question reads each one on its own (#319)
 - **Chat**: a question answered elsewhere, such as on claude.ai, shows its answers instead of freezing (#302)
@@ -40,6 +45,9 @@ All notable changes to Claude Terminal are documented in this file.
 - **Notifications**: eight messages that appeared as an empty toast show their text again (#283)
 - **Windows**: two processes writing the same file no longer fail with `EPERM` (#289)
 - **Projects**: the terminal count in a project's hover card is translated, and worktree tabs lose a stray top border (#290, #307)
+
+### Performance
+- **Themes**: the ambient themes no longer recompute the styles of the whole window on every change, which cost hundreds of milliseconds on a long conversation (#367)
 
 ## [1.4.1] - 2026-12-08
 
