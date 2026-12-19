@@ -263,6 +263,186 @@ function shellLookup(name, isWin) {
 }
 
 /**
+ * Options shared by the background Haiku helpers (tab names, prompt
+ * enhancement, commit messages, PR descriptions), none of which ever uses a
+ * tool.
+ *
+ * `allowedTools: []` only means "nothing is pre-approved": it hides nothing, so
+ * these sessions used to carry every built-in tool and start every MCP server
+ * of `~/.claude.json`. Measured on CLI 2.1.322 with a user config of a few MCP
+ * servers: ~41k input tokens for one tab title. `tools: []` alone is worse,
+ * not better: with no ToolSearch tool left the CLI stops deferring MCP tools
+ * and inlines all of them (213k tokens for the same title). Hence no built-in
+ * tool *and* no MCP server. Settings sources are left alone, so the user's
+ * auth, `env` and hooks apply exactly as before.
+ *
+ * A fresh object each call: the SDK owns what it is handed.
+ */
+function backgroundHaikuOptions() {
+  return { tools: [], mcpServers: {}, strictMcpConfig: true };
+}
+
+/**
+ * A tab title needs nothing from CLAUDE.md or auto memory, which were most of
+ * what remained once the tools were gone (6.8k of 7.4k tokens on a machine
+ * with a large global CLAUDE.md, 656 without). Only the naming session drops
+ * them: the other helpers keep the user's instructions.
+ */
+const NAMING_ENV = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
+
+/**
+ * The warm Haiku sessions are one conversation across every request, so each
+ * request re-sends all the previous ones. Past these counts the session is
+ * retired once idle and the next request opens a fresh one: the history stays
+ * bounded and a prompt to enhance is never read next to other tabs' prompts.
+ */
+const NAMING_SESSION_MAX_REQUESTS = 40;
+const ENHANCE_SESSION_MAX_REQUESTS = 8;
+
+/**
+ * How long a request that has already given up may keep its session busy.
+ * Its late answer is waited for so it can be thrown away rather than handed to
+ * the next request; past this the session is assumed stuck and retired.
+ */
+const ABANDONED_TURN_CAP_MS = 30000;
+
+/**
+ * A long-lived Haiku session answering one short request at a time (tab
+ * names, prompt enhancement), kept warm so an answer does not wait for a CLI
+ * to start.
+ *
+ * Every answer belongs to the request that asked for it. Answers used to be
+ * handed out in arrival order to whoever was waiting, and a request that
+ * timed out left its question in the CLI: its late answer then went to the
+ * next request in line, which is how a tab got another tab's name (and how a
+ * prompt to enhance could come back as another tab's prompt). Three rules
+ * close that:
+ * - one question in the CLI at a time, so a turn's `result` ends exactly that
+ *   question and the CLI never folds two queued messages into one turn;
+ * - the text of a turn is everything its assistant messages said up to that
+ *   `result`, not whichever message happened to arrive first;
+ * - a request that times out answers its caller with null at once, but keeps
+ *   the line until its own turn ends, so its late answer is consumed and
+ *   dropped here. The session stays warm: a slow cold start costs the first
+ *   name, not every name after it. A turn that never ends retires the session
+ *   after ABANDONED_TURN_CAP_MS.
+ * A session also retires after `maxRequests`, to keep its history short, and
+ * a request whose session dies under it is retried once on a fresh one.
+ *
+ * @param {{ label: string, maxRequests: number, buildOptions: () => object }} spec
+ * @returns {{ ask: (content: string, timeoutMs: number) => Promise<string|null>, close: () => void }}
+ */
+function createWarmHaikuSession({ label, maxRequests, buildOptions }) {
+  let current = null;
+  let tail = Promise.resolve();
+
+  function retire(session, closed = false) {
+    if (current === session) current = null;
+    if (session.dead) return;
+    session.dead = true;
+    try { session.queue.close(); } catch (_) { /* already closed */ }
+    const waiting = session.inFlight;
+    session.inFlight = null;
+    if (waiting) waiting({ dead: true, closed });
+  }
+
+  async function open() {
+    const sdk = await loadSDK();
+    const session = { queue: createMessageQueue(), inFlight: null, text: '', served: 0, dead: false };
+    const stream = sdk.query({
+      prompt: session.queue.iterable,
+      // No maxTurns: the session stays alive across requests. Never resumed,
+      // so never written: a transcript would also show up in the session list
+      // of whatever folder the app runs from.
+      options: { ...buildOptions(), persistSession: false },
+    });
+    (async () => {
+      try {
+        for await (const msg of stream) {
+          if (session.dead) break;
+          if (msg.type === 'assistant' && Array.isArray(msg.message?.content)) {
+            for (const block of msg.message.content) {
+              if (block.type === 'text') session.text += block.text;
+            }
+          } else if (msg.type === 'result') {
+            const waiting = session.inFlight;
+            const text = session.text;
+            session.inFlight = null;
+            session.text = '';
+            if (waiting) waiting({ text });
+          }
+        }
+      } catch (err) {
+        if (!session.dead) console.error(`[ChatService] ${label} session error:`, err.message);
+      } finally {
+        retire(session);
+      }
+    })();
+    return session;
+  }
+
+  /** Put one question in the CLI. `done` settles when its turn ends or the session dies. */
+  async function startTurn(content) {
+    if (!current) current = await open();
+    const session = current;
+    const done = new Promise((resolve) => { session.inFlight = resolve; });
+    session.text = '';
+    try {
+      session.queue.push({ type: 'user', message: { role: 'user', content } });
+      session.served++;
+    } catch (err) {
+      console.error(`[ChatService] ${label} transport dead, resetting:`, err.message);
+      retire(session);
+    }
+    return { session, done };
+  }
+
+  /** Settles with whichever comes first: the turn's end, or `{ [key]: true }` after `ms`. */
+  function within(promise, ms, key) {
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve({ [key]: true }), ms); });
+    return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+  }
+
+  async function job(content, timeoutMs, answer) {
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const turn = await startTurn(content);
+        const outcome = await within(turn.done, timeoutMs, 'timeout');
+        if (outcome.timeout) {
+          answer(null);
+          const end = await within(turn.done, ABANDONED_TURN_CAP_MS, 'stuck');
+          if (end.stuck) retire(turn.session);
+        } else if (outcome.dead && !outcome.closed && attempt === 0) {
+          continue;
+        } else {
+          answer(typeof outcome.text === 'string' ? outcome.text : null);
+        }
+        if (!turn.session.dead && turn.session.served >= maxRequests) retire(turn.session);
+        return;
+      }
+      answer(null);
+    } catch (err) {
+      console.error(`[ChatService] ${label} request failed:`, err.message);
+      if (current) retire(current);
+      answer(null);
+    }
+  }
+
+  return {
+    ask(content, timeoutMs) {
+      let answer;
+      const result = new Promise((resolve) => { answer = resolve; });
+      tail = tail.then(() => job(content, timeoutMs, answer));
+      return result;
+    },
+    close() {
+      if (current) retire(current, true);
+    },
+  };
+}
+
+/**
  * Async message queue for streaming input mode.
  * The SDK reads from this iterable; we push user messages into it.
  * @param {Function} onIdle - Called when SDK pulls next message (previous turn done)
@@ -1518,8 +1698,12 @@ class ChatService {
         env: runtime.env,
         pathToClaudeCodeExecutable: getSdkCliPath(),
         // Nothing runs, so the toolset and prompt only need to be cheap to set
-        // up — we abort before a single turn is ever taken.
+        // up — we abort before a single turn is ever taken. No MCP server
+        // either: the catalog does not depend on one, and starting them all
+        // was most of this query's startup time.
         allowedTools: [],
+        strictMcpConfig: true,
+        mcpServers: {},
         maxTurns: 1,
       },
     });
@@ -2367,295 +2551,100 @@ ${stderrLog || ''}`.toLowerCase();
   }
 
   /**
-   * Ensure the persistent haiku naming session is running.
-   * One long-lived session serves ALL tab rename requests. Pending requests are
-   * tracked in a FIFO queue so concurrent calls always receive THEIR response.
+   * The warm Haiku session behind tab names, opened on first use.
+   * @returns {ReturnType<typeof createWarmHaikuSession>}
    */
-  async _ensureNamingSession() {
-    if (this._namingReady && this._namingQueue) return;
-    if (this._namingStarting) return this._namingStarting;
-
-    this._namingStarting = (async () => {
-      const sdk = await loadSDK();
-      const queue = createMessageQueue();
-      const pending = []; // FIFO of resolver slots — ordered to match user-message order
-      this._namingQueue = queue;
-      this._namingPending = pending;
-
-      const runtime = resolveRuntime();
-      const stream = sdk.query({
-        prompt: queue.iterable,
-        options: {
-          // No maxTurns: the session must stay alive across many rename requests
-          allowedTools: [],
-          model: 'haiku',
-          executable: runtime.executable,
-          env: runtime.env,
-          pathToClaudeCodeExecutable: getSdkCliPath(),
-          systemPrompt: 'You generate very short tab titles (2-4 words, no quotes, no punctuation). Reply in the SAME language as the user message. Only output the title, nothing else.'
-        }
+  _namingSession() {
+    if (!this._naming) {
+      this._naming = createWarmHaikuSession({
+        label: 'Naming',
+        maxRequests: NAMING_SESSION_MAX_REQUESTS,
+        buildOptions: () => {
+          const runtime = resolveRuntime();
+          return {
+            allowedTools: [],
+            ...backgroundHaikuOptions(),
+            model: 'haiku',
+            executable: runtime.executable,
+            env: { ...runtime.env, ...NAMING_ENV },
+            pathToClaudeCodeExecutable: getSdkCliPath(),
+            systemPrompt: 'You generate very short tab titles (2-4 words, no quotes, no punctuation). Reply in the SAME language as the user message. Only output the title, nothing else.'
+          };
+        },
       });
-
-      // Process stream — route each assistant response to the next pending slot (FIFO)
-      (async () => {
-        try {
-          for await (const msg of stream) {
-            if (msg.type === 'assistant' && msg.message?.content) {
-              let text = '';
-              for (const block of msg.message.content) {
-                if (block.type === 'text') text += block.text;
-              }
-              if (text) {
-                const next = pending.shift();
-                if (next) next.resolve(text);
-              }
-            }
-          }
-        } catch (err) {
-          console.error('[ChatService] Naming session error:', err.message);
-        } finally {
-          // Session is dead: flush any waiter and clear state so next call recreates
-          while (pending.length) {
-            try { pending.shift().resolve(null); } catch (_) {}
-          }
-          if (this._namingQueue === queue) {
-            this._namingReady = false;
-            this._namingQueue = null;
-            this._namingPending = null;
-          }
-        }
-      })();
-
-      this._namingReady = true;
-      this._namingStarting = null;
-    })();
-
-    return this._namingStarting;
+    }
+    return this._naming;
   }
 
   /**
-   * Generate a short tab name via the persistent haiku session.
-   * Safe under concurrent calls from multiple tabs: each call tracks its own
-   * resolver slot in a FIFO queue, so responses always land on the right request.
+   * Generate a short tab name via the warm haiku session. Each answer belongs
+   * to the request that asked for it (see createWarmHaikuSession), so a late
+   * answer can never name another tab.
+   * @returns {Promise<string|null>} null: leave the tab on the truncated prompt
    */
   async generateTabName(userMessage) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        await this._ensureNamingSession();
-        const queue = this._namingQueue;
-        const pending = this._namingPending;
-        if (!queue || !pending) continue; // Session died during init — retry once
-
-        const result = await new Promise((resolve) => {
-          const slot = { resolve: null };
-
-          const timeout = setTimeout(() => {
-            const idx = pending.indexOf(slot);
-            if (idx >= 0) pending.splice(idx, 1);
-            resolve({ name: null });
-          }, 4000);
-
-          slot.resolve = (rawText) => {
-            clearTimeout(timeout);
-            if (rawText === null) {
-              // Session died before our turn — bubble up retry signal
-              resolve({ retry: true });
-              return;
-            }
-            if (this._isCliFailureText(rawText)) {
-              // The CLI answered with its own failure, not a title. Leave the
-              // tab on the truncated-prompt name the renderer already applied.
-              resolve({ name: null });
-              return;
-            }
-            const name = (rawText || '').trim()
-              .replace(/^["'`]+|["'`]+$/g, '')
-              .split('\n')[0]
-              .slice(0, 40);
-            resolve({ name: name || null });
-          };
-
-          pending.push(slot);
-
-          try {
-            queue.push({
-              type: 'user',
-              message: { role: 'user', content: `Title for: "${userMessage.slice(0, 200)}"` }
-            });
-          } catch (pushErr) {
-            console.error('[ChatService] Naming transport dead, resetting:', pushErr.message);
-            const idx = pending.indexOf(slot);
-            if (idx >= 0) pending.splice(idx, 1);
-            clearTimeout(timeout);
-            if (this._namingQueue === queue) {
-              this._namingReady = false;
-              this._namingQueue = null;
-              this._namingPending = null;
-            }
-            resolve({ retry: true });
-          }
-        });
-
-        if (result.retry && attempt === 0) continue;
-        return result.name || null;
-      } catch (err) {
-        console.error('[ChatService] generateTabName error:', err.message);
-        this._namingReady = false;
-        this._namingQueue = null;
-        this._namingPending = null;
-        if (attempt === 0) continue;
-        return null;
-      }
-    }
-    return null;
+    const rawText = await this._namingSession().ask(`Title for: "${userMessage.slice(0, 200)}"`, 4000);
+    // A CLI failure ("API Error ...") is not a title: leave the tab on the
+    // truncated-prompt name the renderer already applied.
+    if (!rawText || this._isCliFailureText(rawText)) return null;
+    const name = rawText.trim()
+      .replace(/^["'`]+|["'`]+$/g, '')
+      .split('\n')[0]
+      .slice(0, 40);
+    return name || null;
   }
 
   // ── Prompt enhancement via Haiku ──
 
   /**
-   * Ensure the persistent haiku prompt-enhancement session is running.
-   * Same warm-session pattern as naming.
+   * The warm Haiku session behind prompt enhancement, opened on first use.
+   * @returns {ReturnType<typeof createWarmHaikuSession>}
    */
-  async _ensureEnhanceSession() {
-    if (this._enhanceReady && this._enhanceQueue) return;
-    if (this._enhanceStarting) return this._enhanceStarting;
-
-    this._enhanceStarting = (async () => {
-      const sdk = await loadSDK();
-      const queue = createMessageQueue();
-      const pending = [];
-      this._enhanceQueue = queue;
-      this._enhancePending = pending;
-
-      const runtime = resolveRuntime();
-      const stream = sdk.query({
-        prompt: queue.iterable,
-        options: {
-          // No maxTurns: session must stay alive across many enhance requests
-          allowedTools: [],
-          model: 'haiku',
-          executable: runtime.executable,
-          env: runtime.env,
-          pathToClaudeCodeExecutable: getSdkCliPath(),
-          systemPrompt: [
-            'You are a prompt engineering expert. Your job is to reformulate user prompts to be clearer, more specific, and better structured for an AI coding assistant (Claude Code).',
-            '',
-            'Rules:',
-            '- Keep the EXACT same intent and requirements',
-            '- Add structure (steps, constraints, expected output) when helpful',
-            '- Clarify ambiguous parts',
-            '- Reply in the SAME language as the input',
-            '- Output ONLY the enhanced prompt, nothing else (no preamble, no explanation)',
-            '- If the prompt is already well-structured, return it as-is with minimal changes',
-            '- Do NOT add requirements the user did not ask for',
-            '- Keep it concise - do not bloat simple requests',
-          ].join('\n')
-        }
+  _enhanceSession() {
+    if (!this._enhance) {
+      this._enhance = createWarmHaikuSession({
+        label: 'Enhance',
+        maxRequests: ENHANCE_SESSION_MAX_REQUESTS,
+        buildOptions: () => {
+          const runtime = resolveRuntime();
+          return {
+            allowedTools: [],
+            ...backgroundHaikuOptions(),
+            model: 'haiku',
+            executable: runtime.executable,
+            env: runtime.env,
+            pathToClaudeCodeExecutable: getSdkCliPath(),
+            systemPrompt: [
+              'You are a prompt engineering expert. Your job is to reformulate user prompts to be clearer, more specific, and better structured for an AI coding assistant (Claude Code).',
+              '',
+              'Rules:',
+              '- Keep the EXACT same intent and requirements',
+              '- Add structure (steps, constraints, expected output) when helpful',
+              '- Clarify ambiguous parts',
+              '- Reply in the SAME language as the input',
+              '- Output ONLY the enhanced prompt, nothing else (no preamble, no explanation)',
+              '- If the prompt is already well-structured, return it as-is with minimal changes',
+              '- Do NOT add requirements the user did not ask for',
+              '- Keep it concise - do not bloat simple requests',
+            ].join('\n')
+          };
+        },
       });
-
-      (async () => {
-        try {
-          for await (const msg of stream) {
-            if (msg.type === 'assistant' && msg.message?.content) {
-              let text = '';
-              for (const block of msg.message.content) {
-                if (block.type === 'text') text += block.text;
-              }
-              if (text) {
-                const next = pending.shift();
-                if (next) next.resolve(text);
-              }
-            }
-          }
-        } catch (err) {
-          console.error('[ChatService] Enhance session error:', err.message);
-        } finally {
-          while (pending.length) {
-            try { pending.shift().resolve(null); } catch (_) {}
-          }
-          if (this._enhanceQueue === queue) {
-            this._enhanceReady = false;
-            this._enhanceQueue = null;
-            this._enhancePending = null;
-          }
-        }
-      })();
-
-      this._enhanceReady = true;
-      this._enhanceStarting = null;
-    })();
-
-    return this._enhanceStarting;
+    }
+    return this._enhance;
   }
 
   /**
-   * Enhance a user prompt via the persistent haiku session.
-   * Returns the enhanced text, or the original on failure/timeout.
-   * Safe under concurrent calls: responses are matched FIFO to pending requests.
+   * Enhance a user prompt via the warm haiku session.
+   * Returns the enhanced text, or the original on failure/timeout. A misrouted
+   * answer here would replace the user's prompt with another tab's, which is
+   * why answers are tied to their request rather than taken in arrival order.
    */
   async enhancePrompt(text) {
     if (!text || text.trim().length < 5) return text; // Too short to enhance
-
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        await this._ensureEnhanceSession();
-        const queue = this._enhanceQueue;
-        const pending = this._enhancePending;
-        if (!queue || !pending) continue;
-
-        const result = await new Promise((resolve) => {
-          const slot = { resolve: null };
-
-          const timeout = setTimeout(() => {
-            const idx = pending.indexOf(slot);
-            if (idx >= 0) pending.splice(idx, 1);
-            resolve({ text });
-          }, 5000);
-
-          slot.resolve = (rawText) => {
-            clearTimeout(timeout);
-            if (rawText === null) {
-              resolve({ retry: true });
-              return;
-            }
-            const enhanced = (rawText || '').trim();
-            // A CLI failure would otherwise replace the user's own prompt.
-            resolve({ text: this._isCliFailureText(enhanced) ? text : (enhanced || text) });
-          };
-
-          pending.push(slot);
-
-          try {
-            queue.push({
-              type: 'user',
-              message: { role: 'user', content: text }
-            });
-          } catch (pushErr) {
-            console.error('[ChatService] Enhance transport dead, resetting:', pushErr.message);
-            const idx = pending.indexOf(slot);
-            if (idx >= 0) pending.splice(idx, 1);
-            clearTimeout(timeout);
-            if (this._enhanceQueue === queue) {
-              this._enhanceReady = false;
-              this._enhanceQueue = null;
-              this._enhancePending = null;
-            }
-            resolve({ retry: true });
-          }
-        });
-
-        if (result.retry && attempt === 0) continue;
-        return result.text || text;
-      } catch (err) {
-        console.error('[ChatService] enhancePrompt error:', err.message);
-        this._enhanceReady = false;
-        this._enhanceQueue = null;
-        this._enhancePending = null;
-        if (attempt === 0) continue;
-        return text;
-      }
-    }
-    return text;
+    const enhanced = ((await this._enhanceSession().ask(text, 5000)) || '').trim();
+    // A CLI failure would otherwise replace the user's own prompt.
+    return enhanced && !this._isCliFailureText(enhanced) ? enhanced : text;
   }
 
   // ── Background skill/agent generation ──
@@ -3035,6 +3024,7 @@ ${stderrLog || ''}`.toLowerCase();
           abortController,
           maxTurns: 1,
           allowedTools: [],
+          ...backgroundHaikuOptions(),
           model: 'haiku',
           executable: runtime.executable,
           env: runtime.env,
@@ -3285,28 +3275,9 @@ ${stderrLog || ''}`.toLowerCase();
     for (const id of ids) {
       this.closeSession(id);
     }
-    // Close naming session
-    if (this._namingQueue) {
-      this._namingQueue.close();
-      this._namingReady = false;
-    }
-    if (this._namingPending) {
-      while (this._namingPending.length) {
-        try { this._namingPending.shift().resolve(null); } catch (_) {}
-      }
-      this._namingPending = null;
-    }
-    // Close enhance session
-    if (this._enhanceQueue) {
-      this._enhanceQueue.close();
-      this._enhanceReady = false;
-    }
-    if (this._enhancePending) {
-      while (this._enhancePending.length) {
-        try { this._enhancePending.shift().resolve(null); } catch (_) {}
-      }
-      this._enhancePending = null;
-    }
+    // Close the warm Haiku sessions; a request still waiting gets null.
+    this._naming?.close();
+    this._enhance?.close();
     // Cancel all background generations
     for (const [, gen] of this.backgroundGenerations) {
       gen.abortController.abort();
