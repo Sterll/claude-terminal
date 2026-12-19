@@ -5112,7 +5112,9 @@
       "useContextHint": "O Claude retoma uma cópia dessa conversa — sua própria sessão fica intacta — e é informado de quais arquivos ela alterou. Use isto para que um auto-commit só toque no trabalho dessa conversa quando várias sessões do Claude compartilham um repositório.",
       "maxUsage": "Limite de uso",
       "maxUsageOff": "Sempre executar",
-      "maxUsageHint": "Pula as execuções automáticas enquanto o uso de sessão (5 h) ou semanal da conta estiver neste nível ou acima. Executar manualmente sempre funciona."
+      "maxUsageHint": "Pula as execuções automáticas enquanto o uso de sessão (5 h) ou semanal da conta estiver neste nível ou acima. Executar manualmente sempre funciona.",
+      "maxTurns": "Turnos máx.",
+      "maxTurnsHint": "Quantos turnos o Claude pode usar antes de a execução parar. Cada chamada de ferramenta é um turno: uma tarefa que lê arquivos, confere o trabalho ou inicia um subagente precisa de dezenas."
     },
     "menu": {
       "edit": "Editar",

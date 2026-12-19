@@ -5112,7 +5112,9 @@
       "useContextHint": "Claude melanjutkan salinan percakapan tersebut — sesi Anda sendiri tidak tersentuh — dan diberi tahu file apa saja yang telah diubahnya. Gunakan ini agar auto-commit hanya menyentuh pekerjaan dari percakapan tersebut ketika beberapa sesi Claude berbagi satu repositori.",
       "maxUsage": "Batas penggunaan",
       "maxUsageOff": "Selalu jalankan",
-      "maxUsageHint": "Lewati jalankan otomatis selama penggunaan sesi (5 jam) atau mingguan akun mencapai batas ini. Menjalankan manual selalu bisa."
+      "maxUsageHint": "Lewati jalankan otomatis selama penggunaan sesi (5 jam) atau mingguan akun mencapai batas ini. Menjalankan manual selalu bisa.",
+      "maxTurns": "Giliran maks.",
+      "maxTurnsHint": "Berapa giliran yang boleh dipakai Claude sebelum jalankan berhenti. Setiap panggilan alat adalah satu giliran: tugas yang membaca file, memeriksa hasilnya, atau menjalankan subagen butuh puluhan."
     },
     "menu": {
       "edit": "Edit",
