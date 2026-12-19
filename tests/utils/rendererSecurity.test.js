@@ -56,6 +56,16 @@ test('microphone permission is limited to the main application document', () => 
   expect(security.allowMicrophone(wc, { mediaTypes: ['audio', 'video'], requestingUrl: url })).toBe(false);
   expect(security.allowMicrophone(wc, { mediaType: 'audio', isMainFrame: false })).toBe(false);
   expect(security.allowMicrophone(wc, { mediaTypes: ['audio'], requestingUrl: 'file:///untrusted.html' })).toBe(false);
+  // The permission check handler gets the opaque file origin, as Electron 43 spells it.
+  expect(security.allowMicrophone(wc, { mediaType: 'audio', requestingUrl: url, isMainFrame: true }, 'file:///')).toBe(true);
+});
+test('the main document may list devices, which is a media check with no type', () => {
+  const page = path.join(temporary, 'index.html'), url = pathToFileURL(page).href;
+  const wc = contents(url); security.guardWindow({ webContents: wc }, page);
+  expect(security.allowDeviceList(wc, { requestingUrl: url, isMainFrame: true }, 'file:///')).toBe(true);
+  expect(security.allowDeviceList(wc, { mediaType: 'video', requestingUrl: url })).toBe(false);
+  expect(security.allowDeviceList(wc, { requestingUrl: url, isMainFrame: false })).toBe(false);
+  expect(security.allowDeviceList(wc, { requestingUrl: 'file:///untrusted.html' })).toBe(false);
 });
 test('guarded IPC rejects an untrusted sender before executing the handler', () => {
   const handlers = new Map();

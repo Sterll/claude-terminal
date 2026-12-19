@@ -393,7 +393,7 @@ function bootstrapApp() {
         permission === 'clipboard-sanitized-write' && rendererSecurity.allowMainDocument(contents, details));
     });
     session.defaultSession.setPermissionCheckHandler((contents, permission, origin, details) => {
-      return permission === 'media' && rendererSecurity.allowMicrophone(contents, details, origin) ||
+      return permission === 'media' && (rendererSecurity.allowMicrophone(contents, details, origin) || rendererSecurity.allowDeviceList(contents, details, origin)) ||
         permission === 'clipboard-sanitized-write' && rendererSecurity.allowMainDocument(contents, details, origin);
     });
 

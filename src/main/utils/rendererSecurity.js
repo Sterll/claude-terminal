@@ -29,7 +29,9 @@ function isTrusted(event) {
 function allowMainDocument(webContents, details = {}, origin) {
   const expected = trusted.get(webContents);
   if (!expected?.endsWith('/index.html') || documentUrl(webContents.getURL()) !== expected) return false;
-  if (origin && origin !== 'file://' && documentUrl(origin) !== expected) return false;
+  // A file:// page's origin is opaque: Electron reports it as 'file:///'
+  // (seen on 43), older builds as 'file://'. Neither names a document.
+  if (origin && origin !== 'file://' && origin !== 'file:///' && documentUrl(origin) !== expected) return false;
   if (details.requestingUrl && documentUrl(details.requestingUrl) !== expected) return false;
   if (details.isMainFrame === false) return false;
   return true;
@@ -37,6 +39,14 @@ function allowMainDocument(webContents, details = {}, origin) {
 function allowMicrophone(webContents, details = {}, origin) {
   if (!allowMainDocument(webContents, details, origin)) return false;
   return details.mediaTypes ? details.mediaTypes.length > 0 && details.mediaTypes.every(type => type === 'audio') : details.mediaType === 'audio';
+}
+// enumerateDevices() asks a 'media' check with no media type. Refused, Chromium
+// hides every device behind one nameless entry, and the microphone picker in
+// Settings -> Voice listed nothing but the system default. It only reveals
+// device names and ids, never a stream, so the main document may have it.
+function allowDeviceList(webContents, details = {}, origin) {
+  if (details.mediaType || details.mediaTypes) return false;
+  return allowMainDocument(webContents, details, origin);
 }
 
 // Resolve existing ancestors too: a new child under a symlink must not escape.
@@ -186,4 +196,4 @@ function install(ipcMain) {
     catch { event.returnValue = null; }
   });
 }
-module.exports = { install, guardWindow, isTrusted, allowMainDocument, allowMicrophone, grant, permitted, projectGrantPaths, isGrantableProjectsRoot };
+module.exports = { install, guardWindow, isTrusted, allowMainDocument, allowMicrophone, allowDeviceList, grant, permitted, projectGrantPaths, isGrantableProjectsRoot };
