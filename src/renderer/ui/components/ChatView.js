@@ -490,6 +490,12 @@ class ChatView extends BaseComponent {
           <div class="chat-input" contenteditable="true" role="textbox" data-placeholder="${escapeHtml(t('chat.placeholder'))}" spellcheck="false"></div>
           <input type="file" class="chat-file-input" accept="${acceptAttribute()}" multiple style="display:none" />
           <div class="chat-input-actions">
+            <!-- Ghost buttons first, the two filled ones (stop, send) last and
+                 side by side, so the turn's controls never sit apart. -->
+            <!-- Voice dictation into this composer (chat/voiceButton.js). -->
+            <button class="chat-voice-btn" type="button" aria-pressed="false" title="${escapeHtml(t('voice.buttonStart'))}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg>
+            </button>
             <button class="chat-bg-btn" title="${escapeHtml(t('chat.runInBackground') || 'Run in background')}" style="display:none">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="3" y="3" width="13" height="13" rx="2"/><path d="M8 21h11a2 2 0 0 0 2-2V8"/>
@@ -497,10 +503,6 @@ class ChatView extends BaseComponent {
             </button>
             <button class="chat-stop-btn" title="${t('common.stop')}" style="display:none">
               <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-            </button>
-            <!-- Voice dictation into this composer (chat/voiceButton.js). -->
-            <button class="chat-voice-btn" type="button" aria-pressed="false" title="${escapeHtml(t('voice.buttonStart'))}">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg>
             </button>
             <button class="chat-send-btn" title="${escapeHtml(t('chat.sendMessage'))}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22,2 15,22 11,13 2,9"/></svg>
