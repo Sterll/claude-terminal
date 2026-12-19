@@ -1039,6 +1039,7 @@ class SettingsPanel extends BasePanel {
           <button class="settings-tab ${initialTab === 'github' ? 'active' : ''}" data-tab="github">${t('settings.tabGitHub')}</button>
           <button class="settings-tab ${initialTab === 'ssh' ? 'active' : ''}" data-tab="ssh">${t('ssh.settings.tab')}</button>
           <button class="settings-tab ${initialTab === 'tickets' ? 'active' : ''}" data-tab="tickets">${t('settings.tabTickets')}</button>
+          <button class="settings-tab ${initialTab === 'voice' ? 'active' : ''}" data-tab="voice">${t('settings.tabVoice')}</button>
           <button class="settings-tab ${initialTab === 'themes' ? 'active' : ''}" data-tab="themes">${t('settings.tabThemes')}</button>
           <button class="settings-tab ${initialTab === 'shortcuts' ? 'active' : ''}" data-tab="shortcuts">${t('settings.tabShortcuts')}</button>
           <button class="settings-tab ${initialTab === 'library' ? 'active' : ''}" data-tab="library">${t('settings.tabLibrary')}</button>
@@ -2012,6 +2013,10 @@ class SettingsPanel extends BasePanel {
               <div class="tickets-settings" id="tickets-settings-root"></div>
             </div>
           </div>
+          <!-- Voice Tab: dictation engine, local models, Groq key (voiceSettings.js) -->
+          <div class="settings-panel ${initialTab === 'voice' ? 'active' : ''}" data-panel="voice">
+            <div class="settings-group" data-section="voice" id="voice-settings-root"></div>
+          </div>
           <!-- Themes Tab -->
           <div class="settings-panel ${initialTab === 'themes' ? 'active' : ''}" data-panel="themes">
             <div id="theme-studio-root"></div>
@@ -2433,6 +2438,15 @@ class SettingsPanel extends BasePanel {
     const ticketsRoot = document.getElementById('tickets-settings-root');
     if (ticketsRoot) {
       mountTicketsSettings(ticketsRoot, { api: self.api }).catch((e) => console.error('[Settings] Tickets tab:', e));
+    }
+
+    // Voice: model status, GPU support and the Groq key come from main and the
+    // GPU, so the card fills in once they arrive. It saves its own fields.
+    const voiceRoot = document.getElementById('voice-settings-root');
+    if (voiceRoot) {
+      require('../components/voiceSettings')
+        .mountVoiceSettings(voiceRoot, { api: self.api })
+        .catch((e) => console.error('[Settings] Voice tab:', e));
     }
 
     // Shell and external terminal: the lists come from main (what is installed

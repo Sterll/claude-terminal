@@ -44,6 +44,8 @@ const { createPilotReports } = require('./chat/pilotReports');
 const { makeHold } = require('./terminal/sessionHold');
 const { createGitTab, ciStatusText } = require('./chat/gitTab');
 const { createElapsedTimer } = require('./chat/elapsedTimer');
+const { createVoiceButton } = require('./chat/voiceButton');
+const { joinPrefix } = require('../../services/voice/transcript');
 const { createLightbox } = require('./chat/lightbox');
 const { attachExportMenu } = require('./chat/exportConversation');
 const { createTranscriptSearch } = require('./chat/transcriptSearch');
@@ -495,6 +497,10 @@ class ChatView extends BaseComponent {
             </button>
             <button class="chat-stop-btn" title="${t('common.stop')}" style="display:none">
               <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            </button>
+            <!-- Voice dictation into this composer (chat/voiceButton.js). -->
+            <button class="chat-voice-btn" type="button" aria-pressed="false" title="${escapeHtml(t('voice.buttonStart'))}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg>
             </button>
             <button class="chat-send-btn" title="${escapeHtml(t('chat.sendMessage'))}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22,2 15,22 11,13 2,9"/></svg>
@@ -1000,6 +1006,29 @@ class ChatView extends BaseComponent {
     };
     walk(inputEl.childNodes);
     return text;
+  }
+
+  /**
+   * Words dictated by voice (services/voice/VoiceDictation). At the caret when
+   * the composer has focus, through execCommand so Ctrl+Z takes them back;
+   * otherwise appended, since a take started from push-to-talk usually ends
+   * while another app has the focus and execCommand needs it.
+   */
+  function insertDictatedText(text) {
+    if (!text) return false;
+    if (activeChatTab !== 'conversation') switchChatTab('conversation');
+    const sel = window.getSelection();
+    const caretInside = document.activeElement === inputEl && sel?.rangeCount && inputEl.contains(sel.anchorNode);
+    if (caretInside) {
+      const range = sel.getRangeAt(0).cloneRange();
+      range.setStart(inputEl, 0);
+      document.execCommand('insertText', false, joinPrefix(range.toString()) + text);
+    } else {
+      inputEl.appendChild(document.createTextNode(joinPrefix(getInputText()) + text));
+      // Same path as typing: placeholder, mention sync, height.
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return true;
   }
 
   function setInputText(text) {
@@ -2076,6 +2105,7 @@ class ChatView extends BaseComponent {
 
   // ── Turn elapsed time (the footer's wall clock) ──
   const elapsedTimer = createElapsedTimer(statusElapsedEl);
+  const voiceButton = createVoiceButton({ buttonEl: chatView.querySelector('.chat-voice-btn'), terminalId });
 
   attachBtn.addEventListener('click', () => fileInput.click());
 
@@ -4267,7 +4297,8 @@ class ChatView extends BaseComponent {
       if (!tabNamePending) {
         tabNamePending = true;
         api.chat.generateTabName({ userMessage: asked }).then(res => {
-          if (!destroyed && res?.success && res.name) onTabRename(res.name);
+          // Re-checked here: the user may have renamed the tab while Haiku answered.
+          if (!destroyed && res?.success && res.name && !isTabNameLocked()) onTabRename(res.name);
         }).catch(() => {}).finally(() => { tabNamePending = false; });
       }
     }
@@ -9728,7 +9759,7 @@ class ChatView extends BaseComponent {
       if (!tabNamePending) {
         tabNamePending = true;
         api.chat.generateTabName({ userMessage: text }).then(res => {
-          if (res?.success && res.name) onTabRename(res.name);
+          if (!destroyed && res?.success && res.name && !isTabNameLocked()) onTabRename(res.name);
         }).catch(() => {}).finally(() => { tabNamePending = false; });
       }
     }
@@ -10894,6 +10925,7 @@ class ChatView extends BaseComponent {
       contextSuggestions.reset();
       followupChips.clear();
       elapsedTimer.destroy();
+      voiceButton.destroy();
       // Clear permission reminder timers
       for (const [id] of _permTimers) _clearPermTimers(id);
       if (_initSecondaryTimer) { clearTimeout(_initSecondaryTimer); _initSecondaryTimer = null; }
@@ -11039,6 +11071,11 @@ class ChatView extends BaseComponent {
     focus() {
       inputEl?.focus({ preventScroll: true });
       if (!userHasScrolled) scrollToBottom();
+    },
+    /** Dictated words for the composer (VoiceDictation). Never sends. */
+    insertDictation(text) {
+      if (destroyed) return false;
+      return insertDictatedText(text);
     },
     /** Add a mention chip from outside the composer (the Notes screen's "Discuss in chat"). */
     addMention(type, data) {

@@ -836,6 +836,8 @@
     "globalQuickPicker": "快速选择器",
     "globalNewTerminal": "新航站楼",
     "globalNewWorktree": "新建工作树",
+    "globalPushToTalk": "语音听写（按键说话）",
+    "notSet": "未设置",
     "terminalShortcutsTitle": "终端快捷键",
     "terminalCopy": "复制选择 (Ctrl+C)",
     "terminalPaste": "粘贴剪贴板（Ctrl+V）",
@@ -1195,6 +1197,7 @@
     "tabClaude": "Claude",
     "tabGitHub": "GitHub",
     "tabTickets": "工单",
+    "tabVoice": "语音",
     "tabThemes": "主题",
     "tabShortcuts": "快捷方式",
     "tabLibrary": "资源库",
@@ -6102,6 +6105,85 @@
     "otherTab": "另一个标签页",
     "fromPilot": "领航会话",
     "fromLead": "打开者"
+  },
+  "voice": {
+    "openSettings": "去设置",
+    "needsGroqKey": "语音听写使用 Groq，但尚未保存 API 密钥。",
+    "localUnsupported": "此设备无法运行本地听写（没有兼容的 GPU）。请改用 Groq。",
+    "needsLocalModel": "请先下载一个语音模型（只需一次），即可在本机听写。",
+    "copiedInstead": "你说话时标签页已关闭：文本已复制到剪贴板。",
+    "lost": "无法送达你的文本：{text}",
+    "noTab": "请打开一个聊天或终端标签页来听写。",
+    "unsupportedTab": "听写只能输入到聊天或终端标签页，不能输入到此控制台。",
+    "failed": "听写失败。",
+    "nothingHeard": "没有听到声音。",
+    "buttonStart": "听写（说话，文字会出现在这里）",
+    "buttonStop": "停止听写",
+    "transcribing": "正在转写…",
+    "cancel": "取消（Esc）",
+    "listening": "正在聆听…",
+    "listeningFor": "正在为 {tab} 聆听…",
+    "settings": {
+      "title": "语音听写",
+      "intro": "说话，文字就会写到你原本要打字的地方：聊天输入框或终端。在你按下回车之前，什么都不会发送。",
+      "engine": "引擎",
+      "engineDesc": "本地引擎在这台电脑上运行，免费且私密。Groq 使用你自己的 API 密钥。",
+      "engineLocal": "本地（这台电脑）",
+      "engineGroq": "Groq（你的 API 密钥）",
+      "gpuReady": "你的 GPU 可以运行本地听写。",
+      "gpu": {
+        "no-webgpu": "本地听写需要 WebGPU，此处不可用。请改用 Groq。",
+        "no-adapter": "未找到兼容的 GPU。请改用 Groq。",
+        "no-f16": "你的 GPU 不支持本地模型所需的半精度。请改用 Groq。"
+      },
+      "downloading": "正在下载… {percent}%",
+      "cancel": "取消",
+      "installed": "已安装 · {size}",
+      "remove": "删除",
+      "notInstalled": "未下载 · {size}",
+      "download": "下载",
+      "models": {
+        "turbo": {
+          "name": "Whisper large v3 turbo",
+          "desc": "准确率最高，推荐。"
+        },
+        "small": {
+          "name": "Whisper small",
+          "desc": "更轻更快，准确率较低。"
+        }
+      },
+      "groqKey": "Groq API 密钥",
+      "groqKeySaved": "已保存在系统钥匙串中：{key}",
+      "groqKeyDesc": "可免费创建，保存在系统钥匙串中。",
+      "groqKeyLink": "获取密钥",
+      "test": "测试",
+      "save": "保存",
+      "groqModel": "Groq 模型",
+      "language": "语言",
+      "languageDesc": "你说的语言。自动检测在短句上容易出错。",
+      "languages": {
+        "app": "与界面相同",
+        "auto": "自动",
+        "fr": "法语",
+        "en": "英语",
+        "es": "西班牙语",
+        "pt": "葡萄牙语",
+        "id": "印度尼西亚语",
+        "zh": "中文",
+        "de": "德语",
+        "it": "意大利语"
+      },
+      "shortcut": "按键说话快捷键",
+      "shortcutSet": "{key} 开始和停止向当前标签页听写，即使在其他应用中也有效。",
+      "shortcutUnset": "尚未设置快捷键。选择一个，即可从任何地方（甚至游戏中）向当前标签页听写。",
+      "shortcutEdit": "更改",
+      "downloadDone": "模型已就绪。听写现在在这台电脑上运行。",
+      "downloadFailed": "下载失败：{error}",
+      "testing": "正在检查密钥…",
+      "keyRejected": "密钥被拒绝：{error}",
+      "keySaved": "密钥已保存。听写现在使用 Groq。",
+      "keyWorks": "密钥可用。"
+    }
   },
   "pilotReports": {
     "toast": {

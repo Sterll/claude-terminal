@@ -842,6 +842,12 @@ contextBridge.exposeInMainWorld('electron_api', {
     testKey: (key) => ipcRenderer.invoke('voice:test-key', key),
     models: () => ipcRenderer.invoke('voice:models'),
     onPushToTalk: createListener('voice:push-to-talk'),
+    // Local engine: models downloaded and verified by main, served over ct-voice://
+    localStatus: () => ipcRenderer.invoke('voice:local-status'),
+    localDownload: (id) => ipcRenderer.invoke('voice:local-download', id),
+    localCancel: (id) => ipcRenderer.invoke('voice:local-cancel', id),
+    localRemove: (id) => ipcRenderer.invoke('voice:local-remove', id),
+    onLocalProgress: createListener('voice:local-progress'),
   },
 
   // ==================== HTML PREVIEW ====================

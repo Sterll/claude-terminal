@@ -295,7 +295,9 @@ describe('media cache', () => {
   test('the renderer CSP is not modified', () => {
     const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
     const csp = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(html)[1];
-    expect(csp).toBe("default-src 'self'; script-src 'self' 'unsafe-eval'; img-src 'self' data: blob: https:; connect-src 'self' https://api.github.com https://api.anthropic.com https://registry.modelcontextprotocol.io https://skills.sh https://telemetry.claudeterminal.dev https://claude-terminal-hub.claudeterminal.workers.dev; style-src 'self' 'unsafe-inline'; frame-src ct-preview:");
+    // Pinned whole: any widening must show up here. `ct-voice:` is the local
+    // dictation engine's models and wasm, served by main (voice.ipc.js).
+    expect(csp).toBe("default-src 'self'; script-src 'self' 'unsafe-eval'; img-src 'self' data: blob: https:; connect-src 'self' ct-voice: https://api.github.com https://api.anthropic.com https://registry.modelcontextprotocol.io https://skills.sh https://telemetry.claudeterminal.dev https://claude-terminal-hub.claudeterminal.workers.dev; style-src 'self' 'unsafe-inline'; frame-src ct-preview:");
   });
 });
 

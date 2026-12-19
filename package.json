@@ -51,6 +51,7 @@
   "devDependencies": {
     "@electron/rebuild": "^4.2.0",
     "@eslint/js": "^10.0.1",
+    "@huggingface/transformers": "4.3.2",
     "axe-core": "^4.11.1",
     "electron": "^43.7.0",
     "electron-builder": "^26.15.3",
@@ -59,6 +60,7 @@
     "ffmpeg-static": "^5.3.0",
     "jest": "^29.7.0",
     "jest-environment-jsdom": "^29.7.0",
+    "onnxruntime-node": "file:scripts/stubs/onnxruntime-node",
     "playwright": "^1.58.2",
     "sharp": "^0.35.4"
   },
@@ -159,5 +161,8 @@
   },
   "optionalDependencies": {
     "better-sqlite3": "^13.0.3"
+  },
+  "overrides": {
+    "onnxruntime-node": "$onnxruntime-node"
   }
 }

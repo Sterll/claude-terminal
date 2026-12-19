@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 420 test files)
+npm test                 # Run Jest tests (jsdom, 424 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -86,8 +86,8 @@ Electron Main Process (Node.js)
 ├── main.js                          # Bootstrap, lifecycle, single-instance lock, global shortcuts
 ├── src/main/preload.js              # IPC bridge (window.electron_api)
 ├── src/main/preload-quickpicker.js  # Preload for Quick Picker window
-├── src/main/ipc/                    # 41 IPC files, 411 handlers total
-├── src/main/services/               # 53 services
+├── src/main/ipc/                    # 41 IPC files, 415 handlers total
+├── src/main/services/               # 54 services
 ├── src/main/windows/                # 5 window managers
 ├── src/main/utils/                  # 37 utilities
 ├── src/main/issue-trackers/         # Ticket provider adapters (*.tracker.js) + contract
@@ -101,24 +101,24 @@ Electron Renderer Process (Browser)
 ├── src/renderer/services/           # 32 services + modular markdown renderer + mention sources
 ├── src/renderer/ui/companion/       # Claude companion desk pet: ClaudeCompanion (behaviour), sprite (pixel art, colours, accessories, props), sound (Web Audio), prompt (the first-launch question)
 ├── src/renderer/ambience/           # App themes: ThemeEngine, animated scenes (canvas), palette derivation, procedural ambient sound
-├── src/renderer/ui/components/      # 33 UI components
+├── src/renderer/ui/components/      # 35 UI components
 ├── src/renderer/ui/panels/          # 28 UI panels
 ├── src/renderer/features/           # Keyboard shortcuts, quick picker, drag-drop
 ├── src/renderer/events/             # Claude event bus (hook + scraping providers)
 ├── src/renderer/workflow-fields/    # 14 custom UI fields for workflow nodes
 ├── src/renderer/workflow-triggers/  # 12 trigger types (definition + configurator)
 ├── src/renderer/viewers/            # PDF viewer + 3D (three.js) viewer
-├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5331 keys each)
+├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5399 keys each)
 └── src/renderer/utils/              # DOM, color, format, paths, icons, syntax highlighting, editor launch, projectFs (local/remote fs facade), nestedRepos (sub-folder repositories of a folder project and the one picked), focusGuard (keeps the user's focus and caret across a tab update an agent made)
 
 Project Types (Plugin System)
 └── src/project-types/               # general, api, fivem, minecraft, python, webapp, discord
 
 Shared code
-└── src/shared/                      # 31 modules shared between main, renderer and the MCP server
+└── src/shared/                      # 32 modules shared between main, renderer and the MCP server
 
 Styles
-└── styles/                          # 38 modular CSS files (~66,900 lines total)
+└── styles/                          # 39 modular CSS files (~67,100 lines total)
 
 MCP Servers (shipped with the app)
 └── resources/mcp-servers/
@@ -155,7 +155,7 @@ Remote UI (PWA for mobile)
 | `workspace.ipc.js` | 7 | Workspace list/overview/search/read/write docs/concept links |
 | `marketplace.ipc.js` | 7 | Skills search/featured/readme/install/uninstall from `skills.sh` |
 | `claude.ipc.js` | 14 | Session listing, conversation history (tail-first read), full tool output, move session, session brief (the cached one read for free, a new one written by Haiku only on request), Control Tower agent supervision. A remote (SSH) project's history is read on its host over the channel and fed to the same parsers: the listing is one request cached by (profile, project path, directory mtime), history stays tail-first (`readRange` on the end only), delete is a remote `rm`, move is refused, and a host that is not connected answers `{ disconnected: true }` when asked `withStatus` instead of an empty list. `claude-discover-projects` lists the folders Claude Code was already used in on this machine, for the first-launch import (`claudeProjectDiscovery.js`). `claude-cloud-sessions` lists the account's sessions on claude.ai/code, which repository each local project is a checkout of and which sessions were already brought over; `claude-cloud-local-sessions` and `claude-cloud-link` let a teleport tab find and record the local copy (`ClaudeCloudSessionsService`) |
-| `voice.ipc.js` | 6 | Groq transcription, API key in the OS credential store, model selection |
+| `voice.ipc.js` | 10 | Groq transcription, API key in the OS credential store, model selection, and the local engine's models (status, download with progress pushed as `voice:local-progress`, cancel, remove). Also owns the `ct-voice://` scheme (`registerVoiceScheme` before ready, `registerVoiceProtocol` after), which serves the downloaded model files and the onnxruntime wasm to the renderer's voice worker, answering transformers.js's `Range: bytes=0-0` probes with a one-byte 206. Requires its services lazily, since main.js loads it before the single-instance lock |
 | `remote-control.ipc.js` | 6 | Claude Remote Control (claude.ai bridge): status, enable/disable per session |
 | `errorLog.ipc.js` | 6 | Error log entries, stats, patterns, export, clear |
 | `usage.ipc.js` | 5 | Claude usage data (OAuth API primary, PTY `/usage` fallback), monitor |
@@ -179,7 +179,7 @@ Remote UI (PWA for mobile)
 | `cloud-shared.js` | - | Helpers shared by the three cloud IPC files |
 | `index.js` | - | Orchestrator - registers all handlers |
 
-**Total: 411 IPC handlers across 41 files.**
+**Total: 415 IPC handlers across 41 files.**
 
 ### Services (`src/main/services/`)
 
@@ -189,7 +189,8 @@ Remote UI (PWA for mobile)
 | `ArtifactService.js` | Main-process facade over `src/shared/artifact-store.js` (shared verbatim with the MCP server process). Adds the two things only main can do: broadcast `artifacts-changed` to every window, and poll for out-of-process writes from the MCP tools |
 | `ModelCatalogService.js` | Builds the chat picker's two-tier model catalog: `primary` from whatever the CLI advertises (`initializationResult().models`) minus its `default` alias, `legacy` from the hand-curated list minus anything primary already covers, plus the CLI rows a newer version of their family supersedes (`splitSuperseded`): the published catalog the CLI can serve instead of its compiled list appends every older model after the current lineup, with no field to tell them apart. Follows CLI upgrades on its own, which is the point - hard-coded lists went stale the day Fable 5.1 shipped. The disk cache is keyed on the SDK binary's version as well as its age, because the model list is compiled into that binary: after an update a young cache still describes the previous CLI. A refresh that changes the catalog is pushed to every window (`onChange`) |
 | `ModelAccessService.js` | Which models an account may run, from `GET /v1/models` called with that account's OAuth token (read through `UsageService.readOAuthToken`, so its Keychain cache and back-off apply). The only signal that tells an account admitted to Mythos apart: the CLI's menu lists no Mythos even for one, and the usage API has no Mythos limit. Also what puts Fable 5.2 in the menu when the CLI's per-account menu still offers Fable 5.1 (seen on 0.3.322); the CLI's row then moves to More models. Cached 6 h per account, fails closed (`null` adds nothing), served over `chat-model-access` |
-| `VoiceService.js` | Speech-to-text. The renderer captures the mic and hands over raw PCM; anything needing a secret or the network happens here. Groq is the only backend for now (a local Whisper burns CPU exactly when the user is gaming and is worse in French). The API key lives in the OS credential store, never in settings.json, and is never sent to the renderer |
+| `VoiceService.js` | Speech-to-text through Groq, the dictation engine that needs a key. The renderer captures the mic and hands over the recording; the API key lives in the OS credential store, never in settings.json, and is never sent to the renderer. The other engine runs in the renderer (`services/voice/`), with its models from `VoiceModelService` |
+| `VoiceModelService.js` | The local dictation engine's models: downloads a model of `src/shared/voice-models.js` from the commit it pins, checks every file against its pinned size and SHA-256 on the way (`.part` renamed only on a match, so a file present at its pinned size is a verified one), writes `model.json` last, and resolves `ct-voice://` URLs to files: only names the catalog lists, only the pinned revision, only an installed model, so nothing from a URL reaches `path.join` unchecked. Files under `~/.claude-terminal/voice-models/<id>/`. The renderer never contacts huggingface.co |
 | `ErrorLogService.js` | Centralized error collection, classification and pattern detection. Captures IPC/service errors, uncaught exceptions/rejections, and every `console.error`/`console.warn` from main. `console.error` maps to `warning`, not `critical`: main has ~208 console.error sites and most are caught-and-degraded paths, so `critical` stays reserved for uncaught failures |
 | `TerminalOutputCapture.js` | Writes a rolling tail of each project's terminal output to `~/.claude-terminal/terminals/output/<projectId>.log`. That path was already read by the MCP `terminal_read_output` tool and the `terminal` workflow node, but nothing wrote it - this is the missing writer. Buffered and flushed on a timer, capped and trimmed from the head |
 | `DiscordRpcService.js` | Discord Rich Presence, VSCode-style. Zero-dependency implementation of the Discord IPC protocol over the local client socket (named pipe on Windows, unix socket elsewhere). Only the public application Client ID is needed; nothing leaves the device |
@@ -374,7 +375,8 @@ Base class `State.js`: observable, `subscribe()`, batched notifications via `req
 | `DiffRenderer.js` | Renders a unified diff the way GitHub does: two gutters, hunk headers, syntax highlighting, word-level marks. Input is Claude Code's `structuredPatch`, which every file-editing tool call already carries in the transcript |
 | `ArtifactService.js` | Renderer side of the artifact library |
 | `ModelCatalogClient.js` | Renderer cache over `ModelCatalogService`. Loaded once per window, then kept current by `chat-model-catalog-changed` pushes; `subscribe()` is how the chat footer learns to repaint. **A push repaints; it never re-derives a running conversation.** The handler does not talk to the SDK, so moving the chip or the effort level on a tab that already has a session would leave the footer naming something the turn is not using, and would arrive without the parking a mid-turn pick goes through. Only a tab with no `sessionId` re-resolves — that is the one this exists for, the one that opened against the offline fallback before the CLI answered |
-| `VoiceCaptureService.js` | Microphone capture, VAD and PCM hand-off to `VoiceService` in main |
+| `VoiceCaptureService.js` | Microphone capture (MediaRecorder, opus in WebM) that ends on silence, with a level meter |
+| `voice/` | Voice dictation. `VoiceDictation.js` is the one take of the window: aimed at a tab when it starts (the composer's mic button, or the push-to-talk global shortcut for the active tab), the engine checked before the mic opens (a toast with a Set up action otherwise), a silent take never transcribed, and the words inserted unsent into the chat composer or pasted through xterm into a terminal tab, or put on the clipboard if that tab closed meanwhile. `LocalWhisperEngine.js` owns the worker (`dist/voice-worker.bundle.js`, built from `src/renderer/voice/whisper.worker.js`: transformers.js on onnxruntime-web WebGPU, every huggingface.co URL rewritten to `ct-voice://` in `env.fetch`), loads the model while the user is still talking and unloads it after 10 idle minutes to give the GPU memory back; WebGPU with shader-f16 is required, since the WASM backend measured 25 s for 8.8 s of speech. `audio.js` decodes a take to 16 kHz mono, `transcript.js` drops Whisper's silence hallucinations ("Sous-titres réalisés par...") and joins lines |
 | `MentionSourceRegistry.js` | Pluggable registry feeding **both** the ChatView `@`-mention dropdown (`surface: 'mention'`) and the Ctrl+P quick picker (`surface: 'palette'`). Sources live in `mention-sources/`. A source may give its chip a `chipLabel` and a `resolve(data, ctx)` that computes the chip's content at send time; `@tickets` uses both, sending the ticket's current status, description, comments and sub-issues, and linking it to the session. A source's `id` must equal its keyword without the `@`: the dropdown filters on the id as the user types |
 | `BackgroundTaskReconciler.js` | Decides when a background-task card whose end was never announced should be settled anyway. The CLI describes tasks through two feeds: `task_started`/`task_notification` are edge bookends and the only source that knows *how* a task ended; `background_tasks_changed` carries the full live set and is authoritative about *whether* one still runs |
 | `IdleAnimationPauser.js` | Pauses every infinite CSS animation while the window is unfocused. A composited animation forces a compositor frame per vsync and the cost grows with document size - on a 68k-node transcript a single 13px spinner cost ~30% of a core. All perpetual animations here are "still working" indicators, so freezing them while the user is elsewhere changes nothing actionable |
@@ -391,7 +393,9 @@ Base class `State.js`: observable, `subscribe()`, batched notifications via `req
 
 ### UI Components (`src/renderer/ui/components/`)
 
-`ProjectList`, `ProjectBar`, `TerminalManager`, `ChatView`, `FileExplorer`, `FileViewer`, `Modal`, `CustomizePicker`, `QuickActions`, `ContextMenu`, `Tab`, `Toast`, `ClaudeMdSuggestionModal`, `AccountMenu`, `AccountSwitchModal`, `accountSwitchCarry`, `AccountLoginModal`, `TranscriptPruner`, `WhatsNew`, `ControlTowerIncidents`, `usageChip`, `accountUsage`, `RemoteProjectModal`, `RemoteHostBadge`, `ticketsSettings`, `AmbiencePopover`, `NewProjectModal`, `EmptyState`, `ProjectImportModal`, `GitHubConnectModal`, `terminalShellSettings`, `settingsSearchMatching`, `MoveBoard`.
+`ProjectList`, `ProjectBar`, `TerminalManager`, `ChatView`, `FileExplorer`, `FileViewer`, `Modal`, `CustomizePicker`, `QuickActions`, `ContextMenu`, `Tab`, `Toast`, `ClaudeMdSuggestionModal`, `AccountMenu`, `AccountSwitchModal`, `accountSwitchCarry`, `AccountLoginModal`, `TranscriptPruner`, `WhatsNew`, `ControlTowerIncidents`, `usageChip`, `accountUsage`, `RemoteProjectModal`, `RemoteHostBadge`, `ticketsSettings`, `AmbiencePopover`, `NewProjectModal`, `EmptyState`, `ProjectImportModal`, `GitHubConnectModal`, `terminalShellSettings`, `settingsSearchMatching`, `MoveBoard`, `voiceHud`, `voiceSettings`.
+
+`voiceSettings` is Settings → Voice: the engine (local or Groq), the local models with download progress, the GPU check, the Groq key (typed once, then only masked), the language and the push-to-talk shortcut. `voiceHud` is the floating pill every dictation shows (listening with the level, or transcribing, and for which tab), which is the only feedback a terminal tab or a take started from another app gets; Escape cancels.
 
 `NewProjectModal` is "New project" in one screen: source (existing folder / create / clone / template), name, location, a type chip row preselected from the folder's content (`utils/newProject.js` `detectProjectType`), colour and group, the per-type fields behind "More options", and "start a conversation right away". Everything that would make Create fail is checked as the user types (`validateDraft`), including a duplicate before a clone starts. The parent folder of the last creation is `projectsRootDir`, granted to the renderer at boot by `rendererSecurity` (never the home folder or a filesystem root, `isGrantableProjectsRoot`) and used as the folder dialog's `defaultPath`. A folder dropped on the projects list or the project bar opens it prefilled, then the folder dialog on that folder, since only the dialog grants a path. A project can carry its own picture as its glyph (Customize, Icon tab, "Image…"): `utils/projectImage.js` reads the file the dialog granted, crops it to a centred 96px square and stores it on the project as a small webp data: URL (`project.image`, `setProjectImage`), re-checked by `isSafeImage` before every render since projects.json is writable by other processes. `AmbiencePopover` is the titlebar's ambience button: theme strip, sound, animation, zen mode.
 
@@ -481,7 +485,7 @@ A project dashboard has four sub-views, switched by `viewOf`/`setView` and rende
 ### Internationalization (`src/renderer/i18n/locales/`)
 
 - **Languages:** French (default), English (fallback), Spanish, Indonesian, Simplified Chinese, Brazilian Portuguese (`fr.json`, `en.json`, `es.json`, `id.json`, `zh-CN.json`, `pt-BR.json`)
-- **Keys:** 5331 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
+- **Keys:** 5399 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
 - **Loading:** only `en.json` is bundled eagerly, as the guaranteed-loaded fallback for `t()`; the others are fetched by `initI18n()`
 - **Detection:** auto-detect from `navigator.language`, `DEFAULT_LANGUAGE` is `fr`
 - **Usage:** `t('projects.openFolder')`, `t('key', { count: 5 })`, `data-i18n="..."` for static HTML
@@ -590,7 +594,7 @@ system OpenSSH client; the app stays the UI. The pieces, end to end:
 | `setup-wizard.html` | 2362 | 11-step onboarding with embedded EN/FR/ES/ID/pt-BR translations |
 | `notification.html` | 398 | Desktop toast on the theme's colours: one line for a finished task (the whole card opens it, a countdown ring on the icon, held while hovered), buttons only when there is a choice |
 
-## CSS Architecture (`styles/` - 38 files, ~66,900 lines)
+## CSS Architecture (`styles/` - 39 files, ~67,100 lines)
 
 ### CSS Variables (`:root` in `base.css`)
 
@@ -653,6 +657,7 @@ mixes into the translucent pane tokens.
 | `cloud.css` | 956 | Cloud sync |
 | `tickets.css` | 951 | Tickets screen: toolbar, filter menus, grouped rows, detail pane |
 | `empty-state.css` | 201 | The shared empty-state block (`EmptyState.js`): icon, purpose line, primary action, example chips, links, remote refusal reason |
+| `voice.css` | 246 | Voice dictation: the composer's mic button and its level ring, the floating pill, Settings → Voice |
 | `control-tower.css` | 509 | Control Tower |
 | `workspace.css` | 824 | Workspace KB |
 | `mcp.css` | 816 | MCP management |
@@ -701,6 +706,7 @@ Also exposes `window.electron_nodeModules`: `path`, `fs` (sync + promises, guard
 ├── projects.json                      # Projects with folder hierarchy & quick actions
 ├── settings.json                      # User preferences (accent, language, editor, shortcuts, pinnedTabs, sidebarOrder)
 ├── vault.json                         # Notes vault folder and its MCP read/write switches (main only, blocked for the renderer)
+├── voice-models/<id>/                 # Local dictation models, hash-checked, plus model.json once complete (VoiceModelService)
 ├── timetracking.json                  # Time tracking data (v2 format)
 ├── agent-waits.json                   # Time Claude sessions spent blocked on the user, summed per day, 120 days kept (dashboard/waitLog.js)
 ├── marketplace.json                   # Installed skills manifest
@@ -774,6 +780,7 @@ that difference from `AccountManager`, and reaches those items through `/usr/bin
 | `dompurify` | ^3.3.1 | XSS sanitization |
 | `pdfjs-dist` | ^5.5.207 | PDF viewer |
 | `three` | ^0.183.2 | 3D model viewer |
+| `@huggingface/transformers` | 4.3.2 (dev) | Local Whisper in the voice worker, bundled by esbuild; pinned exactly, its `onnxruntime-node` stubbed |
 | `chokidar` | ^5.0.0 | File watcher |
 | `archiver` + `extract-zip` | - | Cloud project zip |
 | `electron-updater` | ^6.1.7 | Auto-update |
@@ -828,7 +835,7 @@ Worker); neither is bundled into the desktop app.
 - **GitHub is connected where it is missing, not in Settings.** `GitHubConnectModal.connectGitHub({ reconnect })` is the one sign-in: the Device Flow (`startAuth` / `pollToken`, the code copied and github.com opened on one click, closing it cancels the poll in main), else, when GitHub refuses to start one, the personal access token form Settings uses. One modal at a time: a second caller gets the same promise. A sign-in, a token saved in Settings and a disconnect are announced on `window` as `ct-github-auth-changed` (`onGitHubAuthChanged`), and every view below reads again on it, so connecting from one refreshes the others. Each view says it once, labelled "Reconnect GitHub" when main reported `expired` (a 401): the chat Git tab's branch card and session notice (the button signs in on the spot instead of opening Settings), the Git panel's Pull requests and Issues sub-tabs (one line with the button in place of a create form and a "No pull requests" that was a guess; a write refused for the login is one toast with the button, `githubAuthFailure`, instead of "Bad credentials"), the dashboard briefing (one "Connect GitHub" row in What's waiting, one for all projects in the overview, and a CI card that says "GitHub not connected" rather than "No CI"), and the new-project clone source, which signs in over its dialog and then lists the private repositories
 - **What travels with an account is what the CLI's `/logout` deletes:** `claudeAiOauth`, `organizationUuid`, `trustedDeviceToken`, `enterpriseGateway` and `designOauth` (`ACCOUNT_KEYS` in `AccountManager`). A snapshot keeps exactly those, and a swap drops the outgoing account's before laying the incoming one's on, so a key the incoming snapshot lacks is absent rather than inherited. Everything else in the store, `mcpOAuth` above all, belongs to the machine and stays. Snapshotting `claudeAiOauth` alone used to hand one account's Claude Design grant (`/design-login`) to whichever account was switched in next
 - **Terminal-only CLI commands open in a terminal:** the chat drives the CLI headless, where every `local-jsx` command answers "isn't available in this environment". Those that act on the machine or the account rather than on the conversation (`/design-login`, `/login`, `/logout`, `/permissions`, `/plugin`... listed in `src/shared/terminal-commands.js`) are caught in `handleSend` and run as `claude /<command>` in a new Claude terminal tab, on the account the conversation runs on (`conversationAccountId()`). Anything the CLI also runs headless (`/config`, `/design consent`...) is left to it, and `/mcp` is the chat's own: it reconnects the servers the conversation lost through `Query.reconnectMcpServer`. The command line is built from user input and goes through `cmd.exe /c` or a shell, so `TerminalService.create` re-validates it against the same allowlist and refuses any argument that is not a plain word. In a remote (SSH) project the tab is a remote Claude terminal: the command runs on the host, against the host's own login and with no account overlay, quoted once more by `terminalClaudeScript()`; a reconnect runs it again unless the tab has a conversation to resume
-- **Voice:** the renderer captures the mic and sends raw PCM to main; the Groq key stays in the OS credential store and never crosses to the renderer. Transcription output goes to the screen only, routed to the focused tab
+- **Voice dictation** (`services/voice/`): speak, and the words are inserted where the user would have typed, never sent. Two engines. **Local** runs Whisper large v3 turbo (or small) on the GPU through transformers.js in a module worker: measured in Electron 43 at 1.6 s for 8.8 s of French, word for word, with no account and no audio leaving the machine. The model is downloaded once on request by main from a pinned Hugging Face commit, every file checked against a pinned SHA-256, and served back over `ct-voice://`, which is the only thing added to the renderer's CSP (`connect-src`, both the meta tag and the header policy in main.js). **Groq** uses the user's own key from the OS credential store, which never crosses to the renderer. `@huggingface/transformers` is a devDependency bundled into the worker by esbuild, and its `onnxruntime-node` dependency is replaced by `scripts/stubs/onnxruntime-node` through package.json `overrides` (`$onnxruntime-node`), since the web build never imports it and the real package is 288 MB of native binaries; the onnxruntime-web wasm (26 MB) ships in `dist/voice/`. The push-to-talk global shortcut is unbound until the user picks one, and it never raises the window, so it works over a fullscreen game
 - **Artifacts:** `src/shared/artifact-store.js` is shared verbatim with the MCP server process, which writes `index.json` directly. Since an out-of-process writer cannot reach a BrowserWindow, `ArtifactService` polls the file and broadcasts `artifacts-changed`
 - **Notes vault:** an Obsidian-compatible folder of Markdown notes, no Obsidian required. `VaultService` (main) and `resources/mcp-servers/tools/vault.js` share `src/shared/vault-store.js` and `src/shared/vault-format.js` verbatim, like the artifact store, so the app and Claude see the same notes through the same rules. In the renderer: the `@vault` mention source (`services/mention-sources/vault.source.js`: a cited note reaches Claude fenced as user data, with its tags, links and backlinks) and the session brief's "Save to daily note" (`ui/components/chat/sessionBrief.js`, `vault.appendDaily`). The Notes screen those two refer to (the `notes` tab, `ct-vault-open`) is not part of this tree yet, so connecting a vault has no UI here
 - **Telemetry is opt-out, and the notice is what makes that legitimate.** `telemetryEnabled` defaults to true, but `TelemetryService` sends nothing until `telemetryConsentShown` is set, and the only thing that sets it is the first-launch notice: a persistent toast (`showTelemetryNotice` in `renderer.js`) that says telemetry is on and carries its own Disable button, plus a Details modal listing every field. Deliberately not a modal with a preselected Accept, which is a pre-ticked consent box. Changing the default cannot flip a past decision: an existing install already carries an explicit `telemetryEnabled` in settings.json. And nothing in the app ever re-enables it or asks again - a withdrawal has to stay withdrawn (GDPR art. 7(3)), so there is no reminder that writes the flag back. Error reports (`telemetryCategories.errors`) stay off until the user asks. Every field, the endpoint and the deletion route are documented in `website/privacy.html` and the six READMEs; when the payload changes, those change in the same commit
@@ -852,7 +859,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 420 unit test files (jsdom environment)
+npm test                    # Run all 424 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -861,7 +868,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 420 test files
+- **Framework:** Jest with jsdom, 424 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**
@@ -923,7 +930,8 @@ Two documented exceptions, both real:
   where it is rehydrated with `new Function()`. Those functions only ever run in the
   renderer.
 - `src/renderer/viewers/**` is ESM, not CommonJS: both viewers are built as separate
-  bundles and pulled in with a dynamic `import()`.
+  bundles and pulled in with a dynamic `import()`. So is `src/renderer/voice/**`, the
+  local speech engine's worker, built to `dist/voice-worker.bundle.js`.
 
 ### E2E smoke (`tests/e2e/smoke.js`)
 
@@ -1069,7 +1077,7 @@ Files prefixed with `_` are shared helpers, not tool modules — the loader igno
 - **Commits:** `feat(scope): description` in English, imperative mood
 - **IPC pattern:** Service (main) -> IPC handler -> Preload bridge -> Renderer service
 - **Dashboard sections:** `buildXxxHtml()` in `DashboardService.js`
-- **CSS:** `.component-name.state` pattern, CSS variables, 38 modular files in `styles/`. No colour literals outside `base.css` - every hard-coded hex is a colour the theme system cannot reach
+- **CSS:** `.component-name.state` pattern, CSS variables, 39 modular files in `styles/`. No colour literals outside `base.css` - every hard-coded hex is a colour the theme system cannot reach
 - **i18n:** add keys to all six locales (`en`, `fr`, `es`, `id`, `zh-CN`, `pt-BR`) - `tests/i18n/i18n-coherence.test.js` fails otherwise; use `t('dot.path')`. Main-process error messages stay in English.
 - **State updates:** `state.set()` / `state.setProp()`, subscribe with `state.subscribe()`
 - **File I/O:** atomic writes for user data (temp + rename), `.bak` backup

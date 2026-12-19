@@ -404,6 +404,14 @@ module.exports = [
     languageOptions: { sourceType: 'module' },
   },
 
+  // The local speech engine's worker is ESM for the same reason, built to
+  // dist/voice-worker.bundle.js and started as a module Worker. It runs in a
+  // worker scope: `self`, not `window`, and no DOM.
+  {
+    files: ['src/renderer/voice/**/*.js'],
+    languageOptions: { sourceType: 'module', globals: { ...BROWSER_GLOBALS, self: 'readonly' } },
+  },
+
   // remote-ui is a plain browser PWA served over HTTP, not a bundled module:
   // no CommonJS, and no preload bridge to reach for either. `t` and `i18n` come
   // from i18n.js, loaded as its own <script> before app.js, so they are globals

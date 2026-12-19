@@ -7114,6 +7114,15 @@ function openCommandPalette() {
 api.tray.onOpenQuickPicker(openCommandPalette);
 document.addEventListener('ct-open-palette', openCommandPalette);
 
+// Voice dictation. The push-to-talk key is a global shortcut (unbound until
+// the user picks one) that main forwards without raising the window, so it
+// works over a fullscreen game; the take goes to the active tab. The pill is
+// mounted up front because it is the only feedback a terminal tab gets.
+require('./src/renderer/ui/components/voiceHud').mountVoiceHud();
+api.voice.onPushToTalk(() => {
+  require('./src/renderer/services/voice/VoiceDictation').getVoiceDictation().toggle();
+});
+
 // The titlebar pill: the palette's only permanent affordance outside the
 // focus layout, which has its own in the focus bar. Mac types the chord with
 // Cmd, so the kbd text is written here rather than in index.html.

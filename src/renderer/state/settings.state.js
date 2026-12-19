@@ -155,6 +155,11 @@ const defaultSettings = {
   chatHibernateMinutes: 15, // A chat tab idle this long (and not the open tab) closes its CLI process; the next message resumes it. 0 = never
   chatSubagentEffort: '', // Effort subagents run at when nothing else names one ('' = the conversation's), also the default of workflow Claude steps; read by ChatService at session start
   chatBlockWritesOutsideCwd: false, // Chat sessions get permissions.blockWritesOutsideWorkingDirectories (CLI 2.1.314+); also removes EnterWorktree/ExitWorktree. Read by ChatService at session start
+  // Voice dictation (services/voice/VoiceDictation.js, Settings → Voice).
+  voiceEngine: 'local', // 'local' = Whisper on this machine's GPU (model downloaded on request), 'groq' = the user's own Groq key
+  voiceLocalModel: 'turbo', // Id from src/shared/voice-models.js
+  voiceGroqModel: 'whisper-large-v3-turbo', // Id from VoiceService.MODELS
+  voiceLanguage: 'app', // 'app' = the interface language, 'auto' = detected by Whisper, or an ISO code
   autoClaudeMdUpdate: true, // Suggest CLAUDE.md updates after chat sessions
   dailyGoal: 0, // Daily time goal in minutes (0 = disabled)
   githubApiUrl: 'https://api.github.com', // GitHub API base URL (for GitHub Enterprise)

@@ -836,6 +836,8 @@
     "globalQuickPicker": "Seletor rápido",
     "globalNewTerminal": "Novo terminal",
     "globalNewWorktree": "Nova worktree",
+    "globalPushToTalk": "Ditado por voz (aperte para falar)",
+    "notSet": "Não definido",
     "terminalShortcutsTitle": "Atalhos do terminal",
     "terminalCopy": "Copiar seleção (Ctrl+C)",
     "terminalPaste": "Colar da área de transferência (Ctrl+V)",
@@ -1195,6 +1197,7 @@
     "tabClaude": "Claude",
     "tabGitHub": "GitHub",
     "tabTickets": "Tickets",
+    "tabVoice": "Voz",
     "tabThemes": "Temas",
     "tabShortcuts": "Atalhos",
     "tabLibrary": "Biblioteca",
@@ -6102,6 +6105,85 @@
     "otherTab": "outra aba",
     "fromPilot": "Piloto",
     "fromLead": "Aberta por"
+  },
+  "voice": {
+    "openSettings": "Configurar",
+    "needsGroqKey": "O ditado usa o Groq, mas nenhuma chave de API foi salva ainda.",
+    "localUnsupported": "Esta máquina não consegue rodar o ditado local (sem GPU compatível). Use o Groq.",
+    "needsLocalModel": "Baixe primeiro um modelo de voz, uma única vez, para ditar nesta máquina.",
+    "copiedInstead": "A aba foi fechada enquanto você falava: seu texto está na área de transferência.",
+    "lost": "Não foi possível entregar seu texto: {text}",
+    "noTab": "Abra uma aba de chat ou de terminal para ditar nela.",
+    "unsupportedTab": "O ditado vai para uma aba de chat ou de terminal, não para este console.",
+    "failed": "O ditado falhou.",
+    "nothingHeard": "Nada foi ouvido.",
+    "buttonStart": "Ditar (fale, o texto aparece aqui)",
+    "buttonStop": "Parar o ditado",
+    "transcribing": "Transcrevendo…",
+    "cancel": "Cancelar (Esc)",
+    "listening": "Ouvindo…",
+    "listeningFor": "Ouvindo para {tab}…",
+    "settings": {
+      "title": "Ditado por voz",
+      "intro": "Fale, e o texto é escrito onde você teria digitado: o campo do chat ou o terminal. Nada é enviado até você apertar Enter.",
+      "engine": "Mecanismo",
+      "engineDesc": "Local roda neste computador, grátis e privado. Groq usa sua própria chave de API.",
+      "engineLocal": "Local (este computador)",
+      "engineGroq": "Groq (sua chave de API)",
+      "gpuReady": "Sua GPU consegue rodar o ditado local.",
+      "gpu": {
+        "no-webgpu": "O ditado local precisa de WebGPU, que não está disponível aqui. Use o Groq.",
+        "no-adapter": "Nenhuma GPU compatível foi encontrada. Use o Groq.",
+        "no-f16": "Sua GPU não suporta a meia precisão de que os modelos locais precisam. Use o Groq."
+      },
+      "downloading": "Baixando… {percent}%",
+      "cancel": "Cancelar",
+      "installed": "Instalado · {size}",
+      "remove": "Remover",
+      "notInstalled": "Não baixado · {size}",
+      "download": "Baixar",
+      "models": {
+        "turbo": {
+          "name": "Whisper large v3 turbo",
+          "desc": "Melhor precisão, recomendado."
+        },
+        "small": {
+          "name": "Whisper small",
+          "desc": "Mais leve e rápido, menos preciso."
+        }
+      },
+      "groqKey": "Chave de API do Groq",
+      "groqKeySaved": "Salva no chaveiro do sistema: {key}",
+      "groqKeyDesc": "Grátis para criar, guardada no chaveiro do sistema.",
+      "groqKeyLink": "Obter uma chave",
+      "test": "Testar",
+      "save": "Salvar",
+      "groqModel": "Modelo do Groq",
+      "language": "Idioma",
+      "languageDesc": "O idioma que você fala. A detecção automática erra em frases curtas.",
+      "languages": {
+        "app": "O da interface",
+        "auto": "Automático",
+        "fr": "Francês",
+        "en": "Inglês",
+        "es": "Espanhol",
+        "pt": "Português",
+        "id": "Indonésio",
+        "zh": "Chinês",
+        "de": "Alemão",
+        "it": "Italiano"
+      },
+      "shortcut": "Atalho de apertar para falar",
+      "shortcutSet": "{key} inicia e para o ditado na aba ativa, mesmo a partir de outro aplicativo.",
+      "shortcutUnset": "Ainda não há atalho. Escolha um para ditar na aba ativa de qualquer lugar, até de um jogo.",
+      "shortcutEdit": "Alterar",
+      "downloadDone": "Modelo pronto. O ditado agora roda neste computador.",
+      "downloadFailed": "O download falhou: {error}",
+      "testing": "Verificando a chave…",
+      "keyRejected": "Chave recusada: {error}",
+      "keySaved": "Chave salva. O ditado agora usa o Groq.",
+      "keyWorks": "A chave funciona."
+    }
   },
   "pilotReports": {
     "toast": {

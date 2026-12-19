@@ -836,6 +836,8 @@
     "globalQuickPicker": "Quick picker",
     "globalNewTerminal": "New terminal",
     "globalNewWorktree": "New worktree",
+    "globalPushToTalk": "Voice dictation (push-to-talk)",
+    "notSet": "Not set",
     "terminalShortcutsTitle": "Terminal shortcuts",
     "terminalCopy": "Copy selection (Ctrl+C)",
     "terminalPaste": "Paste clipboard (Ctrl+V)",
@@ -1195,6 +1197,7 @@
     "tabClaude": "Claude",
     "tabGitHub": "GitHub",
     "tabTickets": "Tickets",
+    "tabVoice": "Voice",
     "tabThemes": "Themes",
     "tabShortcuts": "Shortcuts",
     "tabLibrary": "Library",
@@ -6102,6 +6105,85 @@
     "otherTab": "another tab",
     "fromPilot": "Pilot",
     "fromLead": "Opened by"
+  },
+  "voice": {
+    "openSettings": "Set up",
+    "needsGroqKey": "Voice dictation uses Groq, but no API key is saved yet.",
+    "localUnsupported": "This machine cannot run local dictation (no compatible GPU). Use Groq instead.",
+    "needsLocalModel": "Download a voice model first, once, to dictate on this machine.",
+    "copiedInstead": "The tab was closed while you spoke: your text is in the clipboard.",
+    "lost": "Could not deliver your text: {text}",
+    "noTab": "Open a chat or a terminal tab to dictate into.",
+    "unsupportedTab": "Dictation goes into a chat or a terminal tab, not this console.",
+    "failed": "Dictation failed.",
+    "nothingHeard": "Nothing heard.",
+    "buttonStart": "Dictate (speak, the text appears here)",
+    "buttonStop": "Stop dictating",
+    "transcribing": "Transcribing…",
+    "cancel": "Cancel (Esc)",
+    "listening": "Listening…",
+    "listeningFor": "Listening for {tab}…",
+    "settings": {
+      "title": "Voice dictation",
+      "intro": "Speak, and the text is written where you would have typed it: the chat composer, or the terminal. Nothing is sent until you press Enter.",
+      "engine": "Engine",
+      "engineDesc": "Local runs on this computer, free and private. Groq uses your own API key.",
+      "engineLocal": "Local (this computer)",
+      "engineGroq": "Groq (your API key)",
+      "gpuReady": "Your GPU can run local dictation.",
+      "gpu": {
+        "no-webgpu": "Local dictation needs WebGPU, which is not available here. Use Groq instead.",
+        "no-adapter": "No compatible GPU was found. Use Groq instead.",
+        "no-f16": "Your GPU lacks half-precision support, which the local models need. Use Groq instead."
+      },
+      "downloading": "Downloading… {percent}%",
+      "cancel": "Cancel",
+      "installed": "Installed · {size}",
+      "remove": "Remove",
+      "notInstalled": "Not downloaded · {size}",
+      "download": "Download",
+      "models": {
+        "turbo": {
+          "name": "Whisper large v3 turbo",
+          "desc": "Best accuracy, recommended."
+        },
+        "small": {
+          "name": "Whisper small",
+          "desc": "Lighter and faster, less accurate."
+        }
+      },
+      "groqKey": "Groq API key",
+      "groqKeySaved": "Saved in the system keychain: {key}",
+      "groqKeyDesc": "Free to create, stored in the system keychain.",
+      "groqKeyLink": "Get a key",
+      "test": "Test",
+      "save": "Save",
+      "groqModel": "Groq model",
+      "language": "Language",
+      "languageDesc": "The language you speak. Automatic detection misfires on short sentences.",
+      "languages": {
+        "app": "Same as the interface",
+        "auto": "Automatic",
+        "fr": "French",
+        "en": "English",
+        "es": "Spanish",
+        "pt": "Portuguese",
+        "id": "Indonesian",
+        "zh": "Chinese",
+        "de": "German",
+        "it": "Italian"
+      },
+      "shortcut": "Push-to-talk shortcut",
+      "shortcutSet": "{key} starts and stops dictation into the active tab, even from another app.",
+      "shortcutUnset": "No shortcut yet. Pick one to dictate into the active tab from anywhere, even from a game.",
+      "shortcutEdit": "Change",
+      "downloadDone": "Model ready. Dictation now runs on this computer.",
+      "downloadFailed": "Download failed: {error}",
+      "testing": "Checking the key…",
+      "keyRejected": "Key rejected: {error}",
+      "keySaved": "Key saved. Dictation now uses Groq.",
+      "keyWorks": "The key works."
+    }
   },
   "pilotReports": {
     "toast": {

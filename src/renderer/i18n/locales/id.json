@@ -836,6 +836,8 @@
     "globalQuickPicker": "Pemilih cepat",
     "globalNewTerminal": "Terminal baru",
     "globalNewWorktree": "Worktree baru",
+    "globalPushToTalk": "Dikte suara (tekan untuk bicara)",
+    "notSet": "Belum diatur",
     "terminalShortcutsTitle": "Pintasan terminal",
     "terminalCopy": "Salin pilihan (Ctrl+C)",
     "terminalPaste": "Tempel dari clipboard (Ctrl+V)",
@@ -1195,6 +1197,7 @@
     "tabClaude": "Claude",
     "tabGitHub": "GitHub",
     "tabTickets": "Tiket",
+    "tabVoice": "Suara",
     "tabThemes": "Tema",
     "tabShortcuts": "Pintasan",
     "tabLibrary": "Pustaka",
@@ -6102,6 +6105,85 @@
     "otherTab": "tab lain",
     "fromPilot": "Pilot",
     "fromLead": "Dibuka oleh"
+  },
+  "voice": {
+    "openSettings": "Atur",
+    "needsGroqKey": "Dikte memakai Groq, tetapi belum ada kunci API yang disimpan.",
+    "localUnsupported": "Mesin ini tidak dapat menjalankan dikte lokal (tidak ada GPU yang kompatibel). Gunakan Groq.",
+    "needsLocalModel": "Unduh model suara terlebih dahulu, sekali saja, untuk mendikte di mesin ini.",
+    "copiedInstead": "Tab ditutup saat Anda berbicara: teks Anda ada di papan klip.",
+    "lost": "Teks Anda tidak dapat dikirim: {text}",
+    "noTab": "Buka tab chat atau terminal untuk didikte.",
+    "unsupportedTab": "Dikte masuk ke tab chat atau terminal, bukan ke konsol ini.",
+    "failed": "Dikte gagal.",
+    "nothingHeard": "Tidak ada yang terdengar.",
+    "buttonStart": "Dikte (bicaralah, teks muncul di sini)",
+    "buttonStop": "Hentikan dikte",
+    "transcribing": "Mentranskripsi…",
+    "cancel": "Batal (Esc)",
+    "listening": "Mendengarkan…",
+    "listeningFor": "Mendengarkan untuk {tab}…",
+    "settings": {
+      "title": "Dikte suara",
+      "intro": "Bicaralah, dan teks ditulis di tempat Anda akan mengetiknya: kolom chat, atau terminal. Tidak ada yang dikirim sampai Anda menekan Enter.",
+      "engine": "Mesin",
+      "engineDesc": "Lokal berjalan di komputer ini, gratis dan privat. Groq memakai kunci API Anda sendiri.",
+      "engineLocal": "Lokal (komputer ini)",
+      "engineGroq": "Groq (kunci API Anda)",
+      "gpuReady": "GPU Anda dapat menjalankan dikte lokal.",
+      "gpu": {
+        "no-webgpu": "Dikte lokal memerlukan WebGPU, yang tidak tersedia di sini. Gunakan Groq.",
+        "no-adapter": "Tidak ditemukan GPU yang kompatibel. Gunakan Groq.",
+        "no-f16": "GPU Anda tidak mendukung presisi setengah yang dibutuhkan model lokal. Gunakan Groq."
+      },
+      "downloading": "Mengunduh… {percent}%",
+      "cancel": "Batal",
+      "installed": "Terpasang · {size}",
+      "remove": "Hapus",
+      "notInstalled": "Belum diunduh · {size}",
+      "download": "Unduh",
+      "models": {
+        "turbo": {
+          "name": "Whisper large v3 turbo",
+          "desc": "Paling akurat, disarankan."
+        },
+        "small": {
+          "name": "Whisper small",
+          "desc": "Lebih ringan dan cepat, kurang akurat."
+        }
+      },
+      "groqKey": "Kunci API Groq",
+      "groqKeySaved": "Disimpan di keychain sistem: {key}",
+      "groqKeyDesc": "Gratis dibuat, disimpan di keychain sistem.",
+      "groqKeyLink": "Dapatkan kunci",
+      "test": "Uji",
+      "save": "Simpan",
+      "groqModel": "Model Groq",
+      "language": "Bahasa",
+      "languageDesc": "Bahasa yang Anda ucapkan. Deteksi otomatis sering keliru pada kalimat pendek.",
+      "languages": {
+        "app": "Sama dengan antarmuka",
+        "auto": "Otomatis",
+        "fr": "Prancis",
+        "en": "Inggris",
+        "es": "Spanyol",
+        "pt": "Portugis",
+        "id": "Indonesia",
+        "zh": "Tionghoa",
+        "de": "Jerman",
+        "it": "Italia"
+      },
+      "shortcut": "Pintasan tekan untuk bicara",
+      "shortcutSet": "{key} memulai dan menghentikan dikte ke tab aktif, bahkan dari aplikasi lain.",
+      "shortcutUnset": "Belum ada pintasan. Pilih satu untuk mendikte ke tab aktif dari mana saja, bahkan dari game.",
+      "shortcutEdit": "Ubah",
+      "downloadDone": "Model siap. Dikte kini berjalan di komputer ini.",
+      "downloadFailed": "Unduhan gagal: {error}",
+      "testing": "Memeriksa kunci…",
+      "keyRejected": "Kunci ditolak: {error}",
+      "keySaved": "Kunci disimpan. Dikte kini memakai Groq.",
+      "keyWorks": "Kunci berfungsi."
+    }
   },
   "pilotReports": {
     "toast": {

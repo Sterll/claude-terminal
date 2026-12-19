@@ -1,0 +1,246 @@
+/* ==========================================================================
+   Voice dictation: the composer's mic button, the floating pill, and
+   Settings → Voice. `--voice-level` (0..1) is set per element from JS
+   (chat/voiceButton.js, voiceHud.js), so it is always read with a fallback.
+   ========================================================================== */
+
+/* ── Composer mic button ─────────────────────────────────────────────────── */
+
+.chat-voice-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.chat-voice-btn svg { width: 16px; height: 16px; position: relative; }
+
+.chat-voice-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* Listening: the button turns red and a ring grows with the voice. */
+.chat-voice-btn.recording {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+.chat-voice-btn.recording::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--danger) 55%, transparent);
+  transform: scale(calc(0.85 + var(--voice-level, 0) * 0.5));
+  opacity: calc(0.35 + var(--voice-level, 0) * 0.65);
+  transition: transform 0.1s linear, opacity 0.1s linear;
+}
+
+.chat-voice-btn.busy {
+  color: var(--accent);
+  animation: voice-busy 1.1s ease-in-out infinite;
+}
+
+@keyframes voice-busy {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* ── Floating pill ───────────────────────────────────────────────────────── */
+
+/* Bottom centre, clear of the composer and its footer: lower it covered the
+   model and mode pickers, at the top the tab strip. */
+.voice-hud {
+  position: fixed;
+  left: 50%;
+  bottom: 132px;
+  transform: translateX(-50%);
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--bg-primary) 70%, transparent);
+  color: var(--text-primary);
+  font-size: var(--font-sm);
+  max-width: min(520px, calc(100vw - 40px));
+}
+
+.voice-hud[hidden] { display: none; }
+
+.voice-hud-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  flex-shrink: 0;
+}
+
+.voice-hud[data-phase="transcribing"] .voice-hud-dot {
+  background: var(--accent);
+  animation: voice-busy 1.1s ease-in-out infinite;
+}
+
+.voice-hud-bars {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+}
+
+.voice-hud-bars i {
+  display: block;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--danger);
+  height: calc(3px + var(--voice-level, 0) * 13px);
+  transition: height 0.1s linear;
+}
+
+.voice-hud-bars i:nth-child(2),
+.voice-hud-bars i:nth-child(4) { height: calc(3px + var(--voice-level, 0) * 9px); }
+.voice-hud-bars i:nth-child(1),
+.voice-hud-bars i:nth-child(5) { height: calc(3px + var(--voice-level, 0) * 5px); }
+
+.voice-hud[data-phase="transcribing"] .voice-hud-bars { display: none; }
+
+.voice-hud-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voice-hud-cancel {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 50%;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: var(--font-md);
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.voice-hud-cancel:hover { color: var(--text-primary); }
+.voice-hud-cancel[hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-voice-btn.busy,
+  .voice-hud[data-phase="transcribing"] .voice-hud-dot { animation: none; }
+  .chat-voice-btn.recording::before,
+  .voice-hud-bars i { transition: none; }
+}
+
+/* ── Settings → Voice ────────────────────────────────────────────────────── */
+
+.voice-settings-intro {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+}
+
+.voice-engine-panel[hidden] { display: none; }
+
+.voice-gpu {
+  margin: 4px 0 10px;
+  padding: 0 18px;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+.voice-gpu.ok { color: var(--success); }
+.voice-gpu.unsupported { color: var(--warning); }
+
+.voice-models {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.voice-model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+}
+
+.voice-model-pick {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.voice-model-pick input { margin-top: 3px; }
+
+.voice-model-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.voice-model-name { font-weight: 600; color: var(--text-primary); }
+.voice-model-desc,
+.voice-model-state { font-size: var(--font-xs); color: var(--text-secondary); }
+.voice-model[data-installed="true"] .voice-model-state { color: var(--success); }
+
+.voice-model-progress {
+  flex-basis: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+
+.voice-model-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+
+.voice-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.voice-groq-input { width: 220px; }
+
+.voice-status {
+  min-height: 1.2em;
+  margin-top: 8px;
+  padding: 0 18px;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+}
+
+/* Buttons keep their own width: a settings row otherwise stretched "Change"
+   across the whole column. */
+.voice-settings .btn-sm {
+  flex: none;
+  width: auto;
+  white-space: nowrap;
+}

@@ -836,6 +836,8 @@
     "globalQuickPicker": "Selector rápido",
     "globalNewTerminal": "Nueva terminal",
     "globalNewWorktree": "Nuevo worktree",
+    "globalPushToTalk": "Dictado por voz (pulsar para hablar)",
+    "notSet": "Sin asignar",
     "terminalShortcutsTitle": "Atajos de terminal",
     "terminalCopy": "Copiar selección (Ctrl+C)",
     "terminalPaste": "Pegar portapapeles (Ctrl+V)",
@@ -1192,6 +1194,7 @@
     "tabClaude": "Claude",
     "tabGitHub": "GitHub",
     "tabTickets": "Tickets",
+    "tabVoice": "Voz",
     "tabThemes": "Temas",
     "tabShortcuts": "Atajos",
     "tabLibrary": "Biblioteca",
@@ -6102,6 +6105,85 @@
     "otherTab": "otra pestaña",
     "fromPilot": "Piloto",
     "fromLead": "Abierta por"
+  },
+  "voice": {
+    "openSettings": "Configurar",
+    "needsGroqKey": "El dictado usa Groq, pero aún no hay ninguna clave API guardada.",
+    "localUnsupported": "Este equipo no puede ejecutar el dictado local (sin GPU compatible). Usa Groq.",
+    "needsLocalModel": "Descarga primero un modelo de voz, una sola vez, para dictar en este equipo.",
+    "copiedInstead": "La pestaña se cerró mientras hablabas: tu texto está en el portapapeles.",
+    "lost": "No se pudo entregar tu texto: {text}",
+    "noTab": "Abre una pestaña de chat o de terminal para dictar en ella.",
+    "unsupportedTab": "El dictado va a una pestaña de chat o de terminal, no a esta consola.",
+    "failed": "El dictado falló.",
+    "nothingHeard": "No se oyó nada.",
+    "buttonStart": "Dictar (habla, el texto aparece aquí)",
+    "buttonStop": "Detener el dictado",
+    "transcribing": "Transcribiendo…",
+    "cancel": "Cancelar (Esc)",
+    "listening": "Escuchando…",
+    "listeningFor": "Escuchando para {tab}…",
+    "settings": {
+      "title": "Dictado por voz",
+      "intro": "Habla y el texto se escribe donde lo habrías tecleado: el campo del chat o la terminal. No se envía nada hasta que pulses Intro.",
+      "engine": "Motor",
+      "engineDesc": "Local se ejecuta en este equipo, gratis y privado. Groq usa tu propia clave API.",
+      "engineLocal": "Local (este equipo)",
+      "engineGroq": "Groq (tu clave API)",
+      "gpuReady": "Tu GPU puede ejecutar el dictado local.",
+      "gpu": {
+        "no-webgpu": "El dictado local necesita WebGPU, que no está disponible aquí. Usa Groq.",
+        "no-adapter": "No se encontró ninguna GPU compatible. Usa Groq.",
+        "no-f16": "Tu GPU no admite la media precisión que necesitan los modelos locales. Usa Groq."
+      },
+      "downloading": "Descargando… {percent} %",
+      "cancel": "Cancelar",
+      "installed": "Instalado · {size}",
+      "remove": "Eliminar",
+      "notInstalled": "No descargado · {size}",
+      "download": "Descargar",
+      "models": {
+        "turbo": {
+          "name": "Whisper large v3 turbo",
+          "desc": "La mejor precisión, recomendado."
+        },
+        "small": {
+          "name": "Whisper small",
+          "desc": "Más ligero y rápido, menos preciso."
+        }
+      },
+      "groqKey": "Clave API de Groq",
+      "groqKeySaved": "Guardada en el llavero del sistema: {key}",
+      "groqKeyDesc": "Gratis de crear, guardada en el llavero del sistema.",
+      "groqKeyLink": "Obtener una clave",
+      "test": "Probar",
+      "save": "Guardar",
+      "groqModel": "Modelo de Groq",
+      "language": "Idioma",
+      "languageDesc": "El idioma que hablas. La detección automática falla con frases cortas.",
+      "languages": {
+        "app": "El de la interfaz",
+        "auto": "Automático",
+        "fr": "Francés",
+        "en": "Inglés",
+        "es": "Español",
+        "pt": "Portugués",
+        "id": "Indonesio",
+        "zh": "Chino",
+        "de": "Alemán",
+        "it": "Italiano"
+      },
+      "shortcut": "Atajo de pulsar para hablar",
+      "shortcutSet": "{key} inicia y detiene el dictado en la pestaña activa, incluso desde otra aplicación.",
+      "shortcutUnset": "Aún no hay atajo. Elige uno para dictar en la pestaña activa desde cualquier lugar, incluso desde un juego.",
+      "shortcutEdit": "Cambiar",
+      "downloadDone": "Modelo listo. El dictado ahora se ejecuta en este equipo.",
+      "downloadFailed": "La descarga falló: {error}",
+      "testing": "Comprobando la clave…",
+      "keyRejected": "Clave rechazada: {error}",
+      "keySaved": "Clave guardada. El dictado ahora usa Groq.",
+      "keyWorks": "La clave funciona."
+    }
   },
   "pilotReports": {
     "toast": {

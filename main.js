@@ -45,6 +45,8 @@ if (isDev) {
 // CUSTOM SCHEMES - Must be declared before app is ready
 // ============================================
 require('./src/main/ipc/preview.ipc').registerPreviewScheme();
+// ct-voice: model files and wasm for the local speech engine (voice.ipc.js)
+require('./src/main/ipc/voice.ipc').registerVoiceScheme();
 
 const gotTheLock = app.requestSingleInstanceLock(isDev ? { dev: true } : undefined);
 
@@ -407,7 +409,8 @@ function bootstrapApp() {
             "style-src 'self' 'unsafe-inline' file: data:; " +
             "img-src 'self' file: data: blob: https:; " +
             "font-src 'self' file: data:; " +
-            "connect-src 'self' file: ws://localhost:* http://localhost:* http://127.0.0.1:* https://claude-terminal-hub.claudeterminal.workers.dev; " +
+            // ct-voice: the local speech engine's models and wasm, served by main
+            "connect-src 'self' file: ct-voice: ws://localhost:* http://localhost:* http://127.0.0.1:* https://claude-terminal-hub.claudeterminal.workers.dev; " +
             // ct-preview: serves sandboxed ```html previews with their own CSP
             "frame-src ct-preview:; " +
             "object-src 'none'"
@@ -418,6 +421,8 @@ function bootstrapApp() {
 
     // Serve ```html markdown previews over ct-preview://
     require('./src/main/ipc/preview.ipc').registerPreviewProtocol();
+    // Serve the local speech engine's model files and wasm over ct-voice://
+    require('./src/main/ipc/voice.ipc').registerVoiceProtocol();
 
     // Back from sleep: SSH hosts waiting out a reconnect backoff retry now,
     // and connected ones are pinged, since a suspended TCP connection is

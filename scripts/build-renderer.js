@@ -97,6 +97,47 @@ const threeViewerBuildOptions = {
   minify: true,
 };
 
+// Local speech engine worker (ESM module Worker, started on the first take).
+// transformers.js resolves to its web build here, which imports onnxruntime-web's
+// WebGPU bundle: that bundle carries its JS glue, so the only runtime fetch is
+// the wasm copied by copyVoiceRuntime() below. onnxruntime-node, which the
+// package also declares, is never imported by the web build (and is stubbed in
+// package.json "overrides" so it does not cost every clone 288 MB).
+const voiceWorkerBuildOptions = {
+  entryPoints: [path.join(__dirname, '..', 'src', 'renderer', 'voice', 'whisper.worker.js')],
+  bundle: true,
+  outfile: path.join(__dirname, '..', 'dist', 'voice-worker.bundle.js'),
+  format: 'esm',
+  platform: 'browser',
+  target: 'chrome120',
+  minify: true,
+  sourcemap: true,
+};
+
+/**
+ * The onnxruntime-web files the voice worker fetches at runtime, served to it
+ * by main over ct-voice://ort/ (VoiceModelService.ORT_DIR). Must come from the
+ * same onnxruntime-web the worker was bundled with: the glue and the wasm are
+ * built together and refuse each other across versions.
+ */
+function copyVoiceRuntime() {
+  const { ORT_RUNTIME_FILES } = require('../src/shared/voice-models');
+  // Looked up the way esbuild resolved it for the worker: a copy nested under
+  // transformers.js first, the hoisted one otherwise. Neither package exports
+  // its package.json, so require.resolve cannot be asked.
+  const nodeModules = path.join(__dirname, '..', 'node_modules');
+  const ortDir = [
+    path.join(nodeModules, '@huggingface', 'transformers', 'node_modules', 'onnxruntime-web'),
+    path.join(nodeModules, 'onnxruntime-web'),
+  ].find((dir) => fs.existsSync(path.join(dir, 'dist')));
+  if (!ortDir) throw new Error('onnxruntime-web not found: run npm install');
+  const destDir = path.join(__dirname, '..', 'dist', 'voice');
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const name of ORT_RUNTIME_FILES) {
+    fs.copyFileSync(path.join(ortDir, 'dist', name), path.join(destDir, name));
+  }
+}
+
 // CSS bundle (all 27 stylesheets into one minified file)
 const cssBuildOptions = {
   entryPoints: [path.join(__dirname, '..', 'styles', 'index.css')],
@@ -142,6 +183,10 @@ async function build() {
       // a stale one in a dev session costs disk, not correctness.
       cleanStaleChunks();
       copyLazyLocales();
+      // The worker is not watched: it changes once in a blue moon, and a
+      // rebuild is one `npm run build:renderer` away.
+      await esbuild.build(voiceWorkerBuildOptions);
+      copyVoiceRuntime();
       const [jsCtx, cssCtx] = await Promise.all([
         esbuild.context(buildOptions),
         esbuild.context(cssBuildOptions),
@@ -156,8 +201,10 @@ async function build() {
         esbuild.build(katexBuildOptions),
         esbuild.build(pdfViewerBuildOptions),
         esbuild.build(threeViewerBuildOptions),
+        esbuild.build(voiceWorkerBuildOptions),
         esbuild.build(cssBuildOptions),
       ]);
+      copyVoiceRuntime();
       // Copy pdf.js worker to dist/ for runtime loading
       const workerSrc = path.join(__dirname, '..', 'node_modules', 'pdfjs-dist', 'build', 'pdf.worker.min.mjs');
       const workerDest = path.join(__dirname, '..', 'dist', 'pdf.worker.min.mjs');
@@ -165,7 +212,7 @@ async function build() {
 
       copyLazyLocales();
 
-      console.log('Build complete: dist/renderer.bundle.js + dist/chunk-*.js + dist/mermaid.bundle.js + dist/katex.bundle.js + dist/pdf-viewer.bundle.js + dist/three-viewer.bundle.js + dist/styles.bundle.css + dist/pdf.worker.min.mjs + dist/locales/{' + LAZY_LOCALES.join(',') + '}.json');
+      console.log('Build complete: dist/renderer.bundle.js + dist/chunk-*.js + dist/mermaid.bundle.js + dist/katex.bundle.js + dist/pdf-viewer.bundle.js + dist/three-viewer.bundle.js + dist/voice-worker.bundle.js + dist/voice/ + dist/styles.bundle.css + dist/pdf.worker.min.mjs + dist/locales/{' + LAZY_LOCALES.join(',') + '}.json');
     }
   } catch (error) {
     console.error('Build failed:', error);

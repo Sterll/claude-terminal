@@ -1,0 +1,7 @@
+{
+  "name": "onnxruntime-node",
+  "version": "0.0.0-stub",
+  "private": true,
+  "description": "Stand-in for onnxruntime-node, which @huggingface/transformers declares but whose web build (the only one this app bundles, for the voice worker) never imports. The real package is 288 MB of native binaries every clone and CI run would download for nothing. See the overrides in the root package.json.",
+  "main": "index.js"
+}

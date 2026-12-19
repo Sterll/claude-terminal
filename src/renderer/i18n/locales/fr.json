@@ -931,6 +931,8 @@
     "globalQuickPicker": "Sélecteur rapide",
     "globalNewTerminal": "Nouveau terminal",
     "globalNewWorktree": "Nouveau worktree",
+    "globalPushToTalk": "Dictée vocale (push-to-talk)",
+    "notSet": "Non défini",
     "terminalShortcutsTitle": "Raccourcis terminal",
     "terminalCopy": "Copier la sélection (Ctrl+C)",
     "terminalPaste": "Coller le presse-papiers (Ctrl+V)",
@@ -1290,6 +1292,7 @@
     "tabClaude": "Claude",
     "tabGitHub": "GitHub",
     "tabTickets": "Tickets",
+    "tabVoice": "Voix",
     "tabThemes": "Thèmes",
     "tabShortcuts": "Raccourcis",
     "tabLibrary": "Bibliothèque",
@@ -6102,6 +6105,85 @@
     "otherTab": "un autre onglet",
     "fromPilot": "Pilote",
     "fromLead": "Ouverte par"
+  },
+  "voice": {
+    "openSettings": "Configurer",
+    "needsGroqKey": "La dictée utilise Groq, mais aucune clé API n'est enregistrée.",
+    "localUnsupported": "Cette machine ne peut pas faire tourner la dictée en local (pas de GPU compatible). Utilisez Groq.",
+    "needsLocalModel": "Téléchargez d'abord un modèle vocal, une seule fois, pour dicter sur cette machine.",
+    "copiedInstead": "L'onglet a été fermé pendant que vous parliez : votre texte est dans le presse-papiers.",
+    "lost": "Impossible de livrer votre texte : {text}",
+    "noTab": "Ouvrez un onglet chat ou terminal pour y dicter.",
+    "unsupportedTab": "La dictée va dans un onglet chat ou terminal, pas dans cette console.",
+    "failed": "La dictée a échoué.",
+    "nothingHeard": "Rien entendu.",
+    "buttonStart": "Dicter (parlez, le texte s'écrit ici)",
+    "buttonStop": "Arrêter la dictée",
+    "transcribing": "Transcription…",
+    "cancel": "Annuler (Échap)",
+    "listening": "Écoute…",
+    "listeningFor": "Écoute pour {tab}…",
+    "settings": {
+      "title": "Dictée vocale",
+      "intro": "Parlez, et le texte s'écrit là où vous l'auriez tapé : le champ du chat, ou le terminal. Rien n'est envoyé avant que vous appuyiez sur Entrée.",
+      "engine": "Moteur",
+      "engineDesc": "Local tourne sur cet ordinateur, gratuit et privé. Groq utilise votre propre clé API.",
+      "engineLocal": "Local (cet ordinateur)",
+      "engineGroq": "Groq (votre clé API)",
+      "gpuReady": "Votre GPU peut faire tourner la dictée en local.",
+      "gpu": {
+        "no-webgpu": "La dictée locale a besoin de WebGPU, indisponible ici. Utilisez Groq.",
+        "no-adapter": "Aucun GPU compatible trouvé. Utilisez Groq.",
+        "no-f16": "Votre GPU ne gère pas la demi-précision dont les modèles locaux ont besoin. Utilisez Groq."
+      },
+      "downloading": "Téléchargement… {percent} %",
+      "cancel": "Annuler",
+      "installed": "Installé · {size}",
+      "remove": "Supprimer",
+      "notInstalled": "Non téléchargé · {size}",
+      "download": "Télécharger",
+      "models": {
+        "turbo": {
+          "name": "Whisper large v3 turbo",
+          "desc": "Le plus précis, recommandé."
+        },
+        "small": {
+          "name": "Whisper small",
+          "desc": "Plus léger et plus rapide, moins précis."
+        }
+      },
+      "groqKey": "Clé API Groq",
+      "groqKeySaved": "Enregistrée dans le trousseau du système : {key}",
+      "groqKeyDesc": "Gratuite à créer, gardée dans le trousseau du système.",
+      "groqKeyLink": "Obtenir une clé",
+      "test": "Tester",
+      "save": "Enregistrer",
+      "groqModel": "Modèle Groq",
+      "language": "Langue",
+      "languageDesc": "La langue que vous parlez. La détection automatique se trompe sur les phrases courtes.",
+      "languages": {
+        "app": "Celle de l'interface",
+        "auto": "Automatique",
+        "fr": "Français",
+        "en": "Anglais",
+        "es": "Espagnol",
+        "pt": "Portugais",
+        "id": "Indonésien",
+        "zh": "Chinois",
+        "de": "Allemand",
+        "it": "Italien"
+      },
+      "shortcut": "Raccourci push-to-talk",
+      "shortcutSet": "{key} lance et arrête la dictée dans l'onglet actif, même depuis une autre application.",
+      "shortcutUnset": "Pas encore de raccourci. Choisissez-en un pour dicter dans l'onglet actif de n'importe où, même depuis un jeu.",
+      "shortcutEdit": "Modifier",
+      "downloadDone": "Modèle prêt. La dictée tourne maintenant sur cet ordinateur.",
+      "downloadFailed": "Échec du téléchargement : {error}",
+      "testing": "Vérification de la clé…",
+      "keyRejected": "Clé refusée : {error}",
+      "keySaved": "Clé enregistrée. La dictée utilise maintenant Groq.",
+      "keyWorks": "La clé fonctionne."
+    }
   },
   "pilotReports": {
     "toast": {
