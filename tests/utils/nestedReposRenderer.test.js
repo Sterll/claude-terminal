@@ -89,3 +89,14 @@ test('a stale listing stays readable while it is asked for again', async () => {
   expect(await pending).toEqual([REPOS[1]]);
   expect(nestedRepos.getSelectedRepoPath('p1')).toBe('/x/web');
 });
+
+// Main could not tell where network drives are mounted and did not look:
+// "not searched" is neither cached nor shown as "no repositories".
+test('a skipped search is not cached, is reported, and clears once a look succeeds', async () => {
+  git.nestedRepos.mockResolvedValueOnce({ ok: true, reason: 'mount-table-unavailable', repos: [] });
+  expect(await nestedRepos.listNestedRepos(project)).toEqual([]);
+  expect(nestedRepos.wasScanSkipped('p1')).toBe(true);
+  expect(await nestedRepos.listNestedRepos(project)).toEqual(REPOS);
+  expect(git.nestedRepos).toHaveBeenCalledTimes(2);
+  expect(nestedRepos.wasScanSkipped('p1')).toBe(false);
+});

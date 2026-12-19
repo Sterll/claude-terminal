@@ -6070,7 +6070,8 @@
       "purpose": "Jadikan folder ini repositori Git untuk melacak setiap perubahan Claude, meninjau diff sebelum commit, dan membatalkan yang tidak Anda inginkan.",
       "action": "Inisialisasi repositori Git",
       "done": "{name} sekarang adalah repositori Git",
-      "failed": "Gagal menginisialisasi repositori"
+      "failed": "Gagal menginisialisasi repositori",
+      "nestedSkipped": "Subfoldernya tidak dicari untuk repositori: daftar drive yang terpasang tidak menjawab tepat waktu, yang biasanya berarti sebuah drive jaringan tidak merespons. Buka kembali tab ini untuk mencoba lagi."
     },
     "files": {
       "purpose": "Jelajahi file proyek, pratinjau isinya, dan lihat persis apa yang diubah setiap sesi Claude, berdampingan dengan kodenya."

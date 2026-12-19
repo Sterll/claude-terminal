@@ -6070,7 +6070,8 @@
       "purpose": "Faites de ce dossier un dépôt Git pour suivre chaque modification de Claude, relire le diff avant de commiter et annuler ce que vous ne voulez pas.",
       "action": "Initialiser un dépôt Git",
       "done": "{name} est maintenant un dépôt Git",
-      "failed": "Impossible d'initialiser le dépôt"
+      "failed": "Impossible d'initialiser le dépôt",
+      "nestedSkipped": "Ses sous-dossiers n'ont pas été parcourus à la recherche de dépôts : la liste des disques montés n'a pas répondu à temps, ce qui signifie souvent qu'un lecteur réseau ne répond plus. Rouvrez cet onglet pour réessayer."
     },
     "files": {
       "purpose": "Parcourez les fichiers d'un projet, prévisualisez-les et voyez exactement ce que chaque session Claude a modifié, à côté du code."

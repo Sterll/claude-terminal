@@ -172,7 +172,7 @@ describe('Parallel Tasks', () => {
 });
 
 describe('Git tab, folder that is not a repository', () => {
-  function load(project) {
+  function load(project, { skipped = false } = {}) {
     const git = new Proxy({
       statusDetailed: jest.fn(async () => ({ success: false, error: 'Not a git repository' })),
       commitHistory: jest.fn(async () => []),
@@ -185,6 +185,7 @@ describe('Git tab, folder that is not a repository', () => {
       jest.doMock('../../src/renderer/utils/nestedRepos', () => ({
         listNestedRepos: jest.fn(async () => []),
         getSelectedRepo: jest.fn(() => null),
+        wasScanSkipped: jest.fn(() => skipped),
       }));
       jest.doMock('../../src/renderer/state', () => ({
         projectsState: { get: () => ({ projects: [project], folders: [], rootOrder: [project.id], selectedProjectFilter: 0 }), subscribe: jest.fn() },
@@ -227,6 +228,16 @@ describe('Git tab, folder that is not a repository', () => {
     expect(document.querySelector('[data-empty-state="git-not-a-repo"]')).toBeNull();
     document.querySelector('[data-git-install]').click();
     expect(window.electron_api.dialog.openExternal).toHaveBeenCalledWith('https://git-scm.com/downloads');
+  });
+
+  // Main skipped the sub-folder search (a network drive it could not see
+  // past): the tab must not read as "no repositories in there".
+  test('says the sub-folders were not searched when main skipped them', async () => {
+    const { service } = load(LOCAL, { skipped: true });
+    await service.selectProject(LOCAL.id);
+    await flush();
+    const block = document.querySelector('[data-empty-state="git-not-a-repo"]');
+    expect(block.querySelector('.empty-guide-purpose').textContent).toMatch(/not searched/);
   });
 
   test('a host that is away gets no init offer', async () => {
