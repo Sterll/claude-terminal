@@ -406,14 +406,14 @@ describe('the sessions a session opens in a topic another session pilots (termin
     expect(answer.topic).toBe('Evals');
     // Told up front that it leads the session it opened, and which reports it hears.
     expect(answer.pilotNote).toBe('You lead this session: you are told when its work lands or waits on you (its done and ready reports). Its questions and the work it finds go to the topic\'s pilot.');
-    expect(createdWith.at(-1).initialPrompt).toBe('<session-message sender="pilot" from="Eval design" tab="tab-own">\nWrite the scoring rubric\n</session-message>');
+    expect(createdWith.at(-1).initialPrompt).toBe('<session-message sender="pilot" lead="true" from="Eval design" tab="tab-own">\nWrite the scoring rubric\n</session-message>');
     const [id, td] = opened(answer);
     expect(td.ledBy).toEqual({ tabId: 'tab-own', sessionId: 'sess-own', name: 'Eval design' });
     // What its reports read: it, not the topic's pilot.
     expect(leadOf(terminals, id)).toBe(1);
 
     await tabs.handle('tab_send', { tabId: answer.tabId, content: 'Add the edge cases', callerTabId: 'tab-own' });
-    expect(sent.at(-1).content).toBe('<session-message sender="pilot" from="Eval design" tab="tab-own">\nAdd the edge cases\n</session-message>');
+    expect(sent.at(-1).content).toBe('<session-message sender="pilot" lead="true" from="Eval design" tab="tab-own">\nAdd the edge cases\n</session-message>');
   }, 15000);
 
   test("hand the end of their work to the topic's pilot once it gives them work, and back to their lead once it writes again", async () => {

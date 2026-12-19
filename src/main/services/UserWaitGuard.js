@@ -79,6 +79,9 @@ const BLOCK_REASON = [
 /**
  * A topic's session whose pilot gave it work, ending its turn without a word
  * to it (PilotGuard.owesReport). The pilot is not told when a session rests.
+ * That may be the topic's pilot or the session of the topic that opened it
+ * and leads it (renderer terminal/topics.js leadOf), so the reason names
+ * neither: "your topic's pilot" sent a led session looking for the wrong one.
  *
  * Any message from the pilot marks the session, including one that gives it
  * nothing to do: a "thanks, stand by" answering its report. Telling such a
@@ -87,7 +90,7 @@ const BLOCK_REASON = [
  * would only start the pilot on the same step twice.
  */
 const REPORT_REASON = [
-  'Your topic\'s pilot gave you this work and is not told when you stop: it waits on your report. Before you end your turn, report with the pilot_report tool:',
+  'The session that gave you this work (your pilot) is not told when you stop: it waits on your report. Before you end your turn, report with the pilot_report tool:',
   '- done: your work landed, or nothing is left for you to do (a review or a check written up, an answer found);',
   '- ready: your part is ready and waits on the pilot (a pull request to review or merge);',
   '- question: a decision for the user that changes the topic\'s plan, and that your work waits on.',

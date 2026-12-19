@@ -1258,6 +1258,8 @@ class TerminalManager extends BaseComponent {
       }
       if (tab.classList.contains('pinned-tab')) tab.title = name;
     }
+    // A session this one leads names it in its mark's tooltip.
+    this.refreshLedMarks();
     const TerminalSessionService = require('../../services/TerminalSessionService');
     TerminalSessionService.saveTerminalSessions();
   }
@@ -1758,6 +1760,10 @@ class TerminalManager extends BaseComponent {
     // Not a tab joining its first topic: a brief from that topic's pilot may
     // already have reached it.
     if (prev && prev.id !== next?.id) require('../../services/PilotReports').settle(id);
+    // Nor is it led any more by the session that opened it there: that one
+    // briefed it for the topic it left, and coming back later does not make
+    // that brief its work again (topics.js leadOf).
+    if (prev && prev.id !== next?.id && getTerminal(id)?.ledBy) updateTerminal(id, { ledBy: null });
     if (!next && prev) this._rememberSessionTopic(getTerminal(id));
     // A pinned tab out of its topic goes back to the zone of pinned tabs
     // outside any; one joining a topic from that zone goes to its topic's
@@ -1840,7 +1846,7 @@ class TerminalManager extends BaseComponent {
       delete tab.dataset.topicColor;
       const topic = topicOf(tab);
       this._markPilot(tab, !!topic && getTerminal(this._resolveTabId(tab.dataset.id))?.topicRole === 'pilot');
-      this._markLed(tab, topic ? this._leadName(this._resolveTabId(tab.dataset.id)) : null);
+      this._markLed(tab, topic ? this._leadOf(this._resolveTabId(tab.dataset.id)) : null);
       if (topic) {
         tab.classList.add('in-topic');
         tab.dataset.topicColor = topic.color || '';
@@ -2192,25 +2198,33 @@ class TerminalManager extends BaseComponent {
   }
 
   /**
-   * The name of the session that leads a tab in its topic (topics.js leadOf),
-   * or null when the topic's pilot leads it, as it leads every other session.
+   * The session that leads a tab in its topic (topics.js leadOf): its name,
+   * and whether the topic's pilot gave the tab work since (`yielded`,
+   * topics.js ledByAfterMessage), which that pilot then hears the end of
+   * first. Null when the topic's pilot leads it, as it leads every other
+   * session.
+   * @returns {{ name: string, yielded: boolean }|null}
    */
-  _leadName(id) {
+  _leadOf(id) {
     const all = terminalsState.get().terminals;
     const leadId = tabTopics.leadOf(all, id);
     if (leadId == null) return null;
-    return getTerminal(leadId)?.name || tabTopics.normalizeLedBy(getTerminal(id)?.ledBy)?.name || '';
+    const by = tabTopics.normalizeLedBy(getTerminal(id)?.ledBy);
+    return { name: getTerminal(leadId)?.name || by?.name || '', yielded: !!by?.yielded };
   }
 
   /**
    * Mark a tab another session of its topic leads: a small arrow before its
    * name (terminal.css), and which session in its tooltip and for assistive
-   * tech. Unmarked once its lead closes or leaves the topic, or the topic
-   * loses its pilot: the topic's pilot leads it again.
+   * tech, saying so when the topic's pilot took the end of its work over.
+   * Unmarked once its lead closes or leaves the topic, or the topic loses
+   * its pilot: the topic's pilot leads it again.
+   * @param {HTMLElement} tab
+   * @param {{ name: string, yielded?: boolean }|null} lead
    */
-  _markLed(tab, leadName) {
+  _markLed(tab, lead) {
     let mark = tab.querySelector('.tab-led-mark');
-    if (leadName == null) {
+    if (lead == null) {
       if (!mark) return;
       mark.remove();
       tab.classList.remove('topic-led');
@@ -2218,7 +2232,7 @@ class TerminalManager extends BaseComponent {
       if (!tab.classList.contains('topic-pilot')) tab.removeAttribute('aria-description');
       return;
     }
-    const label = t('topics.ledBy', { name: leadName });
+    const label = t(lead.yielded ? 'topics.ledByYielded' : 'topics.ledBy', { name: lead.name });
     if (!mark) {
       mark = document.createElement('span');
       mark.className = 'tab-led-mark';
@@ -2229,6 +2243,21 @@ class TerminalManager extends BaseComponent {
     tab.classList.add('topic-led');
     if (mark.title !== label) mark.title = label;
     tab.setAttribute('aria-description', label);
+  }
+
+  /**
+   * Redraw the lead marks alone (_markLed), after what changes a tab's lead
+   * without redrawing the bar: a tab renamed (a mark names its lead), a lead
+   * recorded or taken over (a resume, tab_send), a tab closed. The whole bar
+   * redraw (_refreshTopicGroups) draws them too.
+   */
+  refreshLedMarks() {
+    const bar = document.getElementById('terminals-tabs');
+    if (!bar) return;
+    for (const tab of bar.querySelectorAll('.terminal-tab')) {
+      const id = this._resolveTabId(tab.dataset.id);
+      this._markLed(tab, tabTopics.normalizeTopic(getTerminal(id)?.topic) ? this._leadOf(id) : null);
+    }
   }
 
   /**
@@ -3062,6 +3091,8 @@ class TerminalManager extends BaseComponent {
     }
     document.querySelector(`.terminal-tab[data-id="${id}"]`)?.remove();
     document.querySelector(`.terminal-wrapper[data-id="${id}"]`)?.remove();
+    // The sessions it led are the topic's pilot's again: unmarked.
+    this.refreshLedMarks();
 
     let sameProjectTerminalId = null;
     if (closedProjectId) {
@@ -4472,7 +4503,11 @@ class TerminalManager extends BaseComponent {
     }
     // Led again by its lead, once that one is open in the topic (topics.js leadOf).
     const ledBy = getTerminal(id).topicRole === 'pilot' ? null : tabTopics.normalizeLedBy(entry.ledBy);
-    if (ledBy) updateTerminal(id, { ledBy });
+    if (ledBy) {
+      updateTerminal(id, { ledBy });
+      // Its row was drawn as it joined its topic, before it had a lead to mark.
+      this.refreshLedMarks();
+    }
     return true;
   }
 
@@ -6824,6 +6859,7 @@ module.exports = {
   updateTerminalTabName: (id, name, opts) => _getInstance().updateTerminalTabName(id, name, opts),
   setTabPinned: (id, pinned) => _getInstance().setTabPinned(id, pinned),
   setTabTopic: (id, topic, opts) => _getInstance().setTabTopic(id, topic, opts),
+  refreshLedMarks: () => _getInstance().refreshLedMarks(),
   revealTab: (id) => _getInstance().revealTab(id),
   listTopics: () => _getInstance().listTopics(),
   openTopic: (topicId) => _getInstance().openTopic(topicId),

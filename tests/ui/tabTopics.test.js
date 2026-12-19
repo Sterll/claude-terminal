@@ -1464,6 +1464,51 @@ describe('TerminalManager tab topics', () => {
       manager.restorePilot('t3', { topic: A, ledBy: { tabId: 'tab-2', sessionId: 'sess-2', name: 'Login form' } });
       expect(mark('t3').title).toMatch(/^Led by Login form/);
     });
+
+    test('renaming its lead renames it in the mark, with nothing else redrawing the bar', async () => {
+      led();
+      const redraw = jest.spyOn(manager, '_refreshTopicGroups');
+      await manager.updateTerminalTabName('t2', 'Login v2', { custom: true });
+      expect(redraw).not.toHaveBeenCalled();
+      expect(mark('t3').title).toMatch(/^Led by Login v2/);
+      expect(tabEl('t3').getAttribute('aria-description')).toBe(mark('t3').title);
+    });
+
+    test('unmarked as its lead closes', () => {
+      led();
+      manager.closeTerminal('t2');
+      expect(mark('t3')).toBeNull();
+      expect(tabEl('t3').classList.contains('topic-led')).toBe(false);
+    });
+
+    test("says so once the topic's pilot took the end of its work over, and again once its lead took it back", () => {
+      led();
+      state.updateTerminal('t3', { ledBy: { tabId: 'tab-2', sessionId: 'sess-2', name: 'Login form', yielded: true } });
+      manager.refreshLedMarks();
+      expect(mark('t3').title).toMatch(/^Opened by Login form\. The topic's pilot gave it work since/);
+      expect(tabEl('t3').getAttribute('aria-description')).toBe(mark('t3').title);
+      state.updateTerminal('t3', { ledBy: { tabId: 'tab-2', sessionId: 'sess-2', name: 'Login form' } });
+      manager.refreshLedMarks();
+      expect(mark('t3').title).toMatch(/^Led by Login form/);
+    });
+
+    test('marked as a resumed conversation comes back under its lead', async () => {
+      seedTab('t1', { name: 'Auth plan', topic: A, topicRole: 'pilot' });
+      seedTab('t2', { name: 'Login form', topic: A, tabId: 'tab-2', claudeSessionId: 'sess-2' });
+      manager._topicsCache = { 'sess-9': { topic: A, ledBy: { tabId: 'tab-2', sessionId: 'sess-2', name: 'Login form' }, at: 1 } };
+      seedTab('t3', { mode: 'chat', name: 'Form tests' });
+      expect(await manager._restoreSessionTopic('t3', 'sess-9')).toBe(true);
+      expect(mark('t3').title).toMatch(/^Led by Login form/);
+    });
+
+    test('moved to another topic, it is led by nobody, there or back in its first topic', () => {
+      led();
+      manager.setTabTopic('t3', B);
+      expect(state.getTerminal('t3').ledBy).toBeNull();
+      manager.setTabTopic('t3', A);
+      expect(topics.leadOf(state.terminalsState.get().terminals, 't3')).toBeNull();
+      expect(mark('t3')).toBeNull();
+    });
   });
 
   describe('stop piloting', () => {

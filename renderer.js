@@ -1917,6 +1917,8 @@ if (api.mcpTab) {
       }
       if (result?.ok && ledBy !== undefined && to) {
         updateTerminal(to.id, { ledBy });
+        // Its tab says whether the topic's pilot took the end of its work over.
+        TerminalManager.refreshLedMarks?.();
         saveTerminalSessions();
       }
       _writeTabResponse(requestId, result);

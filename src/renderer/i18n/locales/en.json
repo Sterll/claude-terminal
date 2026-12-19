@@ -3502,6 +3502,7 @@
     "closeConfirm": "Close all",
     "pilot": "Pilot session: it plans the topic and hands its parts to the other sessions",
     "ledBy": "Led by {name}, the session that opened it: it hears when this session's work lands or waits on it",
+    "ledByYielded": "Opened by {name}. The topic's pilot gave it work since: the pilot hears when this session's work lands or waits on it, and {name} is told too",
     "pilotOption": "This topic has a pilot",
     "pilotOptionHint": "This session plans the topic and receives what its other sessions report. It takes the topic's name, stays a chat, and closes after them.",
     "pilotStaysOpenTitle": "“{name}” stays open",
@@ -6096,7 +6097,8 @@
     "notSent": "Not sent",
     "otherSession": "another session",
     "otherTab": "another tab",
-    "fromPilot": "Pilot"
+    "fromPilot": "Pilot",
+    "fromLead": "Opened by"
   },
   "pilotReports": {
     "toast": {

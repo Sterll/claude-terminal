@@ -48,8 +48,8 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('who reports to whom', () => {
   test('every session of a topic with a pilot reports to that pilot, however it got there', () => {
-    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan' });
-    expect(Reports.answerFor('t-relaunched')).toEqual({ pilot: 'Checkout plan' });
+    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', pilotTab: 't-pilot' });
+    expect(Reports.answerFor('t-relaunched')).toEqual({ pilot: 'Checkout plan', pilotTab: 't-pilot' });
     expect(Reports.answerFor('t-pilot')).toBeNull();
     expect(Reports.answerFor('t-loose')).toBeNull();
     expect(Reports.answerFor('t-gone')).toBeNull();
@@ -58,11 +58,11 @@ describe('who reports to whom', () => {
   });
 
   test('a session outside any topic reports to the pilot of the topic it names; a wrong name or a session in another topic gets nothing more', () => {
-    expect(Reports.answerFor('t-loose', { topic: 'checkout' })).toEqual({ pilot: 'Checkout plan' });
+    expect(Reports.answerFor('t-loose', { topic: 'checkout' })).toEqual({ pilot: 'Checkout plan', pilotTab: 't-pilot' });
     expect(Reports.answerFor('t-loose', { topic: 'Billing' })).toBeNull();
     expect(Reports.answerFor('t-loose')).toBeNull();
     // A session in a topic reports to its own pilot, whatever name it gives.
-    expect(Reports.answerFor('t-12', { topic: 'Billing' })).toEqual({ pilot: 'Checkout plan' });
+    expect(Reports.answerFor('t-12', { topic: 'Billing' })).toEqual({ pilot: 'Checkout plan', pilotTab: 't-pilot' });
     // The pilot cannot report to itself.
     expect(Reports.answerFor('t-pilot', { topic: 'Checkout' })).toBeNull();
   });
@@ -70,7 +70,7 @@ describe('who reports to whom', () => {
   test('main\'s questions are answered, its reports filed', () => {
     Reports.init();
     api.chat.onPilotChildQuery.mock.calls[0][0]({ requestId: 'q1', tabId: 't-12' });
-    expect(api.chat.answerPilotChild).toHaveBeenCalledWith({ requestId: 'q1', child: { pilot: 'Checkout plan' } });
+    expect(api.chat.answerPilotChild).toHaveBeenCalledWith({ requestId: 'q1', child: { pilot: 'Checkout plan', pilotTab: 't-pilot' } });
     api.chat.onPilotReport.mock.calls[0][0]({ tabId: 't-12', report: REPORT });
     expect(getTerminal(1).pilotReports).toHaveLength(1);
   });
@@ -216,7 +216,7 @@ describe('a session that owes its pilot a word', () => {
 
   test('main hears whether it owes one, and whether something will wake it', () => {
     Reports.owe(2);
-    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', owes: true });
+    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', pilotTab: 't-pilot', owes: true });
     const wakers = [
       { pendingPermission: { requestId: 'r1' } },
       { backgroundTasks: 1 },
@@ -226,13 +226,13 @@ describe('a session that owes its pilot a word', () => {
     ];
     for (const waker of wakers) {
       updateTerminal(2, waker);
-      expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', owes: true, woken: true });
+      expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', pilotTab: 't-pilot', owes: true, woken: true });
       updateTerminal(2, { pendingPermission: null, backgroundTasks: 0, wait: null, crons: [], onHold: null });
     }
-    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', owes: true });
+    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', pilotTab: 't-pilot', owes: true });
     // Only a member of the topic: one outside it, naming the topic, owes its pilot nothing.
     Reports.owe(3);
-    expect(Reports.answerFor('t-loose', { topic: 'checkout' })).toEqual({ pilot: 'Checkout plan' });
+    expect(Reports.answerFor('t-loose', { topic: 'checkout' })).toEqual({ pilot: 'Checkout plan', pilotTab: 't-pilot' });
     // No pilot (the default): nothing to owe, nothing said.
     TM.pilotOf.mockReturnValue(null);
     expect(Reports.answerFor('t-12')).toBeNull();
@@ -282,10 +282,10 @@ describe('a session that owes its pilot a word', () => {
     // A session waiting on sessions of its own was sent back at every turn end.
     Reports.owe(2);
     terminalsState.get().terminals.set(5, { project, mode: 'chat', name: 'Helper', tabId: 't-help', openedBy: 't-12', status: 'working' });
-    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', owes: true, woken: true });
+    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', pilotTab: 't-pilot', owes: true, woken: true });
     // At rest, it will send nothing more on its own.
     updateTerminal(5, { status: 'ready' });
-    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', owes: true });
+    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', pilotTab: 't-pilot', owes: true });
     // A prompt open, or a background task, is still at work.
     updateTerminal(5, { backgroundTasks: 1 });
     expect(Reports.answerFor('t-12')).toMatchObject({ woken: true });
@@ -293,7 +293,7 @@ describe('a session that owes its pilot a word', () => {
     expect(Reports.answerFor('t-12')).toMatchObject({ woken: true });
     // One another session opened says nothing about this one.
     updateTerminal(5, { briefedBy: 't-relaunched' });
-    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', owes: true });
+    expect(Reports.answerFor('t-12')).toEqual({ pilot: 'Checkout plan', pilotTab: 't-pilot', owes: true });
   });
 
   test('its pilot stopping settles every session of the topic', () => {

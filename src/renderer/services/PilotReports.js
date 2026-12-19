@@ -48,10 +48,14 @@
  * second pilot the user never chose, and a question about the plan does not
  * stop at a session that cannot answer it. Once the topic's pilot gives the
  * session work of its own, the end of it goes to the topic's pilot too
- * (`yielded`, topics.js ledByAfterMessage). A lead that closed or left the
- * topic hands its sessions back to the topic's pilot, and in a topic without
- * a pilot nobody leads anybody. What a lead is sent says it is one
- * (`toLead`, messageFor): the topic's plan is not its to hold.
+ * (`yielded`, topics.js ledByAfterMessage). Its lead is still told then
+ * (tellLead): any message from the topic's pilot yields, an acknowledgement
+ * or a "stand by" as much as a brief, since telling them apart would be a
+ * guess on the pilot's wording, and a lead that heard nothing waited on its
+ * session for good and never reported its own part. A lead that closed or
+ * left the topic hands its sessions back to the topic's pilot, and in a
+ * topic without a pilot nobody leads anybody. What a lead is sent says it is
+ * one (`toLead`, messageFor): the topic's plan is not its to hold.
  *
  * A report whose pilot left meanwhile stays on the session that made it, as a
  * card, where the user still meets it.
@@ -101,7 +105,7 @@ const { t } = require('../i18n');
 const { formatReport } = require('../ui/components/chat/relayedReports');
 const { parseMessages } = require('../ui/components/chat/sessionMessages');
 const { makeHold } = require('../ui/components/terminal/sessionHold');
-const { reportsToLead } = require('../ui/components/terminal/topics');
+const { reportsToLead, leadOf } = require('../ui/components/terminal/topics');
 
 const api = () => window.electron_api;
 const TM = () => require('../ui/components/TerminalManager');
@@ -225,9 +229,10 @@ function wakesItself(td) {
 }
 
 /**
- * Main's question, for the tab its stable id names: `{ pilot }` (the name of
- * the pilot its report of `kind` goes to, pilotFor), or null when it has none
- * to report to.
+ * Main's question, for the tab its stable id names: `{ pilot, pilotTab }`
+ * (the name and the tab id of the pilot its report of `kind` goes to,
+ * pilotFor), or null when it has none to report to. The tab id lets main
+ * tell when the one a session waits on is gone (main/services/PilotGuard.js).
  *
  * A session of the topic also says whether it owes its pilot a word
  * (`owes`) and whether something will wake it (`woken`): main sends a turn
@@ -243,6 +248,7 @@ function answerFor(tabId, { topic = null, kind = null } = {}) {
   const own = !!td?.topic?.id;
   return {
     pilot: child.pilotTd.name || '',
+    ...(child.pilotTd.tabId ? { pilotTab: child.pilotTd.tabId } : {}),
     ...(own && td.owesPilotSince ? { owes: true } : {}),
     ...(own && wakesItself(td) ? { woken: true } : {}),
   };
@@ -335,6 +341,54 @@ function toast(opts) {
 const firstLine = (entry) => entry.title || entry.details.split('\n')[0].slice(0, 120);
 
 /**
+ * A done, ready or question entry into a pilot's conversation: sent at once
+ * (queued behind its turn if it is working), or held on its card while it
+ * waits on the user (releaseHeld sends it then). 'sent', 'held', or null
+ * when its chat could not take it (gone since, or not mounted yet).
+ */
+function sendStraight(targetId, target, entry) {
+  if (waitsOnUser(target)) {
+    terminals().updateTerminal(targetId, { pilotReports: withReport(target.pilotReports, { ...entry, held: true }) });
+    save();
+    return 'held';
+  }
+  const res = TM().sendToTab(target.tabId, messageFor(entry), { background: true });
+  return res?.ok ? 'sent' : null;
+}
+
+/**
+ * A session's done or ready that went to the topic's pilot because the pilot
+ * wrote to it after its lead (`yielded`, topics.js ledByAfterMessage): its
+ * lead, still open and leading it, hears it too. The rule is structural, not
+ * a reading of what the pilot wrote: the lead briefed the session and waits
+ * on it, so whoever else hears its end, the lead does as well. Before this, a
+ * pilot's "stand by" took the session away from its lead, which was never
+ * told, rested with its session's work unheard of, and never reported its
+ * own part (#356). Told as a copy (`reportedTo`, messageFor): the topic's
+ * pilot takes the next step, the lead only checks it against its brief. No
+ * toast: the user was told once, about the report itself.
+ */
+function tellLead(found, targetId, entry) {
+  if (!TO_LEAD.has(entry.kind)) return;
+  const { getTerminal, updateTerminal, terminalsState } = terminals();
+  const leadId = leadOf(terminalsState.get().terminals, found.id);
+  if (leadId == null || String(leadId) === String(targetId)) return;
+  const lead = getTerminal(leadId);
+  if (!lead?.tabId) return;
+  const copy = {
+    ...entry,
+    id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    toLead: true,
+    reportedTo: getTerminal(targetId)?.name || '',
+  };
+  // Its chat not mounted yet: a card, as for any report that could not go.
+  if (!sendStraight(leadId, lead, copy)) {
+    updateTerminal(leadId, { pilotReports: withReport(lead.pilotReports, copy) });
+    save();
+  }
+}
+
+/**
  * A report from main, filed on the pilot of the session that made it.
  * @returns {{ targetId: any, entry: Object, sent?: true, held?: true }|null}
  */
@@ -381,13 +435,9 @@ function deliver({ tabId, report } = {}) {
   // and a question go the same way: the pilot acts on them, and nobody needs
   // to decide anything first.
   if (STRAIGHT.has(kind) && child && target?.tabId) {
-    const held = waitsOnUser(target);
-    const res = held ? null : TM().sendToTab(target.tabId, messageFor(entry), { background: true });
-    if (held) {
-      updateTerminal(targetId, { pilotReports: withReport(target.pilotReports, { ...entry, held: true }) });
-      save();
-    }
-    if (held || res?.ok) {
+    const res = sendStraight(targetId, target, entry);
+    if (res) {
+      tellLead(found, targetId, entry);
       toast({
         type: 'info',
         title: t(`pilotReports.toast.${kind}`, { session: entry.from.name, pilot: target.name || '' }),
@@ -395,13 +445,15 @@ function deliver({ tabId, report } = {}) {
         action: t('pilotReports.show'),
         onAction: () => show(targetId),
       });
-      return held ? { targetId, entry, held: true } : { targetId, entry, sent: true };
+      return { targetId, entry, [res]: true };
     }
   }
   // Found work, which waits on the user, or a report whose pilot could not
   // take it (gone since, or its chat not mounted yet): a card.
   updateTerminal(targetId, { pilotReports: withReport(target?.pilotReports, entry) });
   save();
+  // A done or ready its pilot could not take now still reaches its lead.
+  if (STRAIGHT.has(kind) && child) tellLead(found, targetId, entry);
   // Where its ticket would go, asked now: by the user's click the answer is in.
   if (kind === 'report') ask(entry);
   toast({
@@ -460,7 +512,15 @@ function messageFor(entry, { ticket = false } = {}) {
   if (entry.prs?.length) lines.push(`PR: ${entry.prs.join(' ')}`);
   if (entry.proof) lines.push(`Proof: ${entry.proof}`);
   if (entry.details) lines.push(entry.details);
-  if (entry.kind === 'done' && entry.toLead) {
+  const elsewhere = entry.toLead && entry.reportedTo != null;
+  const pilotName = entry.reportedTo ? ` (${entry.reportedTo})` : '';
+  if (entry.kind === 'done' && elsewhere) {
+    // A copy: the topic's pilot heard it first and takes the topic's next
+    // step (tellLead). The lead is not to start that step a second time.
+    lines.push(`It reported this to the topic's pilot${pilotName}, which gave it work after your brief and takes the next step. Check it against the brief you gave it, and report your own part to your pilot once it is all in. Its full account (checks, review, logs) stays in its tab.`);
+  } else if (entry.kind === 'ready' && elsewhere) {
+    lines.push(`It waits on the topic's pilot${pilotName}, which gave it work after your brief and takes it from there: do not review, merge or send it its next step yourself. Check it against the brief you gave it, and report your own part to your pilot once it is all in. Its full account stays in its tab.`);
+  } else if (entry.kind === 'done' && entry.toLead) {
     // To the session that briefed it, which holds no plan of the topic's: it
     // carries on with its own part, and reports that to its own pilot.
     lines.push('Check it against the brief you gave it and send it its next step if it has one; report your own part to your pilot once it is all in. Its full account (checks, review, logs) stays in its tab.');

@@ -176,7 +176,7 @@ describe('what a lead sends the sessions it leads (chat/sessionMessages.js)', ()
   const senderOf = (from, to) => parseMessages(messageForTab('Next step', { to: at(to), from: at(from), fromTabId: `t-${from}`, terminals: terminals() }))[0];
 
   test("is its pilot's word to the sessions it leads, another session's to the rest", () => {
-    expect(senderOf(2, 3)).toEqual({ from: 'Design pass', tab: 't-2', body: 'Next step', pilot: true });
+    expect(senderOf(2, 3)).toEqual({ from: 'Design pass', tab: 't-2', body: 'Next step', pilot: true, lead: true });
     expect(senderOf(2, 4)).not.toHaveProperty('pilot');
     // The topic's pilot still pilots every session of its topic.
     expect(senderOf(1, 3).pilot).toBe(true);
@@ -188,6 +188,19 @@ describe('what a lead sends the sessions it leads (chat/sessionMessages.js)', ()
     expect(senderOf(2, 3)).not.toHaveProperty('pilot');
   });
 
+  test('the chat labels it as the session that opened it, not as the topic pilot', () => {
+    const { messagesHtml } = require('../../src/renderer/ui/components/chat/sessionMessages');
+    const html = (from) => messagesHtml(parseMessages(messageForTab('Next step', { to: at(3), from: at(from), fromTabId: `t-${from}`, terminals: terminals() })), {
+      escapeHtml: (s) => String(s), renderMarkdown: (s) => s, t: (k) => k,
+    });
+    expect(html(2)).toContain('sessionMessages.fromLead');
+    expect(html(2)).not.toContain('sessionMessages.fromPilot');
+    expect(html(1)).toContain('sessionMessages.fromPilot');
+    // A lead's frame is still a pilot's frame for what reads it.
+    expect(messageForTab('Go', { to: at(3), from: at(2), fromTabId: 't-2', terminals: terminals() })).toMatch(/^<session-message sender="pilot" lead="true" from="Design pass"/);
+    expect(senderOf(1, 3)).not.toHaveProperty('lead');
+  });
+
   test('without the open tabs, only the topic pilot is told apart, as before', () => {
     expect(parseMessages(messageForTab('Go', { to: at(3), from: at(2), fromTabId: 't-2' }))[0]).not.toHaveProperty('pilot');
     expect(parseMessages(messageForTab('Go', { to: at(3), from: at(1), fromTabId: 't-1' }))[0].pilot).toBe(true);
@@ -196,14 +209,14 @@ describe('what a lead sends the sessions it leads (chat/sessionMessages.js)', ()
 
 describe('reports (services/PilotReports.js)', () => {
   test('a session tells the session that leads it when its work lands or waits on it, the topic pilot the rest', () => {
-    expect(Reports.answerFor('t-3', { kind: 'done' })).toEqual({ pilot: 'Design pass' });
-    expect(Reports.answerFor('t-3', { kind: 'ready' })).toEqual({ pilot: 'Design pass' });
-    expect(Reports.answerFor('t-3', { kind: 'question' })).toEqual({ pilot: 'Checkout plan' });
-    expect(Reports.answerFor('t-3', { kind: 'report' })).toEqual({ pilot: 'Checkout plan' });
+    expect(Reports.answerFor('t-3', { kind: 'done' })).toEqual({ pilot: 'Design pass', pilotTab: 't-2' });
+    expect(Reports.answerFor('t-3', { kind: 'ready' })).toEqual({ pilot: 'Design pass', pilotTab: 't-2' });
+    expect(Reports.answerFor('t-3', { kind: 'question' })).toEqual({ pilot: 'Checkout plan', pilotTab: 't-1' });
+    expect(Reports.answerFor('t-3', { kind: 'report' })).toEqual({ pilot: 'Checkout plan', pilotTab: 't-1' });
     // Without a kind (whether it owes a word): the one that hears its done.
-    expect(Reports.answerFor('t-3')).toEqual({ pilot: 'Design pass' });
-    expect(Reports.answerFor('t-4', { kind: 'done' })).toEqual({ pilot: 'Checkout plan' });
-    expect(Reports.answerFor('t-2')).toEqual({ pilot: 'Checkout plan' });
+    expect(Reports.answerFor('t-3')).toEqual({ pilot: 'Design pass', pilotTab: 't-2' });
+    expect(Reports.answerFor('t-4', { kind: 'done' })).toEqual({ pilot: 'Checkout plan', pilotTab: 't-1' });
+    expect(Reports.answerFor('t-2')).toEqual({ pilot: 'Checkout plan', pilotTab: 't-1' });
     expect(Reports.answerFor('t-1')).toBeNull();
   });
 
@@ -248,15 +261,82 @@ describe('reports (services/PilotReports.js)', () => {
 
   test('once the topic pilot gave it work, the end of that goes to the topic pilot', () => {
     seed([pilot(), design(), mockup({ ledBy: { ...DESIGN_LEAD, yielded: true } })]);
-    expect(Reports.answerFor('t-3', { kind: 'done' })).toEqual({ pilot: 'Checkout plan' });
+    expect(Reports.answerFor('t-3', { kind: 'done' })).toEqual({ pilot: 'Checkout plan', pilotTab: 't-1' });
     Reports.deliver({ tabId: 't-3', report: { kind: 'done', title: 'Flaky case fixed', details: '' } });
     expect(TM.sendToTab.mock.calls[0][0]).toBe('t-1');
     expect(TM.sendToTab.mock.calls[0][1]).toMatch(/topic's plan/);
   });
 
+  test("the topic pilot writing anything at all, then its done: the pilot hears it, and its lead is told too", () => {
+    // The lead opened it; the topic's pilot only said "stand by", which takes
+    // the end of its work over (no question was waiting on that message).
+    const update = topics.ledByAfterMessage(getTerminal(1), getTerminal(3));
+    expect(update).toEqual({ ...DESIGN_LEAD, yielded: true });
+    terminalsState.set({ ...terminalsState.get(), terminals: new Map([...terminals()].map(([id, td]) => [id, id === 3 ? { ...td, ledBy: update } : td])) });
+
+    const res = Reports.deliver({ tabId: 't-3', report: { kind: 'done', title: 'Mockups 1/2 merged', details: '' } });
+    expect(res).toMatchObject({ targetId: 1, sent: true });
+    expect(TM.sendToTab.mock.calls.map((c) => c[0])).toEqual(['t-1', 't-2']);
+    expect(TM.sendToTab.mock.calls[0][1]).toMatch(/topic's plan/);
+    // The lead's copy: what came of the work it briefed, and that the pilot
+    // takes the next step, so it does not start that step too.
+    const copy = TM.sendToTab.mock.calls[1][1];
+    expect(parseReports(copy)[0]).toMatchObject({ kind: 'done', from: 'Mockups 1/2', title: 'Mockups 1/2 merged' });
+    expect(copy).toMatch(/It reported this to the topic's pilot \(Checkout plan\), which gave it work after your brief and takes the next step/);
+    expect(copy).toMatch(/report your own part to your pilot once it is all in/);
+    expect(TM.sendToTab.mock.calls[1][2]).toEqual({ background: true });
+    // One toast, about the report itself.
+    expect(require('../../src/renderer/ui/components/Toast').showToast).toHaveBeenCalledTimes(1);
+  });
+
+  test("its ready, taken over by the topic pilot, tells its lead not to act on it", () => {
+    seed([pilot(), design(), mockup({ ledBy: { ...DESIGN_LEAD, yielded: true } })]);
+    Reports.deliver({ tabId: 't-3', report: { kind: 'ready', title: 'PR open, green', details: '' } });
+    expect(TM.sendToTab.mock.calls.map((c) => c[0])).toEqual(['t-1', 't-2']);
+    expect(TM.sendToTab.mock.calls[1][1]).toMatch(/It waits on the topic's pilot \(Checkout plan\).*do not review, merge or send it its next step yourself/);
+  });
+
+  test("its lead's copy waits on the lead's card while the lead waits on the user, like any report", () => {
+    seed([pilot(), design({ pendingPermission: { tool: 'AskUserQuestion' } }), mockup({ ledBy: { ...DESIGN_LEAD, yielded: true } })]);
+    Reports.deliver({ tabId: 't-3', report: { kind: 'done', title: 'Flaky case fixed', details: '' } });
+    expect(TM.sendToTab.mock.calls.map((c) => c[0])).toEqual(['t-1']);
+    const held = getTerminal(2).pilotReports;
+    expect(held).toHaveLength(1);
+    expect(held[0]).toMatchObject({ kind: 'done', held: true, toLead: true, reportedTo: 'Checkout plan' });
+    // Released once its prompt is settled, with the copy's wording.
+    terminalsState.set({ ...terminalsState.get(), terminals: new Map([...terminals()].map(([id, td]) => [id, id === 2 ? { ...td, pendingPermission: null } : td])) });
+    Reports.releaseHeld();
+    expect(TM.sendToTab.mock.calls.at(-1)[0]).toBe('t-2');
+    expect(TM.sendToTab.mock.calls.at(-1)[1]).toMatch(/It reported this to the topic's pilot \(Checkout plan\)/);
+  });
+
+  test("its lead is told even when the topic pilot's chat could not take the report now (a card there)", () => {
+    seed([pilot(), design(), mockup({ ledBy: { ...DESIGN_LEAD, yielded: true } })]);
+    TM.sendToTab.mockImplementation((tabId) => ({ ok: tabId !== 't-1' }));
+    Reports.deliver({ tabId: 't-3', report: { kind: 'done', title: 'Flaky case fixed', details: '' } });
+    expect(getTerminal(1).pilotReports).toEqual([expect.objectContaining({ kind: 'done', title: 'Flaky case fixed' })]);
+    expect(TM.sendToTab.mock.calls.map((c) => c[0])).toEqual(['t-1', 't-2']);
+  });
+
+  test("no copy for its question or found work, nor once its lead closed, nor when its lead heard it already", () => {
+    seed([pilot(), design(), mockup({ ledBy: { ...DESIGN_LEAD, yielded: true } })]);
+    Reports.deliver({ tabId: 't-3', report: { kind: 'question', title: 'Draw the share page first?', details: 'x' } });
+    Reports.deliver({ tabId: 't-3', report: { kind: 'report', title: 'Contrast too low', details: 'x' } });
+    expect(TM.sendToTab.mock.calls.map((c) => c[0])).toEqual(['t-1']);
+    expect(getTerminal(2).pilotReports).toBeUndefined();
+    TM.sendToTab.mockClear();
+    seed([pilot(), mockup({ ledBy: { ...DESIGN_LEAD, yielded: true } })]);
+    Reports.deliver({ tabId: 't-3', report: { kind: 'done', title: 'Done', details: '' } });
+    expect(TM.sendToTab.mock.calls.map((c) => c[0])).toEqual(['t-1']);
+    TM.sendToTab.mockClear();
+    seed();
+    Reports.deliver({ tabId: 't-3', report: { kind: 'done', title: 'Done', details: '' } });
+    expect(TM.sendToTab.mock.calls.map((c) => c[0])).toEqual(['t-2']);
+  });
+
   test('once its lead closed, the topic pilot hears from it', () => {
     seed([pilot(), mockup()]);
-    expect(Reports.answerFor('t-3')).toEqual({ pilot: 'Checkout plan' });
+    expect(Reports.answerFor('t-3')).toEqual({ pilot: 'Checkout plan', pilotTab: 't-1' });
     Reports.deliver({ tabId: 't-3', report: { kind: 'ready', title: 'PR open, green', details: '' } });
     expect(TM.sendToTab.mock.calls[0][0]).toBe('t-1');
   });

@@ -1317,8 +1317,9 @@ class ChatService {
    * outside any topic, the pilot of the open topic named `topic`. Answered by `resolveChildQuery`; a renderer that
    * does not answer in time is a "no", so a hook never holds a session up.
    * A session of the topic also says whether it owes its pilot a word and
-   * whether something will wake it (PilotGuard.owesReport).
-   * @returns {Promise<{ pilot: string, owes?: true, woken?: true }|null>}
+   * whether something will wake it (PilotGuard.owesReport). `pilotTab`: the
+   * tab id of that pilot, so a hold on it is lifted once it is gone.
+   * @returns {Promise<{ pilot: string, pilotTab?: string, owes?: true, woken?: true }|null>}
    */
   _askChild(tabId, { timeoutMs = 3000, topic = null, kind = null } = {}) {
     if (!this.mainWindow || this.mainWindow.isDestroyed?.()) return Promise.resolve(null);
@@ -1334,6 +1335,7 @@ class ChatService {
         resolve(child && typeof child === 'object'
           ? {
             pilot: String(child.pilot || ''),
+            ...(typeof child.pilotTab === 'string' && child.pilotTab ? { pilotTab: child.pilotTab } : {}),
             ...(child.owes === true ? { owes: true } : {}),
             ...(child.woken === true ? { woken: true } : {}),
           }

@@ -150,6 +150,9 @@ test('the answer says whether the session owes its pilot a word, and whether som
   };
   expect(await ask({ pilot: 'Checkout plan', owes: true, woken: true })).toEqual({ pilot: 'Checkout plan', owes: true, woken: true });
   expect(await ask({ pilot: 'Checkout plan', owes: 'yes', woken: 1 })).toEqual({ pilot: 'Checkout plan' });
+  // The pilot's tab id, so a hold on it goes once it is gone: a string or nothing.
+  expect(await ask({ pilot: 'Design pass', pilotTab: 't-2' })).toEqual({ pilot: 'Design pass', pilotTab: 't-2' });
+  expect(await ask({ pilot: 'Design pass', pilotTab: 2 })).toEqual({ pilot: 'Design pass' });
 });
 
 test('a report naming a topic: the name goes to the renderer with the question', async () => {
