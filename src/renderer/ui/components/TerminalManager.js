@@ -1168,7 +1168,10 @@ class TerminalManager extends BaseComponent {
       document.querySelectorAll('.terminal-tab.drag-over-left, .terminal-tab.drag-over-right').forEach(t => {
         t.classList.remove('drag-over-left', 'drag-over-right');
       });
-      // The drop redrew the bar mid-drag, when topic rows are not sorted.
+      // The drop redrew the bar mid-drag, when topic rows are not sorted. A
+      // tab the user placed is ranked by what it needs now, not by what it
+      // needed before they read or answered it.
+      self._rowHold?.ranks.delete(tab.dataset.id);
       self._sortTopicRows();
     });
 
@@ -1867,11 +1870,15 @@ class TerminalManager extends BaseComponent {
    * (the ring), then the rest. So an open topic starts with what needs the
    * user.
    *
-   * Each tier keeps the order it was in: a session that starts waiting goes
-   * to the front, one the user has answered or read falls back behind those
-   * still in its old tier. Not while a tab is dragged, which the tab's
-   * dragend makes up for: a waiting session dropped among the others goes
-   * back to the front.
+   * Each tier keeps the order it was in, and a session that starts waiting,
+   * or finishes a turn, goes up to the front of its new tier. In the row on
+   * screen nothing goes back down: a session the user has just read or
+   * answered keeps its place, so clicking a tab never moves it from under the
+   * pointer (_rowHold). The row settles once the user is on another topic,
+   * out of sight, and they find it sorted when they come back. Not while a
+   * tab is dragged, which the tab's dragend makes up for: a waiting session
+   * dropped among the others goes back to the front, and one the user placed
+   * after reading it stays where they put it.
    *
    * Runs on every change to the tabs, so it reads first and moves nothing
    * when the order already holds, which is nearly always. When it does move
@@ -1893,16 +1900,39 @@ class TerminalManager extends BaseComponent {
       if (!byTopic.has(topic.id)) byTopic.set(topic.id, []);
       byTopic.get(topic.id).push({ tab, td, pinned: tab.classList.contains('pinned-tab') });
     }
+    // The row on screen ranks each session by the most pressing state it has
+    // shown since the user opened that topic: going up is immediate, coming
+    // back down waits for the user to leave. A new topic on screen starts
+    // from what each session needs now, which sorts it in full.
+    const shown = this._shownTopicKey();
+    if (!this._rowHold || this._rowHold.topicKey !== shown) this._rowHold = { topicKey: shown, ranks: new Map() };
+    const held = this._rowHold.ranks;
+    const kept = new Map();
     const reorders = [];
-    for (const members of byTopic.values()) {
+    for (const [topicId, members] of byTopic) {
+      const onScreen = topicId === shown;
+      const rowRank = (m) => {
+        const now = tabTopics.topicRowRank(m.td);
+        if (!onScreen) return now;
+        const before = held.get(m.tab.dataset.id);
+        const rank = before == null ? now : Math.min(before, now);
+        kept.set(m.tab.dataset.id, rank);
+        return rank;
+      };
       // A stable sort: the pilot ahead of every tier, then the pinned tabs,
       // then each tier in bar order.
-      const rankOf = (m) => (m.td?.topicRole === 'pilot' ? -2 : m.pinned ? -1 : tabTopics.topicRowRank(m.td));
+      const rankOf = (m) => {
+        const rank = rowRank(m);
+        return m.td?.topicRole === 'pilot' ? -2 : m.pinned ? -1 : rank;
+      };
       const want = members.map((m, i) => ({ m, i, rank: rankOf(m) }))
         .sort((a, b) => a.rank - b.rank || a.i - b.i)
         .map(x => x.m);
       if (!want.every((m, i) => m === members[i])) reorders.push({ members, want });
     }
+    // Only the row's current sessions: a closed tab, or one moved to another
+    // topic, is forgotten.
+    this._rowHold.ranks = kept;
     if (!reorders.length) return false;
     return this._strip.keepInPlace(() => {
       let moved = false;
@@ -2051,6 +2081,21 @@ class TerminalManager extends BaseComponent {
   /** The open topic: the one the active tab belongs to, if any. */
   _openTopicId() {
     return tabTopics.normalizeTopic(getTerminal(getActiveTerminal())?.topic)?.id || null;
+  }
+
+  /**
+   * Whose row the sessions bar shows, for _sortTopicRows, which runs before
+   * _refreshTopicGroups settles it: the active tab's topic, or NO_TOPIC. An
+   * active tab pinned outside any topic leaves the group that was open on
+   * screen, as _refreshTopicGroups does.
+   * @returns {string}
+   */
+  _shownTopicKey() {
+    const topicId = this._openTopicId();
+    if (topicId) return topicId;
+    const active = getActiveTerminal();
+    const el = active == null ? null : document.querySelector(`#terminals-tabs .terminal-tab[data-id="${active}"]`);
+    return el?.classList.contains('pinned-tab') && this._openGroupKey ? this._openGroupKey : NO_TOPIC;
   }
 
   /** The topic the sessions bar shows, for the + menu: `{ id, name, color }` or null. */
