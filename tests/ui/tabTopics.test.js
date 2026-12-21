@@ -1099,6 +1099,91 @@ describe('TerminalManager tab topics', () => {
       expect(bar()).toEqual(['[Auth]', 't4', 't1', 't2', 't3']);
       expect(manager._sortTopicRows()).toBe(false); // nothing left to move
     });
+
+    describe('on screen, a session only ever goes up', () => {
+      /** Auth (t1 its pilot, t2 to t4) on screen, Billing (t5) beside it. */
+      const seedShown = () => {
+        seedTopic();
+        manager.setTopicPilot('t1');
+        seedTab('t5', { mode: 'chat' }); manager.setTabTopic('t5', B);
+        manager.setActiveTerminal('t1');
+      };
+
+      test('read or answered, it keeps its place; the row settles once the user is on another topic', async () => {
+        seedShown();
+        state.updateTerminal('t3', { attention: 'result' });
+        state.updateTerminal('t4', { attention: 'result' });
+        await frame();
+        expect(bar()).toEqual(['[Auth]', 't1', 't3', 't4', 't2', '[Billing]', 't5']);
+        // The user opens t3 to read it: it stays put, t4 does not jump ahead.
+        manager.setActiveTerminal('t3');
+        state.updateTerminal('t3', { attention: null });
+        await frame();
+        expect(bar()).toEqual(['[Auth]', 't1', 't3', 't4', 't2', '[Billing]', 't5']);
+        // Going up still happens at once.
+        state.updateTerminal('t2', ask);
+        await frame();
+        expect(bar()).toEqual(['[Auth]', 't1', 't2', 't3', 't4', '[Billing]', 't5']);
+        // Answered, it stays where it is too.
+        manager.setActiveTerminal('t2');
+        state.updateTerminal('t2', { pendingPermission: null, status: 'working' });
+        await frame();
+        expect(bar()).toEqual(['[Auth]', 't1', 't2', 't3', 't4', '[Billing]', 't5']);
+        expect(manager._sortTopicRows()).toBe(false);
+        // On Billing, out of sight, Auth's row sorts: t4 is still unread.
+        manager.setActiveTerminal('t5');
+        await frame();
+        expect(bar()).toEqual(['[Auth]', 't1', 't4', 't2', 't3', '[Billing]', 't5']);
+        // Back on Auth, it is found sorted and stays so.
+        manager.setActiveTerminal('t1');
+        await frame();
+        expect(bar()).toEqual(['[Auth]', 't1', 't4', 't2', 't3', '[Billing]', 't5']);
+      });
+
+      test('the topic hidden behind another sorts as soon as a session is read', async () => {
+        seedShown();
+        manager.setActiveTerminal('t5');
+        state.updateTerminal('t3', { attention: 'result' });
+        state.updateTerminal('t4', { attention: 'result' });
+        await frame();
+        expect(bar()).toEqual(['[Auth]', 't1', 't3', 't4', 't2', '[Billing]', 't5']);
+        state.updateTerminal('t3', { attention: null });
+        await frame();
+        expect(bar()).toEqual(['[Auth]', 't1', 't4', 't3', 't2', '[Billing]', 't5']);
+      });
+
+      test('a pinned tab outside any topic keeps the open row on screen, so it holds', async () => {
+        seedShown();
+        seedTab('t0', { mode: 'chat' });
+        manager.setTabPinned('t0', true);
+        state.updateTerminal('t3', { attention: 'result' });
+        state.updateTerminal('t4', { attention: 'result' });
+        await frame();
+        manager.setActiveTerminal('t0');
+        expect(chips()).toEqual(['Auth*', 'Billing']);
+        state.updateTerminal('t3', { attention: null });
+        await frame();
+        expect(bar()).toEqual(['t0', '[Auth]', 't1', 't3', 't4', 't2', '[Billing]', 't5']);
+      });
+
+      test('a tab the user drags after reading it stays where they drop it', async () => {
+        seedShown();
+        manager._setupTabDragDrop(tabEl('t3'));
+        state.updateTerminal('t3', ask);
+        await frame();
+        expect(bar()).toEqual(['[Auth]', 't1', 't3', 't2', 't4', '[Billing]', 't5']);
+        state.updateTerminal('t3', { pendingPermission: null, status: 'working' });
+        await frame();
+        expect(bar()).toEqual(['[Auth]', 't1', 't3', 't2', 't4', '[Billing]', 't5']);
+        // Dropped after t4, the way the drop handler leaves the DOM.
+        const start = new Event('dragstart');
+        start.dataTransfer = { setData() {}, effectAllowed: '' };
+        tabEl('t3').dispatchEvent(start);
+        tabEl('t4').after(tabEl('t3'));
+        tabEl('t3').dispatchEvent(new Event('dragend'));
+        expect(bar()).toEqual(['[Auth]', 't1', 't2', 't4', 't3', '[Billing]', 't5']);
+      });
+    });
   });
 
   describe('a session pinned in a topic', () => {
