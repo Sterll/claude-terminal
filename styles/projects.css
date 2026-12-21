@@ -324,6 +324,65 @@ body:not([data-active-tab="claude"]) .project-bar-tools {
   display: none;
 }
 
+/* The projects come first: the tools take what the tabs leave and get denser
+   until they fit (src/renderer/ui/projectBarFit.js picks the level). They used
+   to overflow to the left instead, painted over the project tabs. */
+.project-bar-tools .terminals-filter {
+  justify-content: safe flex-end;
+}
+
+/* 1. Labels dropped: each button keeps its icon and its tooltip. */
+body:not(.ct-layout-focus) .project-bar-tools.tools-compact :is(.filter-btn-changes, .filter-actions-btn) > span[data-i18n] {
+  display: none;
+}
+
+body:not(.ct-layout-focus) .project-bar-tools.tools-compact :is(.filter-btn-changes, .filter-actions-btn) {
+  padding-left: 7px;
+  padding-right: 7px;
+}
+
+body:not(.ct-layout-focus) .project-bar-tools.tools-compact #filter-branch-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 2. Arrows dropped, the branch cut shorter, tighter gaps. */
+body:not(.ct-layout-focus) .project-bar-tools.tools-minimal .terminals-filter,
+body:not(.ct-layout-focus) .project-bar-tools.tools-minimal .filter-git-actions {
+  gap: 4px;
+}
+
+body:not(.ct-layout-focus) .project-bar-tools.tools-minimal :is(.actions-arrow, .branch-arrow) {
+  display: none;
+}
+
+body:not(.ct-layout-focus) .project-bar-tools.tools-minimal #filter-branch-name {
+  max-width: 64px;
+}
+
+/* 3. Still too wide: the tools keep their minimal width and the tabs give way,
+   scrolling under a fade on the side that hides some. */
+.project-bar > .project-bar-tools.tools-starved {
+  flex: 0 0 auto;
+}
+
+.project-tabs.overflow-end {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.project-tabs.overflow-start {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent);
+}
+
+.project-tabs.overflow-start.overflow-end {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}
+
 /* ========== PROJECTS POPOVER ==========
    The full project tree on demand (search, folders, drag & drop, per-project
    menus) instead of in permanent screen space.

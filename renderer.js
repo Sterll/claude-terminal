@@ -3793,6 +3793,10 @@ ProjectBar.initProjectBar({
   getTerminalStatsForProject: TerminalManager.getTerminalStatsForProject,
 });
 
+// The project tabs and the git tools share that row: keep the tools fitted to
+// what the tabs leave instead of letting them overflow over the tabs.
+require('./src/renderer/ui/projectBarFit').initProjectBarFit();
+
 /**
  * Show the all-projects view of whichever screen is up. Two navigations reach
  * this: the Overview project tab (tab-bar mode) and the entry at the top of the
