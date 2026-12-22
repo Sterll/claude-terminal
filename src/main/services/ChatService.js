@@ -52,6 +52,31 @@ const isRemotePath = (value) => require('../../shared/remote-path').isRemotePath
 const sshClaudeSpawnLib = () => require('../utils/sshClaudeSpawn');
 
 /**
+ * The SDK's `settingsDelivery` for a query: how its inline `settings` (the
+ * handoff's `autoCompactWindow`, the write boundary) reach the CLI. Set on
+ * every query rather than left to the SDK: unset is deprecated, a future SDK
+ * switches the default, and meanwhile an app that names its CLI
+ * (`pathToClaudeCodeExecutable`, `spawnClaudeCodeProcess`) gets a
+ * DeprecationWarning for it.
+ *
+ * `'initialize'` (over stdin, off the command line) for the bundled CLI,
+ * which is new enough by construction. A remote session runs the host's own
+ * `claude`, whatever version is installed there, so it is decided from the
+ * version the SSH handshake read (`'argv'` when it is too old or unknown).
+ *
+ * `mcpServersDelivery` is left to the SDK's default on purpose: no query here
+ * hands the CLI a stdio, SSE or HTTP server (chat sessions pass no
+ * `mcpServers`, the background helpers an empty map), and the SDK only uses
+ * that delivery when there is one, so an old remote CLI is never asked for it.
+ *
+ * @param {{claudeVersion?: string|null}|null} [remote]  prepareRemoteChat's result
+ * @returns {'initialize'|'argv'}
+ */
+function settingsDeliveryFor(remote = null) {
+  return remote ? sshClaudeSpawnLib().settingsDeliveryFor(remote.claudeVersion) : 'initialize';
+}
+
+/**
  * SDKAssistantMessageError codes that mean *this account* cannot run the turn
  * and another one could. A refusal, an overloaded upstream or a bad request
  * are not on the list: switching accounts would not help.
@@ -274,12 +299,13 @@ function shellLookup(name, isWin) {
  * not better: with no ToolSearch tool left the CLI stops deferring MCP tools
  * and inlines all of them (213k tokens for the same title). Hence no built-in
  * tool *and* no MCP server. Settings sources are left alone, so the user's
- * auth, `env` and hooks apply exactly as before.
+ * auth, `env` and hooks apply exactly as before. Always the bundled CLI, so
+ * its settings delivery is the local one (see settingsDeliveryFor).
  *
  * A fresh object each call: the SDK owns what it is handed.
  */
 function backgroundHaikuOptions() {
-  return { tools: [], mcpServers: {}, strictMcpConfig: true };
+  return { tools: [], mcpServers: {}, strictMcpConfig: true, settingsDelivery: settingsDeliveryFor() };
 }
 
 /**
@@ -1023,6 +1049,7 @@ class ChatService {
         executable: runtime.executable,
         env: runtime.env,
         pathToClaudeCodeExecutable: getSdkCliPath(),
+        settingsDelivery: settingsDeliveryFor(remote),
         systemPrompt: systemPrompt || { type: 'preset', preset: 'claude_code' },
         settingSources: settingSources !== null ? settingSources : ['user', 'project', 'local'],
         // Hands-free sessions restrict the toolset instead of loosening
@@ -1697,6 +1724,7 @@ class ChatService {
         executable: runtime.executable,
         env: runtime.env,
         pathToClaudeCodeExecutable: getSdkCliPath(),
+        settingsDelivery: settingsDeliveryFor(),
         // Nothing runs, so the toolset and prompt only need to be cheap to set
         // up — we abort before a single turn is ever taken. No MCP server
         // either: the catalog does not depend on one, and starting them all
@@ -2697,6 +2725,7 @@ ${stderrLog || ''}`.toLowerCase();
           executable: runtime.executable,
           env: runtime.env,
           pathToClaudeCodeExecutable: getSdkCliPath(),
+          settingsDelivery: settingsDeliveryFor(),
           systemPrompt: { type: 'preset', preset: 'claude_code' },
           model: model || 'sonnet',
           skills: [skillName],
@@ -2832,6 +2861,7 @@ ${stderrLog || ''}`.toLowerCase();
         executable: runtime.executable,
         env: runtime.env,
         pathToClaudeCodeExecutable: getSdkCliPath(),
+        settingsDelivery: settingsDeliveryFor(),
         systemPrompt: systemPrompt || { type: 'preset', preset: 'claude_code' },
         settingSources: ['user', 'project', 'local'],
       };

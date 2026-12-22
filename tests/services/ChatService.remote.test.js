@@ -184,6 +184,8 @@ describe('local sessions are unchanged', () => {
       executable: 'node',
       env: { PATH: '/local/bin', HOME: '/home/local', ANTHROPIC_API_KEY: 'sk-local' },
       pathToClaudeCodeExecutable: '/fake/claude',
+      // The bundled CLI reads inline settings over stdin, off the command line
+      settingsDelivery: 'initialize',
       systemPrompt: { type: 'preset', preset: 'claude_code', append: 'Chrome tools are available.' },
       settingSources: ['user', 'project', 'local'],
       canUseTool: expect.any(Function),
@@ -269,6 +271,14 @@ describe('remote sessions', () => {
     expect(typeof options.spawnClaudeCodeProcess).toBe('function');
     expect(options.cwd).toBe(os.homedir());
     expect(options.cwd).not.toBe(URI);
+  });
+
+  test("inline settings go over stdin only when the host's claude is known to read them there", async () => {
+    // No version from the handshake: the command line, which every version reads
+    expect((await startRemote()).query.mock.calls[0][0].options.settingsDelivery).toBe('argv');
+    expect((await startRemote({ claudeVersion: '2.1.326 (Claude Code)' })).query.mock.calls[0][0].options.settingsDelivery).toBe('argv');
+    expect((await startRemote({ claudeVersion: '2.1.327 (Claude Code)' })).query.mock.calls[0][0].options.settingsDelivery).toBe('initialize');
+    expect((await startRemote({ claudeVersion: '2.1.355 (Claude Code)' })).query.mock.calls[0][0].options.settingsDelivery).toBe('initialize');
   });
 
   test('no Claude in Chrome server, no account overlay, no catalog ingestion', async () => {

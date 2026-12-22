@@ -149,6 +149,12 @@ describe('workflow Claude steps', () => {
     expect(envOf(query)).not.toHaveProperty('CLAUDE_CODE_SUBAGENT_EFFORT');
   });
 
+  test("a step pins how settings reach the bundled CLI rather than leaving the SDK's deprecated default", async () => {
+    const { service, query } = load({ messages: done });
+    await service.runSinglePrompt({ cwd: dir, prompt: 'x' });
+    expect(query.mock.calls[0][0].options.settingsDelivery).toBe('initialize');
+  });
+
   test('the Claude node hands its level to runSinglePrompt, and drops one it does not know', async () => {
     const node = require('../../src/main/workflow-nodes/claude.node.js');
     expect(node.props.subagentEffort).toBe('');

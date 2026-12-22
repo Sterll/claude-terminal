@@ -116,6 +116,8 @@ function expectLean(options) {
   expect(options.strictMcpConfig).toBe(true);
   expect(options.mcpServers).toEqual({});
   expect(options.allowedTools).toEqual([]);
+  // Pinned, never the SDK's deprecated default: always the bundled CLI
+  expect(options.settingsDelivery).toBe('initialize');
   // Left to the CLI default: the user's auth env and hooks still apply.
   expect(options.settingSources).toBeUndefined();
   expect(options.model).toBe('haiku');
@@ -196,6 +198,7 @@ describe('model catalog probe', () => {
     expect(models).toEqual([{ value: 'haiku' }]);
     expect(calls[0].options.strictMcpConfig).toBe(true);
     expect(calls[0].options.mcpServers).toEqual({});
+    expect(calls[0].options.settingsDelivery).toBe('initialize');
   });
 });
 

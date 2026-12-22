@@ -22,6 +22,7 @@ const {
   buildRemoteChatScript,
   createRemoteSpawn,
   checkRemoteCli,
+  settingsDeliveryFor,
   describeSshFailure,
   classifyRemoteChatFailure,
   prepareRemoteChat,
@@ -209,6 +210,26 @@ describe('remote CLI checks', () => {
     expect(checkRemoteCli({ claude: '/usr/bin/claude', claudeVersion: '' }, '2.1.260').warnings).toEqual([]);
   });
 
+  test('inline settings go over stdin only to a CLI known to read them there (2.1.327+)', () => {
+    // As the handshake stores `claude --version`
+    expect(settingsDeliveryFor('2.1.355 (Claude Code)')).toBe('initialize');
+    expect(settingsDeliveryFor('2.1.327 (Claude Code)')).toBe('initialize');
+    expect(settingsDeliveryFor('2.2.0 (Claude Code)')).toBe('initialize');
+    expect(settingsDeliveryFor('3.0.1')).toBe('initialize');
+    // Older: the unknown option would end the session at startup
+    expect(settingsDeliveryFor('2.1.326 (Claude Code)')).toBe('argv');
+    expect(settingsDeliveryFor('2.0.999 (Claude Code)')).toBe('argv');
+    expect(settingsDeliveryFor('1.9.400')).toBe('argv');
+    // Unknown: the handshake read nothing, or nothing that looks like a version
+    for (const unknown of ['', null, undefined, 'claude: command not found', '2.1']) {
+      expect(settingsDeliveryFor(unknown)).toBe('argv');
+    }
+  });
+
+  test('the bundled CLI reads inline settings over stdin', () => {
+    expect(settingsDeliveryFor(bundledCliVersion())).toBe('initialize');
+  });
+
   test('the bundled version is the CLI numbering, not the SDK package one', () => {
     // The SDK's exports map hides ./package.json, so a require() of it always
     // threw and the version warning never fired. The installed SDK must answer.
@@ -284,10 +305,18 @@ describe('prepareRemoteChat', () => {
     const res = await prepareRemoteChat({ cwd: URI, projectId: 'r1' }, d);
     expect(d.resolveTarget).toHaveBeenCalledWith(URI);
     expect(d.connect).not.toHaveBeenCalled();
-    expect(res).toMatchObject({ profileId: 'abcd1234', host: 'yanis@build', remotePath: '/home/yanis/api', claude: CAPS.claude, loginPath: CAPS.path });
+    expect(res).toMatchObject({ profileId: 'abcd1234', host: 'yanis@build', remotePath: '/home/yanis/api', claude: CAPS.claude, loginPath: CAPS.path, claudeVersion: CAPS.claudeVersion });
     expect(res.warnings).toHaveLength(1);
     expect(res.warnings[0].message).toContain('2.1.100');
     expect(res.warnings[0].message).toContain('2.1.260');
+  });
+
+  test('a handshake that read no version gives a null claudeVersion', async () => {
+    const caps = { claude: '/usr/bin/claude', claudeVersion: '' };
+    const d = deps({ ptyLaunch: jest.fn(async () => ({ command: '/usr/bin/ssh', profile: {}, capabilities: caps })) });
+    const res = await prepareRemoteChat({ cwd: URI }, d);
+    expect(res.claudeVersion).toBeNull();
+    expect(settingsDeliveryFor(res.claudeVersion)).toBe('argv');
   });
 
   test('connects a host that is not connected yet', async () => {

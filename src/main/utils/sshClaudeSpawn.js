@@ -202,6 +202,30 @@ function compareVersions(a, b) {
   return 0;
 }
 
+/** The first Claude Code that reads a session's inline settings over stdin. */
+const SETTINGS_OVER_STDIN_MIN = Object.freeze([2, 1, 327]);
+
+/**
+ * How the SDK should hand a session's inline `settings` to a Claude Code of
+ * this version (the SDK's `settingsDelivery`).
+ *
+ * `'initialize'` sends them over stdin once the CLI has started, which keeps
+ * them off a command line every user of the machine can read through `ps`,
+ * and on a remote host that is a shared machine more often than not. A CLI
+ * older than 2.1.327 does not know the flag behind it and exits at startup
+ * with an unknown-option error, so anything not known to be new enough,
+ * including a version the handshake could not read, gets `'argv'`: the
+ * settings then go in one `--settings` flag, as every version reads them.
+ *
+ * @param {string|null|undefined} claudeVersion  as `claude --version` prints it,
+ *   which is what the SSH handshake stores (`"2.1.355 (Claude Code)"`)
+ * @returns {'initialize'|'argv'}
+ */
+function settingsDeliveryFor(claudeVersion) {
+  const version = parseVersion(claudeVersion);
+  return version && compareVersions(version, SETTINGS_OVER_STDIN_MIN) >= 0 ? 'initialize' : 'argv';
+}
+
 /**
  * The Claude Code version the bundled SDK is built against, in the CLI's own
  * numbering (2.1.N). The platform package's version (`getSdkCliVersion`) is
@@ -327,7 +351,7 @@ function describeHostState(state, host) {
  * @param {string} params.cwd         the project's ssh-remote:// path
  * @param {string|null} [params.projectId]
  * @param {object} [deps]             injectable for tests
- * @returns {Promise<{profileId: string, host: string, remotePath: string, projectId: string|null, launch: object, claude: string, loginPath: string|null, warnings: Array<object>}>}
+ * @returns {Promise<{profileId: string, host: string, remotePath: string, projectId: string|null, launch: object, claude: string, loginPath: string|null, claudeVersion: string|null, warnings: Array<object>}>}
  */
 async function prepareRemoteChat({ cwd, projectId = null }, deps = defaultDeps()) {
   const target = await deps.resolveTarget(cwd);
@@ -354,6 +378,9 @@ async function prepareRemoteChat({ cwd, projectId = null }, deps = defaultDeps()
     launch,
     claude: check.claude,
     loginPath: (capabilities && capabilities.path) || null,
+    // As the host's `claude --version` printed it, or null: decides how the
+    // session's inline settings reach it (settingsDeliveryFor).
+    claudeVersion: (capabilities && typeof capabilities.claudeVersion === 'string' && capabilities.claudeVersion) || null,
     warnings: check.warnings.map((w) => ({
       ...w,
       message: `Claude Code on ${host} is version ${w.remote}, older than the ${w.bundled} this app is built against. Some chat features may not work until it is updated there (claude update).`,
@@ -383,6 +410,7 @@ module.exports = {
   createRemoteSpawn,
   bundledCliVersion,
   checkRemoteCli,
+  settingsDeliveryFor,
   describeSshFailure,
   describeHostState,
   classifyRemoteChatFailure,
