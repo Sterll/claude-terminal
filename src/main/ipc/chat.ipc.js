@@ -308,11 +308,13 @@ function registerChatHandlers() {
     chatService.cancelGeneration(genId);
   });
 
-  // Rewind file changes to a specific user message checkpoint
-  ipcMain.handle('chat-rewind-files', async (_event, { sessionId, userMessageId }) => {
+  // Rewind file changes to a specific user message checkpoint. `dryRun`
+  // previews it; the whole RewindFilesResult is passed through, skipped
+  // counts included, so the chat can say which files stay as they are.
+  ipcMain.handle('chat-rewind-files', async (_event, { sessionId, userMessageId, dryRun = false }) => {
     try {
-      sendFeaturePing('chat:rewind');
-      const result = await chatService.rewindFiles(sessionId, userMessageId);
+      if (!dryRun) sendFeaturePing('chat:rewind');
+      const result = await chatService.rewindFiles(sessionId, userMessageId, { dryRun: dryRun === true });
       return { success: true, ...result };
     } catch (err) {
       console.error('[chat-rewind-files] Error:', err.message);

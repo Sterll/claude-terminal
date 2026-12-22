@@ -1881,16 +1881,22 @@ class ChatService {
    * Rewind files to the state they were in at a specific user message.
    * @param {string} sessionId
    * @param {string} userMessageId - UUID of the user message to rewind to
-   * @returns {Promise<Object>} { canRewind, error?, filesChanged?, insertions?, deletions? }
+   * @param {{dryRun?: boolean}} [options] - dryRun previews without touching a file
+   * @returns {Promise<Object>} The SDK's RewindFilesResult, untouched:
+   *   { canRewind, error?, filesChanged?, insertions?, deletions?,
+   *     skippedLinks?, skippedForFailedBackup? }. The skipped counts are the
+   *   files the rewind leaves as they are, which the chat has to say.
    */
-  async rewindFiles(sessionId, userMessageId) {
+  async rewindFiles(sessionId, userMessageId, { dryRun = false } = {}) {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error(`Session ${sessionId} not found`);
     if (session.isCloud) throw new Error('File rewind not supported for cloud sessions');
     if (!session.queryStream?.rewindFiles) {
       throw new Error('File rewind not available');
     }
-    return session.queryStream.rewindFiles(userMessageId);
+    return dryRun
+      ? session.queryStream.rewindFiles(userMessageId, { dryRun: true })
+      : session.queryStream.rewindFiles(userMessageId);
   }
 
   /**

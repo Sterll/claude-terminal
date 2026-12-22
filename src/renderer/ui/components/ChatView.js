@@ -36,6 +36,7 @@ const { previewPanes, showSelectedPreview } = require('./chat/questionPreview');
 const { ensureBgTaskSubscription, ensureWakeupTicker } = require('./chat/liveCards');
 const { extractResultText, parseResultJson, parseCreatedTaskId } = require('./chat/resultParsing');
 const { parseCompactReport, buildCompactReport } = require('./chat/compactReport');
+const { planRewind, rewindOutcome } = require('./chat/rewindReport');
 const { isCardFrame: isSubagentCardFrame, opensCard: opensOrphanCard, describeOrphan } = require('./chat/orphanSubagents');
 const { createContextSuggestions } = require('./chat/contextSuggestions');
 const { createFollowupChips } = require('./chat/followupChips');
@@ -8817,40 +8818,29 @@ class ChatView extends BaseComponent {
     if (!sessionId) return;
     btnEl.disabled = true;
     btnEl.classList.add('loading');
+    const Toast = require('./Toast');
     try {
-      const result = await api.chat.rewindFiles({ sessionId, userMessageId: userMessageUuid });
-      if (result.success && result.canRewind) {
-        const filesCount = result.filesChanged?.length || 0;
-        const details = [];
-        if (filesCount > 0) details.push(t('chat.rewindFilesCount', { count: filesCount }) || `${filesCount} file(s)`);
-        if (result.insertions) details.push(`+${result.insertions}`);
-        if (result.deletions) details.push(`-${result.deletions}`);
-        const detailText = details.length > 0 ? ` (${details.join(', ')})` : '';
-        const Toast = require('./Toast');
-        Toast.showToast({
-          message: (t('chat.rewindSuccess') || 'Files rewound successfully') + detailText,
-          type: 'success',
-          duration: 5000
-        });
-        appendSystemNotice(
-          (t('chat.rewindNotice') || 'Files rewound to this point') + detailText,
-          'command'
-        );
-      } else if (result.success && !result.canRewind) {
-        const Toast = require('./Toast');
-        Toast.showToast({
-          message: result.error || t('chat.rewindNotAvailable') || 'Cannot rewind to this point',
-          type: 'warning'
-        });
-      } else {
-        const Toast = require('./Toast');
-        Toast.showToast({
-          message: result.error || t('chat.rewindError') || 'Failed to rewind files',
-          type: 'error'
-        });
+      // Preview first: a rewind that will leave files as they are (a failed
+      // backup) asks before acting, and a refused one says the CLI's reason
+      const preview = await api.chat.rewindFiles({ sessionId, userMessageId: userMessageUuid, dryRun: true });
+      const plan = planRewind(preview, t);
+      if (plan.action === 'refuse') {
+        Toast.showToast({ message: plan.message, type: plan.type });
+        return;
       }
+      if (plan.action === 'confirm') {
+        const { showConfirm } = require('./Modal');
+        const confirmed = await showConfirm({ title: plan.title, message: plan.message, confirmLabel: plan.confirmLabel });
+        if (!confirmed) return;
+      }
+
+      const result = await api.chat.rewindFiles({ sessionId, userMessageId: userMessageUuid });
+      const outcome = rewindOutcome(result, t);
+      const toastOpts = { message: outcome.toast, type: outcome.type };
+      if (outcome.type === 'success') toastOpts.duration = 5000;
+      Toast.showToast(toastOpts);
+      if (outcome.notice) appendSystemNotice(outcome.notice, 'command');
     } catch (err) {
-      const Toast = require('./Toast');
       Toast.showToast({
         message: err.message || t('chat.rewindError') || 'Failed to rewind files',
         type: 'error'
