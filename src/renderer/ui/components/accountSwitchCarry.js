@@ -11,8 +11,9 @@
  *
  * So both places that move a conversation (the offer a usage limit opens, and
  * the project's account menu) say what the move costs and offer the cheaper
- * way: carry on from a handoff summary instead of the full history. The last
- * choice is remembered.
+ * way: carry on from a handoff summary instead of the full history. The
+ * summary is preselected every time: the full history is the expensive one,
+ * so it is picked for one move and never becomes the default of the next.
  */
 
 const { t } = require('../../i18n');
@@ -27,22 +28,11 @@ const CARRY_MIN_TOKENS = 50000;
 
 const CARRIES = new Set(['full', 'summary']);
 
-function settings() {
-  return require('../../state/settings.state');
-}
-
-/** @returns {'full'|'summary'} the choice the dialogs preselect */
-function carryPreference() {
-  const stored = settings().getSetting('accountSwitchCarry');
-  return CARRIES.has(stored) ? stored : 'summary';
-}
-
-/** @param {'full'|'summary'} value */
-function rememberCarry(value) {
-  if (CARRIES.has(value) && value !== settings().getSetting('accountSwitchCarry')) {
-    settings().setSetting('accountSwitchCarry', value);
-  }
-}
+// Radios sharing a name are one group across the whole document, and several
+// dialogs can be up at once (every tab of an account hits its limit within
+// seconds). With one name for all, each new dialog unchecked the one under it,
+// which then showed no choice and moved its conversation with the full history.
+let groupCount = 0;
 
 /**
  * @param {number} tokens - the context that would be re-read
@@ -62,14 +52,14 @@ function carryWorthOffering(tokens) {
  *
  * @param {Object} opts
  * @param {number} opts.tokens - context that would be re-read
- * @param {string} [opts.selected] - defaults to the remembered choice
  * @returns {string} HTML
  */
-function carryChoiceHtml({ tokens, selected = carryPreference() }) {
+function carryChoiceHtml({ tokens }) {
+  const group = `account-carry-${++groupCount}`;
   const size = formatTokenCount(tokens);
   const option = (value, label, hint, cost = '') => `
     <label class="account-carry-option">
-      <input type="radio" name="account-carry" value="${value}"${selected === value ? ' checked' : ''}>
+      <input type="radio" name="${group}" value="${value}"${value === 'summary' ? ' checked' : ''}>
       <span class="account-carry-text">
         <span class="account-carry-head">
           <span class="account-carry-label">${escapeHtml(label)}</span>
@@ -91,14 +81,12 @@ function carryChoiceHtml({ tokens, selected = carryPreference() }) {
  * @returns {'full'|'summary'|null} null when no choice was on screen
  */
 function readCarryChoice(root) {
-  const picked = root?.querySelector?.('input[name="account-carry"]:checked');
+  const picked = root?.querySelector?.('.account-carry input:checked');
   return picked && CARRIES.has(picked.value) ? picked.value : null;
 }
 
 module.exports = {
   CARRY_MIN_TOKENS,
-  carryPreference,
-  rememberCarry,
   carryWorthOffering,
   carryChoiceHtml,
   readCarryChoice,

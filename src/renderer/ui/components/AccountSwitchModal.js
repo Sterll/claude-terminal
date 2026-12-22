@@ -28,7 +28,7 @@ const { formatRelativeTimeIntl } = require('../../utils/format');
 const { setProjectAccount } = require('../../state/projects.state');
 const { buildAccountUsageHtml, blockingLimit, formatBucketReset } = require('./accountUsage');
 const { showAccountLoginModal, accountErrorMessage } = require('./AccountLoginModal');
-const { carryWorthOffering, carryChoiceHtml, readCarryChoice, rememberCarry } = require('./accountSwitchCarry');
+const { carryWorthOffering, carryChoiceHtml, readCarryChoice } = require('./accountSwitchCarry');
 
 // How old an account's figures may be before the offer asks again. Settings
 // accepts five minutes because it redraws on every rename; here the question
@@ -141,7 +141,6 @@ async function showAccountSwitchModal({ reason, activeAccountId, projectId = nul
     const finish = (accountId) => {
       if (resolved) return;
       resolved = true;
-      if (accountId && carryHtml) rememberCarry(carry);
       resolve(accountId ? { accountId, carry } : null);
     };
     // Read before the modal is closed: a closed modal has no radios left.
