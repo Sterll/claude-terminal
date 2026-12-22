@@ -21,6 +21,7 @@ const themeStudio = new ThemeStudio();
 const { normalizeHandoffThreshold, MIN_HANDOFF_THRESHOLD } = require('../components/chat/contextHandoff');
 const { hibernateDelayMs } = require('../components/chat/idleHibernation');
 const { EFFORT_OPTIONS, SUBAGENT_EFFORT_LEVELS, normalizeSubagentEffort } = require('../../../shared/model-options');
+const { AUTO_COMPACT_WINDOW_MIN, AUTO_COMPACT_WINDOW_MAX, normalizeAutoCompactWindow, autoCompactMode, autoCompactSettingFor } = require('../../../shared/auto-compact');
 
 // ── Settings search ──
 //
@@ -1770,6 +1771,27 @@ class SettingsPanel extends BasePanel {
                 </div>
                 <div class="settings-row">
                   <div class="settings-label">
+                    <div>${t('settings.chatAutoCompactWindow')}</div>
+                    <div class="settings-desc">${t('settings.chatAutoCompactWindowDesc')}</div>
+                  </div>
+                </div>
+                <div style="padding: 0 16px 12px;">
+                  <select id="chat-auto-compact-select" class="settings-select" style="width: 100%;">
+                    ${[{ value: 'default', label: t('settings.chatAutoCompactDefault') },
+                      { value: 'full', label: t('settings.chatAutoCompactFull') },
+                      { value: 'custom', label: t('settings.chatAutoCompactCustom') }]
+                      .map(o => `<option value="${o.value}"${autoCompactMode(settings.chatAutoCompactWindow) === o.value ? ' selected' : ''}>${escapeHtml(o.label)}</option>`)
+                      .join('')}
+                  </select>
+                  <input type="number" id="chat-auto-compact-input" class="settings-input-sm" style="width: 100%; margin-top: 8px;"
+                    min="${AUTO_COMPACT_WINDOW_MIN / 1000}" max="${AUTO_COMPACT_WINDOW_MAX / 1000}" step="50"
+                    aria-label="${escapeHtml(t('settings.chatAutoCompactCustomSize'))}"
+                    placeholder="${escapeHtml(t('settings.chatAutoCompactCustomSize'))}"
+                    value="${autoCompactMode(settings.chatAutoCompactWindow) === 'custom' ? normalizeAutoCompactWindow(settings.chatAutoCompactWindow) / 1000 : ''}"
+                    ${autoCompactMode(settings.chatAutoCompactWindow) === 'custom' ? '' : 'hidden'}>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-label">
                     <div>${t('settings.chatHibernate')}</div>
                     <div class="settings-desc">${t('settings.chatHibernateDesc')}</div>
                   </div>
@@ -2696,6 +2718,13 @@ class SettingsPanel extends BasePanel {
       const newChatHibernateMinutes = Number.isFinite(parsedHibernate) && parsedHibernate >= 0
         ? parsedHibernate
         : (settings.chatHibernateMinutes ?? null);
+      // The CLI's default, the full window, or a custom size typed in
+      // thousands of tokens (shared/auto-compact.js).
+      const autoCompactSelect = document.getElementById('chat-auto-compact-select');
+      const autoCompactInput = document.getElementById('chat-auto-compact-input');
+      const newChatAutoCompactWindow = autoCompactSelect
+        ? autoCompactSettingFor(autoCompactSelect.value, autoCompactInput?.value, settings.chatAutoCompactWindow)
+        : normalizeAutoCompactWindow(settings.chatAutoCompactWindow);
       const subagentEffortSelect = document.getElementById('chat-subagent-effort-select');
       const newChatSubagentEffort = subagentEffortSelect
         ? (normalizeSubagentEffort(subagentEffortSelect.value) || '')
@@ -2813,6 +2842,7 @@ class SettingsPanel extends BasePanel {
         contextHandoffEnabled: newContextHandoffEnabled,
         contextHandoffThreshold: newContextHandoffThreshold,
         idleCompactEnabled: newIdleCompactEnabled,
+        chatAutoCompactWindow: newChatAutoCompactWindow,
         chatHibernateMinutes: newChatHibernateMinutes,
         chatSubagentEffort: newChatSubagentEffort,
         chatBlockWritesOutsideCwd: newChatBlockWritesOutsideCwd,
@@ -2979,8 +3009,20 @@ class SettingsPanel extends BasePanel {
     if (personaNameEl) personaNameEl.addEventListener('blur', autoSave);
     if (personaInstructionsEl) personaInstructionsEl.addEventListener('blur', autoSave);
     // Number fields commit on change (blur or Enter), not on every keystroke
-    for (const id of ['max-turns-input', 'context-handoff-threshold-input', 'chat-hibernate-input']) {
+    for (const id of ['max-turns-input', 'context-handoff-threshold-input', 'chat-hibernate-input', 'chat-auto-compact-input']) {
       document.getElementById(id)?.addEventListener('change', autoSave);
+    }
+    // The custom size only shows while "Custom size" is picked. Picking it
+    // with the field still empty keeps the stored value until a size is
+    // typed, which is what the focus is for.
+    const autoCompactSelectEl = document.getElementById('chat-auto-compact-select');
+    const autoCompactInputEl = document.getElementById('chat-auto-compact-input');
+    if (autoCompactSelectEl && autoCompactInputEl) {
+      autoCompactSelectEl.addEventListener('change', () => {
+        const custom = autoCompactSelectEl.value === 'custom';
+        autoCompactInputEl.hidden = !custom;
+        if (custom && !autoCompactInputEl.value) autoCompactInputEl.focus();
+      });
     }
 
     // Re-render settings when telemetry master toggle changes (to show/hide sub-toggles)

@@ -23,6 +23,7 @@ const { isCliFailureText } = require('../../shared/cli-failure-text');
 const { isApiErrorMessage } = require('../../shared/api-error');
 const { isPermissionMode } = require('../../shared/permission-modes');
 const { normalizeSubagentEffort, withSubagentEffort } = require('../../shared/model-options');
+const { resolveAutoCompactWindow } = require('../../shared/auto-compact');
 const { settingsFile } = require('../utils/paths');
 
 /**
@@ -143,10 +144,6 @@ const MAX_TOUCHED_FILES = 200;
  * dispatch, report back) never reaches it. An explicit maxTurns still wins.
  */
 const RESTRICTED_SESSION_MAX_TURNS = 40;
-
-/** The range the CLI accepts for its `autoCompactWindow` setting (100k to 1M). */
-const AUTO_COMPACT_WINDOW_MIN = 100000;
-const AUTO_COMPACT_WINDOW_MAX = 1000000;
 
 /**
  * Note a file this session wrote, for `_sessionContext`.
@@ -1137,16 +1134,25 @@ class ChatService {
         options.effort = effort;
       }
 
-      // Where the CLI compacts on its own (its `autoCompactWindow` setting),
-      // set by the chat's context handoff. The renderer hands each conversation
-      // over at the end of a turn; this is what bounds what it cannot reach: a
-      // subagent's window, which the CLI compacts with the same logic, and a
-      // single turn that runs far past the threshold before it ends. Passed in
-      // the flag settings layer, so it covers this session and nothing else.
-      // Outside the range the CLI accepts, nothing is set and its own default
-      // stands.
-      const compactWindow = Math.round(Number(autoCompactWindow));
-      if (compactWindow >= AUTO_COMPACT_WINDOW_MIN && compactWindow <= AUTO_COMPACT_WINDOW_MAX) {
+      // Where the CLI compacts on its own (its `autoCompactWindow` setting).
+      // Two sources, the context handoff first: the renderer hands each
+      // conversation over at the end of a turn, and the window it passes here
+      // bounds what that cannot reach (a subagent's window, which the CLI
+      // compacts with the same logic, and a single turn that runs far past the
+      // threshold before it ends). Without the handoff, the chat setting
+      // `chatAutoCompactWindow`, read at each start like the other chat
+      // settings: since CLI 2.1.334 the per-model default compacts most 1M
+      // models near 400K, and the setting is how a user moves that back to
+      // the full window or anywhere in between. Passed in the flag settings
+      // layer, so it covers this session and nothing else, and a remote CLI
+      // gets it the same way through `--settings`. With neither, or a value
+      // outside the range the CLI accepts, nothing is set and the CLI's own
+      // default stands. (shared/auto-compact.js)
+      const compactWindow = resolveAutoCompactWindow({
+        handoffWindow: autoCompactWindow,
+        setting: readAppSettings().chatAutoCompactWindow,
+      });
+      if (compactWindow !== null) {
         options.settings = { autoCompactWindow: compactWindow };
       }
 
@@ -1851,13 +1857,20 @@ class ChatService {
    * { categories: [{ name, tokens, color, isDeferred }], totalTokens, maxTokens,
    *   rawMaxTokens, percentage, model, memoryFiles, mcpTools, ... }
    * or null if unavailable for this session.
+   *
+   * `detail: 'summary'` asks the CLI to answer from the last response's usage
+   * without its per-category token-count calls, for a caller that only wants
+   * the totals and the compaction threshold (the chat's gauge after a turn).
+   * Anything else is the full breakdown, the SDK's default.
    */
-  async getContextUsage(sessionId) {
+  async getContextUsage(sessionId, { detail = null } = {}) {
     const session = this.sessions.get(sessionId);
     if (!session || session.isCloud) return null;
     if (!session.queryStream?.getContextUsage) return null;
     try {
-      return await session.queryStream.getContextUsage();
+      return detail === 'summary'
+        ? await session.queryStream.getContextUsage({ detail: 'summary' })
+        : await session.queryStream.getContextUsage();
     } catch (err) {
       console.error('[ChatService] getContextUsage failed:', err.message);
       return null;

@@ -33,6 +33,25 @@ function contextSummaryHtml(used, limit) {
 }
 
 /**
+ * The overlay's line saying where the CLI compacts on its own, from a point
+ * computed by `compactionPoint` (shared/auto-compact.js), or '' when there is
+ * none to show. The CLI's own figure is stated as is; one derived from the
+ * window this app set is "near", because the CLI compacts a little before it.
+ */
+function compactionLineText(point) {
+  if (!point || !(point.tokens > 0)) return '';
+  const tokens = formatTokenCount(point.tokens);
+  return point.source === 'cli'
+    ? t('chat.contextCompactsAt', { tokens })
+    : t('chat.contextCompactsNear', { tokens });
+}
+
+function compactionLineHtml(point) {
+  const text = compactionLineText(point);
+  return text ? `<div class="ccp-compact">${escapeHtml(text)}</div>` : '';
+}
+
+/**
  * Rows the CLI reports that are not occupancy: what is left, and the slice it
  * holds back for a compaction. Both belong to the window, neither is in use,
  * and listing them next to "Messages" would read as if they were.
@@ -72,6 +91,8 @@ module.exports = {
   formatTokenCount,
   contextSummaryText,
   contextSummaryHtml,
+  compactionLineText,
+  compactionLineHtml,
   contextUsageRows,
   CONTEXT_FREE_ROW,
 };

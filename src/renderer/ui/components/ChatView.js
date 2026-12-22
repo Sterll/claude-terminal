@@ -55,7 +55,7 @@ const { createProjectMentions } = require('./chat/projectMentions');
 const projectFs = require('../../utils/projectFs');
 const { createTicketsTab } = require('./chat/ticketsTab');
 const { createTicketsWiring } = require('./chat/ticketsWiring');
-const { formatTokenCount, contextSummaryText, contextSummaryHtml, contextUsageRows } = require('./chat/contextUsage');
+const { formatTokenCount, contextSummaryText, contextSummaryHtml, compactionLineText, compactionLineHtml, contextUsageRows } = require('./chat/contextUsage');
 const { createContextHandoff, normalizeHandoffThreshold, autoCompactWindowFor, buildHandoffSeed, parseHandoffSeed, parseHandoffRequest } = require('./chat/contextHandoff');
 const { parseMessages, promptText: messagePromptText, messagesHtml } = require('./chat/sessionMessages');
 const { parseReports, promptText: reportPromptText, reportsHtml } = require('./chat/relayedReports');
@@ -78,6 +78,7 @@ const { saveTerminalSessions } = require('../../services/TerminalSessionService'
 const { matchModel, resolveModelSelection, uncataloguedModelLabel, hasOneMContext, DEFAULT_ALIAS, modelFamily, modelTier, PREMIUM_EFFORT_LEVELS } = require('../../../shared/model-options');
 const { PERMISSION_MODES, permissionModeInfo, modeFromSetting, settingFromMode } = require('../../../shared/permission-modes');
 const { contextTokensFromMessage, contextTokensFromUsage, contextWindowFromResult } = require('../../../shared/context-usage');
+const { resolveAutoCompactWindow, compactionFromContextUsage, compactionPoint } = require('../../../shared/auto-compact');
 const { parseTerminalCommand } = require('../../../shared/terminal-commands');
 const { isUserActionTool, cannotMessage, readUserActionResult } = require('../../../shared/user-action');
 const { actionFromInput, settleActionCard, buildSettledActionCard, toggleActionSteps } = require('./chat/actionCard');
@@ -302,6 +303,11 @@ class ChatView extends BaseComponent {
   // The window the CLI reported for the model it ran (`modelUsage`), keyed by
   // that model so a switch falls back to the estimate until the next result.
   let reportedContextWindow = { model: '', tokens: 0 };
+  // Where the CLI said it compacts (`getContextUsage()`), keyed by the session
+  // and the model it was read for: the window is per model, and a new session
+  // may have started on another compaction setting.
+  let reportedCompaction = { sessionId: null, model: '', value: null };
+  let compactionFetchBusy = false;
   const toolCards = new Map(); // content_block index -> element
   const toolInputBuffers = new Map(); // content_block index -> accumulated JSON string
   const todoToolIndices = new Map(); // block index -> { kind: 'TaskCreate'|'TaskUpdate'|'TaskList'|'TaskGet'|'TodoWrite', toolUseId }
@@ -547,6 +553,7 @@ class ChatView extends BaseComponent {
               <svg class="chat-ctx-ring" viewBox="0 0 20 20" aria-hidden="true">
                 <circle class="chat-ctx-ring-track" cx="10" cy="10" r="7"/>
                 <circle class="chat-ctx-ring-fill" cx="10" cy="10" r="7"/>
+                <circle class="chat-ctx-ring-mark" cx="10" cy="10" r="7"/>
               </svg>
               <div class="chat-context-popover" hidden></div>
             </span>
@@ -7545,10 +7552,67 @@ class ChatView extends BaseComponent {
     statusTokens.classList.toggle('warn', ratio >= 0.75 && ratio < 0.9);
     statusTokens.classList.toggle('danger', ratio >= 0.9);
     if (ratio > 0) Discovery.report('context:usage', { ratio, used, limit });
+    // A tick on the ring where the CLI compacts on its own, when that is known
+    // and falls inside the window: since CLI 2.1.334 most 1M models compact
+    // near 400K, and a ring that reads 40% when the conversation compacts
+    // looks broken without it.
+    const point = compactionPointFor(limit);
+    const marked = !!point && point.ratio > 0 && point.ratio < 1;
+    statusTokens.classList.toggle('has-compact-mark', marked);
+    if (marked) statusTokens.style.setProperty('--ctx-compact', String(point.ratio));
+    else statusTokens.style.removeProperty('--ctx-compact');
+    const compactText = compactionLineText(point);
     statusTokens.setAttribute(
       'aria-label',
       `${t('chat.contextWindowUsage') || 'Context window'}: ${contextSummaryText(used, limit)}`
+        + (compactText ? `. ${compactText}` : '')
     );
+  }
+
+  /**
+   * Where the CLI compacts this conversation, for the gauge (see
+   * `compactionPoint` in shared/auto-compact.js): the CLI's own figure when
+   * it has given one for this session and model, else the window this app
+   * hands it (the handoff's, or the chat setting's), else nothing, since
+   * only the CLI knows where its default lands for a model.
+   */
+  function compactionPointFor(limit) {
+    const reported = reportedCompaction.sessionId === sessionId && reportedCompaction.model === model
+      ? reportedCompaction.value
+      : null;
+    const configuredWindow = resolveAutoCompactWindow({
+      handoffWindow: handoffCompactWindow(),
+      setting: getSetting('chatAutoCompactWindow'),
+    });
+    return compactionPoint({ reported, configuredWindow, limit });
+  }
+
+  /** Keep what a `getContextUsage()` answer says about compaction, if anything. */
+  function noteCompaction(usage) {
+    const value = compactionFromContextUsage(usage);
+    if (value) reportedCompaction = { sessionId, model, value };
+  }
+
+  /**
+   * Ask the session where it compacts, at the end of a turn. The summary form
+   * answers from the last response without the per-category token counts, so
+   * this costs no API call. Asked again each turn rather than once: the CLI's
+   * default may move as the conversation grows.
+   */
+  function refreshCompactionFromSession() {
+    const getContextUsage = window.electron_api?.chat?.getContextUsage;
+    if (!sessionId || compactionFetchBusy || typeof getContextUsage !== 'function') return;
+    compactionFetchBusy = true;
+    const askedFor = sessionId;
+    Promise.resolve()
+      .then(() => getContextUsage({ sessionId: askedFor, detail: 'summary' }))
+      .then(result => {
+        if (destroyed || askedFor !== sessionId || !result?.success || !result.usage) return;
+        noteCompaction(result.usage);
+        updateStatusInfo();
+      })
+      .catch(() => {})
+      .finally(() => { compactionFetchBusy = false; });
   }
 
   /** "371.3k", "1M", "820" — the compact shape the overlay reads in. */
@@ -7569,6 +7633,7 @@ class ChatView extends BaseComponent {
     // cannot disagree with what sits behind it. The CLI's own `rawMaxTokens` is
     // the autocompact window, which is a different question.
     const limit = currentContextLimit();
+    noteCompaction(usage);
 
     contextPopover.innerHTML = contextSummaryHtml(total, limit) + rows.map(row => {
       const pct = summed > 0 ? Math.min(100, (row.tokens / summed) * 100) : 0;
@@ -7578,7 +7643,7 @@ class ChatView extends BaseComponent {
           <div class="ccp-bar"><div class="ccp-fill" style="width:${pct.toFixed(1)}%"></div></div>
           <span class="ccp-value">${escapeHtml(formatTokenCount(row.tokens))}</span>
         </div>`;
-    }).join('');
+    }).join('') + compactionLineHtml(compactionPointFor(limit));
 
     // The CLI counted the window itself — that beats the last turn's usage, and
     // the ring should not keep showing a figure the overlay just corrected.
@@ -7596,7 +7661,8 @@ class ChatView extends BaseComponent {
    * number the user came for.
    */
   function showContextOverlay() {
-    contextPopover.innerHTML = contextSummaryHtml(inputTokens, currentContextLimit());
+    const limit = currentContextLimit();
+    contextPopover.innerHTML = contextSummaryHtml(inputTokens, limit) + compactionLineHtml(compactionPointFor(limit));
     contextPopover.hidden = false;
     if (!sessionId || contextUsageBusy) return;
     contextUsageBusy = true;
@@ -8425,6 +8491,7 @@ class ChatView extends BaseComponent {
       const reportedWindow = contextWindowFromResult(message, model);
       if (reportedWindow > 0) reportedContextWindow = { model, tokens: reportedWindow };
       updateStatusInfo();
+      refreshCompactionFromSession();
 
       // Handle SDK errors (error_during_execution, error_max_turns, etc.)
       if (message.is_error || (message.subtype && message.subtype !== 'success')) {

@@ -332,9 +332,9 @@ function registerChatHandlers() {
   });
 
   // Get detailed context window usage breakdown (SDK 0.2.86+)
-  ipcMain.handle('chat-get-context-usage', async (_event, { sessionId }) => {
+  ipcMain.handle('chat-get-context-usage', async (_event, { sessionId, detail = null }) => {
     try {
-      const usage = await chatService.getContextUsage(sessionId);
+      const usage = await chatService.getContextUsage(sessionId, { detail });
       return { success: true, usage };
     } catch (err) {
       console.error('[chat-get-context-usage] Error:', err.message);

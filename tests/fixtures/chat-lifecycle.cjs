@@ -30,6 +30,7 @@ function load(sdkPromise, accountEnv = async () => null, listAccounts = async ()
     '../../shared/api-error': { isApiErrorMessage: () => false },
     '../../shared/permission-modes': { isPermissionMode: () => true },
     '../../shared/model-options': require('../../src/shared/model-options'),
+    '../../shared/auto-compact': require('../../src/shared/auto-compact'),
     './UserWaitGuard': require('../../src/main/services/UserWaitGuard'),
     './SessionWaitGuard': require('../../src/main/services/SessionWaitGuard'),
     './SessionCallerStamp': require('../../src/main/services/SessionCallerStamp'),

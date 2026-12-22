@@ -4413,6 +4413,23 @@ hr.chat-plan-separator {
 .chat-status-tokens.warn .chat-ctx-ring-fill { stroke: var(--warning); }
 .chat-status-tokens.danger .chat-ctx-ring-fill { stroke: var(--danger); }
 
+/* Where the CLI compacts on its own, as a short tick across the ring. JS sets
+   --ctx-compact (0..1) and .has-compact-mark only when that point is known and
+   inside the window (ChatView setContextGauge); the dash starts half its
+   length before the point so it is centred on it. */
+.chat-ctx-ring-mark {
+  --ctx-circumference: 43.982;
+  --ctx-mark-length: 1.6;
+  display: none;
+  fill: none;
+  stroke: var(--text-primary);
+  stroke-width: 4;
+  stroke-dasharray: var(--ctx-mark-length) var(--ctx-circumference);
+  stroke-dashoffset: calc(var(--ctx-mark-length) / 2 - var(--ctx-circumference) * var(--ctx-compact, 0));
+}
+
+.chat-status-tokens.has-compact-mark .chat-ctx-ring-mark { display: inline; }
+
 /* ── Context window breakdown popover (SDK 0.2.86+ getContextUsage) ── */
 
 .chat-context-popover {
@@ -4508,6 +4525,23 @@ hr.chat-plan-separator {
   font-size: 10px;
   color: var(--text-tertiary);
   text-align: right;
+}
+
+/* The line under the breakdown saying where the CLI compacts on its own. */
+.ccp-compact {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  padding-top: 6px;
+  margin-top: 6px;
+  border-top: 1px solid var(--border-color);
+}
+
+/* Right under the header when there is no breakdown, which already draws a
+   rule below itself. */
+.ccp-header + .ccp-compact {
+  padding-top: 0;
+  margin-top: 0;
+  border-top: none;
 }
 
 /* ── Model chip (model + effort) ──
