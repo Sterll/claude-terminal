@@ -2,6 +2,24 @@
 
 All notable changes to Claude Terminal are documented in this file.
 
+## [1.4.5] - 2026-12-22
+
+### Added
+- **Models**: Opus 5.6 and Sonnet 5.6 appear in the model picker for accounts that have access to them, priced at their published rates. The bundled Claude Code is now 2.1.355
+- **Chat**: choose where Claude Code compacts a conversation on its own (Settings, Claude): the CLI default, which depends on the model, the full window, or a size of your own. The context gauge marks the real compaction point the CLI reports
+- **Chat**: a file rewind now checks first what it would do, shows the CLI's reason when it is refused, and warns when some files were left untouched
+- **Chat**: a reply cut off by an interrupt or a broken stream is marked "Reply interrupted"
+- **Tasks**: durations are shown on background shell tasks
+- **Sessions**: archive and unarchive past sessions, locally and over SSH. Archived sessions are hidden by default, with an "Archived (n)" toggle to show them
+
+### Fixed
+- **Chat**: a refused or dropped attempt disappears once its replacement arrives, instead of staying in the conversation
+- **Chat**: settings now reach the CLI without a command-line argument, which removes a deprecation warning. Remote hosts with an older `claude` keep the previous way
+- **Tasks**: background tasks the CLI closed when a session resumed no longer stay "running", which also kept their tab from hibernating
+- **Settings**: the default compaction label no longer claims a single figure
+- **Project bar**: the git tools no longer cover the project tabs
+- **Topics**: a session is never moved down the row while you are looking at it (#371)
+
 ## [1.4.4] - 2026-12-19
 
 ### Changed
