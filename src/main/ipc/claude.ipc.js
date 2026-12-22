@@ -10,6 +10,7 @@ const os = require('os');
 const readline = require('readline');
 const { contextTokensFromMessage } = require('../../shared/context-usage');
 const { isApiErrorMessage } = require('../../shared/api-error');
+const { supersededUuids } = require('../../shared/superseded-messages');
 const {
   encodeProjectPath,
   getProjectSessionsDir,
@@ -772,6 +773,9 @@ async function loadHistoryTailFrom(walkFromEnd, limit) {
   let collected = 0;
   let contextTokens = 0;
   let contextAt = 0;
+  // What a later message took back. Walking backwards meets the replacement
+  // before what it replaces, so one set is enough to skip those lines.
+  const superseded = new Set();
 
   await walkFromEnd((raw) => {
     const wantMessages = collected <= limit;
@@ -796,6 +800,10 @@ async function loadHistoryTailFrom(walkFromEnd, limit) {
       }
     }
     if (wantMessages) {
+      for (const uuid of supersededUuids(obj)) superseded.add(uuid);
+      // Not drawn, and not counted towards the window either: the live chat
+      // removed it, so a replay showing it would be a different conversation.
+      if (obj.uuid && superseded.has(obj.uuid)) return false;
       const msgs = collectLineMessages(obj);
       if (msgs.length > 0) {
         pages.push(msgs);
@@ -895,6 +903,26 @@ function createSequentialHistory(limit, until) {
   let contextTokens = 0;
   let contextAt = 0;
   let done = false;
+  // Messages a later line took back (shared/superseded-messages.js). Reading
+  // forward, the replacement comes after what it replaces, so the messages
+  // already kept are filtered when it arrives; each one remembers the line it
+  // came from for that.
+  const superseded = new Set();
+  const lineOf = new WeakMap();
+
+  function dropSuperseded(uuids) {
+    let fresh = false;
+    for (const uuid of uuids) {
+      if (!superseded.has(uuid)) { superseded.add(uuid); fresh = true; }
+    }
+    if (!fresh) return;
+    let kept = 0;
+    for (const msg of messages) {
+      if (!superseded.has(lineOf.get(msg))) messages[kept++] = msg;
+    }
+    total -= messages.length - kept;
+    messages.length = kept;
+  }
 
   function onLine(line) {
     if (done) return true;
@@ -908,8 +936,13 @@ function createSequentialHistory(limit, until) {
         contextAt = lineTime(obj);
       }
 
-      for (const msg of collectLineMessages(obj)) {
+      const takenBack = supersededUuids(obj);
+      if (takenBack.length) dropSuperseded(takenBack);
+
+      const lineSuperseded = !!obj.uuid && superseded.has(obj.uuid);
+      for (const msg of lineSuperseded ? [] : collectLineMessages(obj)) {
         total++;
+        if (obj.uuid) lineOf.set(msg, obj.uuid);
         messages.push(msg);
         if (messages.length > maxKept) {
           const excess = messages.length - limit;

@@ -67,6 +67,7 @@ const { createSessionBrief } = require('./chat/sessionBrief');
 const { createSidePanel } = require('./chat/sidePanel');
 const { createSideGit } = require('./chat/sideGit');
 const { createSideTickets } = require('./chat/sideTickets');
+const { createSupersededTracker } = require('./chat/superseded');
 
 /** Paperclip, for the chip an attached file leaves in the composer. */
 const ATTACHMENT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>';
@@ -846,6 +847,10 @@ class ChatView extends BaseComponent {
   // Assigned once the scroll state exists (it needs userHasScrolled); only
   // user-triggered paths run before that, and they all guard with ?.
   let transcriptPruner = null;
+
+  // What the CLI replaced (`supersedes`): the stream's entries learn their
+  // message uuid from their frame, and the ones a later frame names go.
+  const superseded = createSupersededTracker({ messagesEl, getPruner: () => transcriptPruner });
 
   // ── Export conversation ──
 
@@ -5213,6 +5218,7 @@ class ChatView extends BaseComponent {
     currentStreamText = '';
     _streamCache = MarkdownRenderer.createStreamCache();
     currentAssistantMsgEl = el;
+    superseded.noteEntry('text', el);
     return el;
   }
 
@@ -8332,6 +8338,8 @@ class ChatView extends BaseComponent {
 
     // System messages
     if (message.type === 'system') {
+      // A refusal fallback's end-of-turn notice names what it retracted again
+      superseded.onFrame(message);
       if (message.subtype === 'init') {
         // Clear initializing indicator (runtime resolved, SDK ready)
         if (_initSecondaryTimer) { clearTimeout(_initSecondaryTimer); _initSecondaryTimer = null; }
@@ -8473,6 +8481,9 @@ class ChatView extends BaseComponent {
       // frame is what the conversation came down to
       if (idleResume?.divider && frameTokens > 0) noteIdleResumeSize(frameTokens);
       handleAssistantMessage(message);
+      // After the draw: the frame claims what it drew, then takes back what
+      // it replaces (`supersedes`)
+      superseded.onFrame(message);
       logAnswer(message, frameTokens);
       return;
     }
@@ -8481,11 +8492,13 @@ class ChatView extends BaseComponent {
     // same block walker (handleAssistantMessage inspects msg.message.content).
     if (message.type === 'user') {
       handleAssistantMessage(message);
+      superseded.onFrame(message);
       return;
     }
 
     // Result — update stats. Also detect SDK errors.
     if (message.type === 'result') {
+      superseded.onFrame(message);
       // No gauge update here: `message.usage` is the turn's total across every
       // API call it made, not what occupies the window. The assistant frames
       // above carry that.
@@ -8616,7 +8629,9 @@ class ChatView extends BaseComponent {
           if (block.name === 'TodoWrite' || block.name === 'TaskCreate' || block.name === 'TaskUpdate' || block.name === 'TaskList' || block.name === 'TaskGet') {
             todoToolIndices.set(blockIdx, { kind: block.name, toolUseId: block.id });
           } else if (block.name === 'Task' || block.name === 'Agent') {
-            taskToolIndices.set(blockIdx, subagentInfo(appendSubagentCard(), block.id));
+            const info = subagentInfo(appendSubagentCard(), block.id);
+            taskToolIndices.set(blockIdx, info);
+            superseded.noteEntry('tool', info.card, block.id);
             setStatus('working', t('chat.subagentRunning') || 'Agent running...');
           } else if (block.name === 'mcp__claude-terminal__parallel_start_run') {
             parallelToolIndices.set(blockIdx, { toolUseId: block.id });
@@ -8628,6 +8643,7 @@ class ChatView extends BaseComponent {
             const card = appendToolCard(block.name, '');
             card.dataset.toolUseId = block.id || `fallback-${blockIdx}`;
             toolCards.set(blockIdx, card);
+            superseded.noteEntry('tool', card, block.id);
           }
           toolInputBuffers.set(blockIdx, '');
           if (block.name !== 'Task' && block.name !== 'Agent') setStatus('working', `${block.name}...`);
@@ -8667,7 +8683,7 @@ class ChatView extends BaseComponent {
         }
         // Finalize thinking block
         if (currentThinkingText) {
-          appendThinkingBlock(currentThinkingText);
+          superseded.noteEntry('thinking', appendThinkingBlock(currentThinkingText));
           currentThinkingText = '';
         }
         // Finalize tool input — parse accumulated JSON and store on card
@@ -9084,7 +9100,8 @@ class ChatView extends BaseComponent {
         : '';
       const text = errorTextForCode(msg.error, recorded);
       removeThinkingIndicator();
-      appendError(text, msg.error === 'authentication_failed' ? reconnectErrorAction() : null);
+      // Noted so a refused attempt's banner goes with it (chat/superseded.js)
+      superseded.noteEntry('error', appendError(text, msg.error === 'authentication_failed' ? reconnectErrorAction() : null));
       turnErrorShown = true;
       setStreaming(false);
       return;
@@ -9162,6 +9179,7 @@ class ChatView extends BaseComponent {
           MarkdownRenderer.postProcess(el.querySelector('.chat-msg-content'));
           harvestArtifacts(el.querySelector('.chat-msg-content'));
           messagesEl.appendChild(el);
+          superseded.noteEntry('text', el);
           conversationHistory.push({ role: 'assistant', content: block.text });
           turnHadAssistantContent = true;
           scrollToBottom();
@@ -10986,6 +11004,7 @@ class ChatView extends BaseComponent {
       // Persist whatever the debounce was still holding, before the view goes.
       artifactRegistry.flush();
       transcriptPruner?.destroy();
+      superseded.destroy();
       gitTab.destroy();
       sessionBrief.destroy();
       sidePanel.destroy();

@@ -443,6 +443,59 @@ function createTranscriptPruner({
     drainBelow();
   }
 
+  /**
+   * Change or drop entries that are not mounted, in both stores.
+   *
+   * What the transcript takes back (chat/superseded.js) can sit anywhere: a
+   * detached node in either store, or markup on the far side of `above`.
+   * Remounting everything to edit it in place would undo the whole point of
+   * this file, so the edit is brought to the store instead.
+   *
+   * `edit(el)` answers `'drop'` to remove the entry, `'changed'` when it
+   * modified it in place, anything else to leave it alone. A flattened record
+   * is rebuilt for the edit and flattened again if it changed, and skipped
+   * without being parsed when `mentions` is given and its markup contains
+   * none of those strings, which keeps the far side of a long session a
+   * string search rather than a parse per entry.
+   *
+   * @param {(el: Element) => ('drop'|'changed'|*)} edit
+   * @param {{ mentions?: string[] }} [options]
+   * @returns {number} entries dropped or changed
+   */
+  function editStored(edit, { mentions } = {}) {
+    if (destroyed) return 0;
+    let touched = 0;
+    const visit = (store) => {
+      let kept = 0;
+      for (const rec of store) {
+        let next = rec;
+        if (_isFlattened(rec)) {
+          if (mentions && !mentions.some((m) => rec.html.includes(m))) {
+            store[kept++] = rec;
+            continue;
+          }
+          const el = _materialize(rec);
+          const verdict = el ? edit(el) : null;
+          if (verdict === 'drop') { touched++; continue; }
+          if (verdict === 'changed') { touched++; next = { html: el.outerHTML }; }
+        } else {
+          const verdict = edit(rec);
+          if (verdict === 'drop') { touched++; continue; }
+          if (verdict === 'changed') touched++;
+        }
+        store[kept++] = next;
+      }
+      store.length = kept;
+    };
+    visit(above);
+    visit(below);
+    if (touched) {
+      _updateMarker();
+      _updateBottomMarker();
+    }
+    return touched;
+  }
+
   function suspend() {
     suspended = true;
   }
@@ -467,7 +520,7 @@ function createTranscriptPruner({
   }
 
   return {
-    observe, onScroll, mountAll, drainBelow, suspend, resume, destroy,
+    observe, onScroll, mountAll, drainBelow, editStored, suspend, resume, destroy,
     /** Test seams. */
     prune, remountChunk, remountChunkBelow,
     get prunedCount() { return above.length; },
