@@ -126,7 +126,7 @@ function compactionFromContextUsage(usage) {
 function compactionPoint({ reported = null, configuredWindow = null, limit = 0 } = {}) {
   if (!(limit > 0)) return null;
   if (reported && reported.enabled === false) return null;
-  let tokens = 0;
+  let tokens;
   let source = 'cli';
   if (reported && reported.threshold > 0) {
     tokens = reported.threshold;
