@@ -2600,6 +2600,8 @@
     "initializing": "Inicializando Claude...",
     "initializingRuntime": "Buscando el runtime...",
     "interrupted": "Interrumpido",
+    "replyCutOff": "Respuesta interrumpida",
+    "replyCutOffHint": "Esta respuesta se detuvo antes de terminar, por lo que pueden faltar sus últimas palabras.",
     "permissionWaitingSince": "Esperando desde hace {seconds}s",
     "permissionExpired": "Expirada: sin respuesta en 5 minutos",
     "permissionAnsweredElsewhere": "Respondida en otro lugar",

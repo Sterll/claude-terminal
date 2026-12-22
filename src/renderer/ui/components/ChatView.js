@@ -84,6 +84,7 @@ const { parseTerminalCommand } = require('../../../shared/terminal-commands');
 const { isUserActionTool, cannotMessage, readUserActionResult } = require('../../../shared/user-action');
 const { actionFromInput, settleActionCard, buildSettledActionCard, toggleActionSteps } = require('./chat/actionCard');
 const { RESTORED_PREFIX, findShutdownQuestion, answerText: interruptedAnswerText, parseAnswerText, isRestoredRequest } = require('./chat/interruptedQuestion');
+const { isCutReply, markReplyAborted } = require('./chat/abortedReply');
 const ModelCatalog = require('../../services/ModelCatalogClient');
 const Discovery = require('../../services/discovery');
 
@@ -9141,14 +9142,19 @@ class ChatView extends BaseComponent {
     // Fallback: render text blocks that weren't displayed by streaming.
     // Normally text is rendered via stream events, but if streaming missed them
     // (e.g., timing issues, non-streaming SDK mode), render here as safety net.
+    // The element showing the last text block, for a reply cut off mid-text
+    let lastTextEl = null;
     for (const block of content) {
       if (block.type === 'text' && block.text && !currentStreamEl) {
         // Check if this text was already rendered (by checking last assistant msg content)
         const lastAssistant = messagesEl.querySelector('.chat-msg-assistant:last-child .chat-msg-content');
         const lastText = lastAssistant?.textContent?.trim() || '';
         const blockText = block.text.trim().slice(0, 100);
-        if (!lastText || !lastText.startsWith(blockText.slice(0, 50))) {
+        if (lastText && lastText.startsWith(blockText.slice(0, 50))) {
+          lastTextEl = lastAssistant.closest('.chat-msg-assistant');
+        } else {
           const el = document.createElement('div');
+          lastTextEl = el;
           el.className = 'chat-msg chat-msg-assistant';
           el.dataset.serializable = '1';
           el.innerHTML = `<div class="chat-msg-content">${renderMarkdown(block.text)}</div>`;
@@ -9161,6 +9167,13 @@ class ChatView extends BaseComponent {
           scrollToBottom();
         }
       }
+    }
+
+    // A reply an interrupt or a broken stream cut off (SDK `aborted`): without
+    // a mark it reads as complete even when it ends mid-word. While it was
+    // streaming, the bubble it streamed into is the one to mark.
+    if (isCutReply(msg)) {
+      markReplyAborted(lastTextEl || currentAssistantMsgEl, { t, escapeHtml });
     }
 
     let hasToolUse = false;
@@ -10714,6 +10727,8 @@ class ChatView extends BaseComponent {
           el.dataset.serializable = '1';
           el.innerHTML = `<div class="chat-msg-content">${renderMarkdown(msg.text)}</div>`;
           injectInlineImages(el);
+          // Cut off by an interrupt or a broken stream (chat/abortedReply.js)
+          if (msg.aborted) markReplyAborted(el, { t, escapeHtml });
           // Add fork button if message has a UUID (from session JSONL)
           if (msg.uuid && onForkSession) {
             el.dataset.messageUuid = msg.uuid;

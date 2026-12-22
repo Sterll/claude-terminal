@@ -2334,6 +2334,8 @@
     "initializing": "正在初始化Claude...",
     "initializingRuntime": "正在搜索运行时...",
     "interrupted": "被打断",
+    "replyCutOff": "回复被中断",
+    "replyCutOffHint": "此回复在完成前就停止了，最后的内容可能缺失。",
     "permissionWaitingSince": "等待{seconds}",
     "permissionExpired": "已过期：5 分钟内未响应",
     "permissionAnsweredElsewhere": "已在其他位置响应",

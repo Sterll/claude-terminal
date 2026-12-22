@@ -356,6 +356,52 @@ describe('loadSessionHistory — transcript shapes', () => {
     expect(messages[2]).toMatchObject({ role: 'user', text: '[Request interrupted by user for tool use]', interruptedByShutdown: true });
   });
 
+  test('a reply cut off mid-text carries the flag on its last text, and only there', async () => {
+    writeLines([
+      prompt('hello'),
+      {
+        type: 'assistant', uuid: 'a-1', aborted: true,
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: 'plan' },
+            { type: 'text', text: 'First part.' },
+            { type: 'text', text: 'Half a sente' },
+            { type: 'text', text: '' }
+          ]
+        }
+      }
+    ]);
+    const { messages } = await loadSessionHistory(PROJECT_PATH, SESSION_ID);
+    const texts = messages.filter(m => m.role === 'assistant' && m.type === 'text');
+
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).not.toHaveProperty('aborted');
+    expect(texts[1]).toMatchObject({ text: 'Half a sente', uuid: 'a-1', aborted: true });
+  });
+
+  test('a cut reply that stopped in a tool call marks none of its text', async () => {
+    writeLines([
+      {
+        type: 'assistant', uuid: 'a-1', aborted: true,
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Let me check.' },
+            { type: 'tool_use', id: 't-1', name: 'Bash', input: {} }
+          ]
+        }
+      },
+      {
+        type: 'assistant', uuid: 'a-2',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] }
+      }
+    ]);
+    const { messages } = await loadSessionHistory(PROJECT_PATH, SESSION_ID);
+
+    expect(messages.some(m => 'aborted' in m)).toBe(false);
+  });
+
   test('a Stop pressed by the user is not read as the app quitting', async () => {
     writeLines([
       {

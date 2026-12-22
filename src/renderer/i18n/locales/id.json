@@ -2334,6 +2334,8 @@
     "initializing": "Menginisialisasi Claude...",
     "initializingRuntime": "Mencari runtime...",
     "interrupted": "Terhenti",
+    "replyCutOff": "Balasan terpotong",
+    "replyCutOffHint": "Balasan ini berhenti sebelum selesai, jadi kata-kata terakhirnya mungkin hilang.",
     "permissionWaitingSince": "Menunggu {seconds} detik",
     "permissionExpired": "Kedaluwarsa: tidak ada jawaban dalam 5 menit",
     "permissionAnsweredElsewhere": "Dijawab di tempat lain",

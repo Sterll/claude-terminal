@@ -5329,6 +5329,24 @@ hr.chat-plan-separator {
   color: var(--text-muted, #555);
 }
 
+/* A reply cut off before it finished (chat/abortedReply.js): one quiet line
+   at the end of the message, the reason in its tooltip */
+.chat-msg-aborted {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: var(--font-xs);
+  font-style: italic;
+  color: var(--text-muted);
+  cursor: help;
+}
+
+.chat-msg-aborted svg {
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+
 /* Fix #2: Permission timer and attention */
 .chat-perm-timer {
   margin-left: auto;

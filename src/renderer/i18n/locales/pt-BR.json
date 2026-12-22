@@ -2334,6 +2334,8 @@
     "initializing": "Inicializando o Claude...",
     "initializingRuntime": "Procurando o runtime...",
     "interrupted": "Interrompido",
+    "replyCutOff": "Resposta interrompida",
+    "replyCutOffHint": "Esta resposta parou antes de terminar, então as últimas palavras podem estar faltando.",
     "permissionWaitingSince": "Aguardando há {seconds}s",
     "permissionExpired": "Expirado: sem resposta em 5 minutos",
     "permissionAnsweredElsewhere": "Respondido em outro lugar",

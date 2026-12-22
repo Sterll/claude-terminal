@@ -435,6 +435,22 @@ function toolResultText(block) {
 }
 
 /**
+ * The block a message ends on, skipping empty text blocks, which say nothing
+ * about where a reply stopped.
+ * @param {Array<object>} blocks
+ * @returns {object|null}
+ */
+function lastNonEmptyBlock(blocks) {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i];
+    if (!block || typeof block !== 'object') continue;
+    if (block.type === 'text' && !block.text) continue;
+    return block;
+  }
+  return null;
+}
+
+/**
  * The simplified chat messages one transcript line becomes, in order.
  *
  * Split out of the reader so the sequential and the tail-first paths below
@@ -530,9 +546,22 @@ function collectLineMessages(obj) {
   // Assistant message
   if (isAssistantLine && obj.message?.content && !isApiErrorMessage(obj)) {
     const blocks = obj.message.content;
+    // A reply an interrupt or a broken stream cut off (`aborted`, CLI 2.1.339+)
+    // is marked on its text, and only when text is where it stopped: a text
+    // block followed by a tool call or thinking was itself complete. The
+    // renderer draws the mark (chat/abortedReply.js).
+    const cutText = obj.aborted === true && Array.isArray(blocks)
+      ? lastNonEmptyBlock(blocks)
+      : null;
     for (const block of blocks) {
       if (block.type === 'text' && block.text) {
-        push({ role: 'assistant', type: 'text', text: block.text, ...(obj.uuid ? { uuid: obj.uuid } : {}) });
+        push({
+          role: 'assistant',
+          type: 'text',
+          text: block.text,
+          ...(obj.uuid ? { uuid: obj.uuid } : {}),
+          ...(block === cutText ? { aborted: true } : {}),
+        });
       } else if (block.type === 'tool_use') {
         push({
           role: 'assistant',
