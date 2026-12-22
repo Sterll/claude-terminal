@@ -5,10 +5,12 @@
  * context gauge may say compaction happens.
  *
  * Why the setting exists at all: from CLI 2.1.334 the per-model default
- * ("auto") compacts most 1M-context models near 400K rather than near 1M, to
- * lower the cost of long sessions. A chat on Opus then compacts while its
- * gauge reads "400k / 1M", which looks like a bug unless the user can see and
- * move that point. The CLI's `autoCompactWindow` setting is the size it
+ * ("auto") compacts some 1M-context models near 400K rather than near 1M, to
+ * lower the cost of long sessions. Measured on CLI 2.1.355 with no setting:
+ * Opus 5.5 and Fable 5.2 compact at 367K (a 400K window), Opus 5.6, Sonnet 5.6
+ * and `opus[1m]` at 967K. So the default cannot be named as one figure, and a
+ * chat on Opus 5.5 compacts while its gauge reads "367k / 1M", which looks
+ * like a bug unless the user can see and move that point. The CLI's `autoCompactWindow` setting is the size it
  * compacts near, or the model's own window if that is smaller, which is why
  * the largest accepted value reads as "the full window" for any model.
  *
