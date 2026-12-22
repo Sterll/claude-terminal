@@ -5,7 +5,8 @@
  * Files are held as Buffers under absolute POSIX paths. `listSessionFiles` is
  * a JS rendition of the shell listing in src/main/utils/remoteFs.js (the
  * newest files by mtime, `head -n` capped by bytes, and the title and
- * timestamp lines of the tail, numbered as awk numbers them); the real script
+ * timestamp lines of the tail, numbered as awk numbers them, the last prompt
+ * reduced to its timestamp, and the archived mark beside each transcript); the real script
  * is checked against this rendition over a real sh in
  * tests/ipc/claudeRemoteHistory.test.js. Every `readRange` is recorded, so a
  * test can assert which bytes of a transcript were asked for.
@@ -32,6 +33,14 @@ function headOf(data, lines, bytes) {
   return data.subarray(0, Math.min(end, bytes));
 }
 
+/** The awk filter's `{"type":"user","timestamp":...}` for a prompt line, or null. */
+function promptHint(record, opts) {
+  if (!opts.tailPrompt.some((p) => record.includes(p))) return null;
+  if (opts.tailPromptSkip.some((p) => record.includes(p))) return null;
+  const match = /"timestamp":"[^"]*"/.exec(record);
+  return match ? `{"type":"user",${match[0]}}` : null;
+}
+
 /** What the awk filter of the listing prints for one file, as `{ n, text }`. */
 function tailHints(data, opts) {
   const skip = data.length > opts.tailBytes;
@@ -40,6 +49,7 @@ function tailHints(data, opts) {
   if (records.length && records[records.length - 1] === '') records.pop();
   const hints = [];
   const ring = [];
+  let prompt = null;
   records.forEach((record, i) => {
     const n = i + 1;
     if (n === 1 && skip) return;
@@ -47,24 +57,28 @@ function tailHints(data, opts) {
       hints.push({ n, text: record.replace(/\r$/, '') });
       return;
     }
+    const reduced = promptHint(record, opts);
+    if (reduced) prompt = { n, text: reduced };
     if (record.includes(opts.tailLast)) {
       ring.push({ n, text: record.replace(/\r$/, '') });
       if (ring.length > opts.tailLastCount) ring.shift();
     }
   });
-  return [...hints, ...ring].sort((a, b) => a.n - b.n);
+  // awk prints the prompt last, so for one line number it comes second
+  return [...hints, ...ring, ...(prompt ? [prompt] : [])].sort((a, b) => a.n - b.n);
 }
 
 function createMemoryRemoteFs() {
   const files = new Map(); // path -> { data: Buffer, mtimeMs }
   const dirs = new Map();  // path -> mtimeMs
-  const calls = { readRange: [], listSessionFiles: 0, rm: [] };
+  const calls = { readRange: [], listSessionFiles: 0, rm: [], mkdir: [] };
 
   function touchDir(dir, mtimeMs) {
     dirs.set(dir, mtimeMs);
   }
 
-  function writeFile(p, content, mtimeMs) {
+  // Also the remote fs `writeFile(p, data)`, which leaves the time to the clock
+  function writeFile(p, content, mtimeMs = Date.now()) {
     const data = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
     files.set(p, { data, mtimeMs });
     touchDir(path.posix.dirname(p), Math.max(dirs.get(path.posix.dirname(p)) || 0, mtimeMs));
@@ -108,6 +122,7 @@ function createMemoryRemoteFs() {
           head: head.toString('utf8'),
           headTruncated: head.length >= opts.headBytes,
           hints: tailHints(e.data, opts),
+          archive: archiveOf(dir, e.name, opts),
         };
       });
     return {
@@ -115,6 +130,17 @@ function createMemoryRemoteFs() {
       index: index ? index.data.subarray(0, opts.indexBytes).toString('utf8') : null,
       files: listed,
     };
+  }
+
+  /** `head -c` of `<name without .jsonl>/<archiveFile>`, or null */
+  function archiveOf(dir, name, opts) {
+    const f = files.get(`${dir}/${name.replace(/\.jsonl$/, '')}/${opts.archiveFile}`);
+    return f ? f.data.subarray(0, opts.archiveBytes).toString('utf8') || null : null;
+  }
+
+  async function mkdir(p) {
+    calls.mkdir.push(p);
+    if (!dirs.has(p)) touchDir(p, Date.now());
   }
 
   async function rm(p) {
@@ -134,6 +160,7 @@ function createMemoryRemoteFs() {
     readLines: (p, onLine, options) => readLinesVia(readRange, p, onLine, options),
     listSessionFiles,
     rm,
+    mkdir,
   };
 }
 

@@ -206,7 +206,15 @@ async function readLinesVia(readRange, p, onLine, { chunkBytes = READ_LINES_CHUN
  *   line number, which is all a title-and-last-activity scan of the tail looks
  *   at. The first line of a tail that does not start at the beginning of the
  *   file is cut in half and is skipped, as the local tail read skips it.
+ * - `tailPrompt` / `tailPromptSkip`: the last line of the tail that contains
+ *   one of `tailPrompt` and none of `tailPromptSkip` (a prompt, see
+ *   promptTimeOf in claude.ipc.js) is sent reduced to its timestamp, as
+ *   `{"type":"user","timestamp":"..."}` under its own line number. A prompt
+ *   line can be as long as the tail itself (a pasted image), and all an
+ *   archived session needs from it is when it was sent.
  * - `indexFile` / `indexBytes`: the CLI's sessions-index.json, when present.
+ * - `archiveFile` / `archiveBytes`: `<name without .jsonl>/<archiveFile>`
+ *   beside each transcript, the session's archived mark, when present.
  */
 const SESSION_LISTING = Object.freeze({
   maxFiles: 150,
@@ -216,8 +224,12 @@ const SESSION_LISTING = Object.freeze({
   tailAll: Object.freeze(['-title"']),
   tailLast: '"timestamp"',
   tailLastCount: 3,
+  tailPrompt: Object.freeze(['"type":"user"', '"queued_command"']),
+  tailPromptSkip: Object.freeze(['"tool_result"', '"isMeta":true', '"isCompactSummary":true', '"isSidechain":true']),
   indexFile: 'sessions-index.json',
   indexBytes: 2 * 1024 * 1024,
+  archiveFile: 'archived.json',
+  archiveBytes: 4096,
   timeoutMs: 30000,
   maxBuffer: 16 * 1024 * 1024,
 });
@@ -242,18 +254,34 @@ function sessionListingScript(dir, opts) {
   const tailBytes = intOption(opts.tailBytes, 'tailBytes');
   const lastCount = intOption(opts.tailLastCount, 'tailLastCount');
   const indexBytes = intOption(opts.indexBytes, 'indexBytes');
+  const archiveBytes = intOption(opts.archiveBytes, 'archiveBytes');
   const tailAll = Array.isArray(opts.tailAll) ? opts.tailAll : [];
-  const vars = [awkVar('pl', opts.tailLast), ...tailAll.map((p, i) => awkVar(`pa${i}`, p))];
-  const allTest = tailAll.length ? tailAll.map((_, i) => `index($0,pa${i})>0`).join('||') : '0';
+  const tailPrompt = Array.isArray(opts.tailPrompt) ? opts.tailPrompt : [];
+  const tailPromptSkip = Array.isArray(opts.tailPromptSkip) ? opts.tailPromptSkip : [];
+  const vars = [
+    awkVar('pl', opts.tailLast),
+    ...tailAll.map((p, i) => awkVar(`pa${i}`, p)),
+    ...tailPrompt.map((p, i) => awkVar(`pp${i}`, p)),
+    ...tailPromptSkip.map((p, i) => awkVar(`ps${i}`, p)),
+  ];
+  const anyOf = (prefix, list) => (list.length ? list.map((_, i) => `index($0,${prefix}${i})>0`).join('||') : '0');
+  const allTest = anyOf('pa', tailAll);
   const awk = [
     'NR==1&&sk==1{next}',
     `${allTest}{print NR "\\t" $0; next}`,
+    // The last prompt with a timestamp, reduced to that timestamp
+    `(${anyOf('pp', tailPrompt)})&&!(${anyOf('ps', tailPromptSkip)}){if(match($0,/"timestamp":"[^"]*"/)) u=NR "\\t{\\"type\\":\\"user\\"," substr($0,RSTART,RLENGTH) "}"}`,
     `index($0,pl)>0{c++; r[c%${lastCount}]=NR "\\t" $0}`,
-    'END{for(i in r) print r[i]}',
+    'END{for(i in r) print r[i]; if(u!="") print u}',
   ].join(' ');
   if (opts.indexFile && !/^[A-Za-z0-9._-]+$/.test(opts.indexFile)) throw fsError('EINVAL', 'Invalid index file name');
   const index = opts.indexFile
     ? `if [ -f ${q('./' + opts.indexFile)} ]; then head -c ${indexBytes} ${q('./' + opts.indexFile)} 2>/dev/null | tr -d '\\000'; fi`
+    : ':';
+  if (opts.archiveFile && !/^[A-Za-z0-9._-]+$/.test(opts.archiveFile)) throw fsError('EINVAL', 'Invalid archive file name');
+  // A symlink is not followed: the mark is a file the CLI writes, never a link
+  const archive = opts.archiveFile
+    ? `a="./\${f%.jsonl}/"${q(opts.archiveFile)}; if [ -f "$a" ] && [ ! -L "$a" ]; then head -c ${archiveBytes} "$a" 2>/dev/null | tr -d '\\000'; fi`
     : ':';
   const perFile = [
     '[ -f "./$f" ] || continue',
@@ -266,6 +294,8 @@ function sessionListingScript(dir, opts) {
     "printf '\\0'",
     `if [ "$sz" -gt ${tailBytes} ]; then sk=1; else sk=0; fi`,
     `tail -c ${tailBytes} "./$f" 2>/dev/null | tr -d '\\000' | awk -v sk="$sk" ${vars.join(' ')} ${q(awk)}`,
+    "printf '\\0'",
+    archive,
     "printf '\\0'",
   ].join('; ');
   return [
@@ -281,11 +311,11 @@ function sessionListingScript(dir, opts) {
 
 /**
  * Parse the listing output: `<dir stat>\0<index>\0` then, per file,
- * `<name>\0<size> <mtime>\0<head>\0<tail hints>\0`.
+ * `<name>\0<size> <mtime>\0<head>\0<tail hints>\0<archived mark>\0`.
  *
  * @param {Buffer} buffer
  * @param {object} [opts]
- * @returns {{dirMtimeMs: number|null, index: string|null, files: Array<{name: string, size: number|null, mtimeMs: number|null, head: string, headTruncated: boolean, hints: Array<{n: number, text: string}>}>}}
+ * @returns {{dirMtimeMs: number|null, index: string|null, files: Array<{name: string, size: number|null, mtimeMs: number|null, head: string, headTruncated: boolean, hints: Array<{n: number, text: string}>, archive: string|null}>}}
  */
 function parseSessionListing(buffer, opts = SESSION_LISTING) {
   const parts = [];
@@ -301,7 +331,7 @@ function parseSessionListing(buffer, opts = SESSION_LISTING) {
   const indexText = parts.length > 1 ? text(parts[1]) : '';
   const headCap = opts.headBytes || SESSION_LISTING.headBytes;
   const files = [];
-  for (let i = 2; i + 3 < parts.length; i += 4) {
+  for (let i = 2; i + 4 < parts.length; i += 5) {
     const name = text(parts[i]);
     if (!name) continue;
     const [{ size = null, mtimeMs = null } = {}] = parseStatLines(text(parts[i + 1]));
@@ -315,7 +345,7 @@ function parseSessionListing(buffer, opts = SESSION_LISTING) {
       hints.push({ n, text: raw.slice(tab + 1).replace(/\r$/, '') });
     }
     hints.sort((a, b) => a.n - b.n);
-    files.push({ name, size, mtimeMs, head: text(headBuf), headTruncated: headBuf.length >= headCap, hints });
+    files.push({ name, size, mtimeMs, head: text(headBuf), headTruncated: headBuf.length >= headCap, hints, archive: text(parts[i + 4]) || null });
   }
   return {
     dirMtimeMs: dirStat ? dirStat.mtimeMs : null,

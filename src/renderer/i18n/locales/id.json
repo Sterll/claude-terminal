@@ -984,6 +984,19 @@
     "exportedTo": "Diekspor ke {path}",
     "exportError": "Gagal mengekspor sesi",
     "exportFormat": "Format ekspor",
+    "archive": {
+      "archive": "Arsipkan",
+      "unarchive": "Batalkan arsip",
+      "archived": "Sesi diarsipkan",
+      "unarchived": "Sesi dikeluarkan dari arsip",
+      "group": "Diarsipkan",
+      "show": "Diarsipkan ({count})",
+      "hide": "Sembunyikan yang diarsipkan",
+      "allArchived": "Semua percakapan di proyek ini sudah diarsipkan.",
+      "notFound": "Sesi ini sudah tidak ada.",
+      "disconnected": "Tidak terhubung ke {host}: sesi ini ada di sana.",
+      "error": "Sesi tidak dapat diarsipkan"
+    },
     "move": {
       "title": "Pindahkan ke proyek lain",
       "intro": "Pindahkan \"{name}\" dari proyek ini. Percakapan tidak diubah.",

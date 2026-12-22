@@ -717,7 +717,9 @@ does).
   newest `*.jsonl` by `ls -t` (the listing shows fifty), the size, the mtime,
   the first 30 lines capped at 64 KB, and the lines of the last 128 KB that a
   title-and-last-activity scan looks at: every title line, and the last three
-  timestamped ones, numbered by awk. The same parsers then run on that. A head
+  timestamped ones, numbered by awk, plus the last prompt reduced to its
+  timestamp, and each transcript's archived mark (`<id>/archived.json`, at most
+  4 KB). The same parsers then run on that. A head
   cut by its cap drops its partial last line, so a transcript whose first
   lines are huge can list without its first prompt; nothing else differs.
   Cached by `(profileId, remote.path, directory mtime)`, and for 15 s at most,
@@ -725,6 +727,10 @@ does).
 - History loading stays tail-first: `readRange` on the end of the file
   (`tail -c` / `dd skip=`), so a 50 MB transcript costs only the tail.
 - Delete runs `rm --` remotely. Export reads remotely and writes locally.
+  Archive and unarchive write `<id>/archived.json` on the host (`mkdir -p`,
+  then the atomic temp-and-rename write), the file the Agent SDK's
+  `archiveSession` writes locally; the transcript is never opened, so a CLI
+  running the session on the host is not disturbed.
   Move-session, orphaned worktree discovery and workflow session cleanup are
   disabled for remote projects.
 - While disconnected, the sessions modal, Files session picker and Timeline show

@@ -495,13 +495,16 @@ contextBridge.exposeInMainWorld('electron_api', {
 
   // ==================== CLAUDE ====================
   claude: {
-    sessions: (projectPath) => ipcRenderer.invoke('claude-sessions', projectPath),
+    // Archived sessions are left out unless `{ includeArchived: true }`
+    sessions: (projectPath, options) => ipcRenderer.invoke('claude-sessions', projectPath, { includeArchived: !!options?.includeArchived }),
     // `{ sessions, disconnected, host }`: what a remote project's views need to
     // say "history lives on <host>" instead of showing an empty list
-    sessionListing: (projectPath) => ipcRenderer.invoke('claude-sessions', projectPath, { withStatus: true }),
+    sessionListing: (projectPath, options) => ipcRenderer.invoke('claude-sessions', projectPath, { withStatus: true, includeArchived: !!options?.includeArchived }),
     sessionReplay: (params) => ipcRenderer.invoke('claude-session-replay', params),
     sessionChanges: (params) => ipcRenderer.invoke('claude-session-changes', params),
     deleteSession: (params) => ipcRenderer.invoke('claude-delete-session', params),
+    // { projectPath, sessionId, archived } -> { success, archived } or { success: false, code?, error, disconnected? }
+    setSessionArchived: (params) => ipcRenderer.invoke('claude-set-session-archived', params),
     exportSession: (params) => ipcRenderer.invoke('claude-export-session', params),
     moveSession: (params) => ipcRenderer.invoke('claude-move-session', params),
     sessionBrief: (params) => ipcRenderer.invoke('claude-session-brief', params),

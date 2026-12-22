@@ -392,11 +392,22 @@ describeSh('over the real remoteFs and a real sh', () => {
   test('the shell listing matches the in-memory rendition of it', async () => {
     const rfs = realFs();
     const dir = `${shHome}/.claude/projects/${encodeProjectPath(REMOTE_PATH)}`;
+    // An archived mark beside one transcript, older than its prompts (so the
+    // session reads as taken out of the archive, and the next test's
+    // local/remote comparison is unchanged)
+    const mark = '{"archived":true,"at":"2026-01-01T00:00:00.000Z","by":"sdk"}';
+    fs.mkdirSync(path.join(realDir, SID_A), { recursive: true });
+    fs.writeFileSync(path.join(realDir, SID_A, 'archived.json'), mark);
+    const host = memoryHost();
+    host.writeFile(`${REMOTE_DIR}/${SID_A}/archived.json`, mark, MTIMES[`${SID_A}.jsonl`] * 1000);
     const real = await rfs.listSessionFiles(dir);
-    const mem = await memoryHost().listSessionFiles(REMOTE_DIR);
-    const shape = (listing) => listing.files.map(({ name, size, mtimeMs, head, headTruncated, hints }) => ({ name, size, mtimeMs, head, headTruncated, hints }));
+    const mem = await host.listSessionFiles(REMOTE_DIR);
+    const shape = (listing) => listing.files.map(({ name, size, mtimeMs, head, headTruncated, hints, archive }) => ({ name, size, mtimeMs, head, headTruncated, hints, archive }));
     expect(shape(real)).toEqual(shape(mem));
     expect(real.index).toBe(INDEX);
+    expect(real.files.find(f => f.name === `${SID_A}.jsonl`).archive).toBe(mark);
+    // The last prompt of the tail, reduced to its time
+    expect(real.files.find(f => f.name === `${SID_A}.jsonl`).hints.some(h => /^\{"type":"user","timestamp":"[^"]+"\}$/.test(h.text))).toBe(true);
   });
 
   test('sessions and history read over the channel equal the local ones', async () => {
@@ -419,11 +430,15 @@ describe('parseSessionListing', () => {
     const NUL = '\u0000';
     const buf = Buffer.from([
       '10 1790000000', '{"entries":[]}',
-      'a.jsonl', '500 1790000060', head, '2\t{"t":1}\nbad\n1\t{"t":0}\n',
+      'a.jsonl', '500 1790000060', head, '2\t{"t":1}\nbad\n1\t{"t":0}\n', '',
+      'b.jsonl', '300 1790000000', 'h', '', '{"archived":true,"at":"2026-01-01T00:00:00.000Z","by":"sdk"}',
     ].join(NUL) + NUL, 'utf8');
     const listing = parseSessionListing(buf, { ...SESSION_LISTING, headBytes: 10 });
     expect(listing.dirMtimeMs).toBe(1790000000000);
     expect(listing.index).toBe('{"entries":[]}');
-    expect(listing.files).toEqual([{ name: 'a.jsonl', size: 500, mtimeMs: 1790000060000, head, headTruncated: true, hints: [{ n: 1, text: '{"t":0}' }, { n: 2, text: '{"t":1}' }] }]);
+    expect(listing.files).toEqual([
+      { name: 'a.jsonl', size: 500, mtimeMs: 1790000060000, head, headTruncated: true, hints: [{ n: 1, text: '{"t":0}' }, { n: 2, text: '{"t":1}' }], archive: null },
+      { name: 'b.jsonl', size: 300, mtimeMs: 1790000000000, head: 'h', headTruncated: false, hints: [], archive: '{"archived":true,"at":"2026-01-01T00:00:00.000Z","by":"sdk"}' },
+    ]);
   });
 });

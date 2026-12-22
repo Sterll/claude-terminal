@@ -2652,6 +2652,10 @@ async function _toggleModalPin(sessionId) {
   return !!pins[sessionId];
 }
 
+// Archiving, shared with the Sessions panel: the toggle state, the card
+// button, the IPC call and its messages
+const sessionArchive = require('./src/renderer/ui/components/terminal/sessionArchive');
+
 // SVG sprites for session modal
 const MODAL_SVG_DEFS = `<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
   <symbol id="sm-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></symbol>
@@ -2666,6 +2670,7 @@ const MODAL_SVG_DEFS = `<svg style="display:none" xmlns="http://www.w3.org/2000/
   <symbol id="sm-move" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h5a2 2 0 0 0 2-2V6a2 2 0 0 1 2-2h7"/><polyline points="17 1 21 5 17 9"/></symbol>
   <symbol id="sm-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></symbol>
   <symbol id="sm-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></symbol>
+  ${sessionArchive.archiveSymbols('sm')}
 </svg>`;
 
 // The sessions modal shows the same records as the Sessions panel, so it
@@ -2815,13 +2820,14 @@ function _showMoveSessionModal(session, fromProject, onFinish) {
 function _buildModalCardHtml(s, index) {
   const freshClass = s.freshness ? ` session-card--${s.freshness}` : '';
   const pinnedClass = s.pinned ? ' session-card--pinned' : '';
+  const archivedClass = s.archived ? ' session-card--archived' : '';
   const animClass = index < 10 ? ' session-card--anim' : ' session-card--instant';
   const skillClass = s.isSkill ? ' session-card-icon--skill' : '';
   const titleSkillClass = s.isSkill ? ' session-card-title--skill' : '';
   const iconId = s.isSkill ? 'sm-bolt' : 'sm-chat';
   const pinTitle = s.pinned ? t('sessions.unpin') : t('sessions.pin');
 
-  return `<div class="session-card${freshClass}${pinnedClass}${animClass}" data-sid="${s.sessionId}" style="--ci:${index < 10 ? index : 0}">
+  return `<div class="session-card${freshClass}${pinnedClass}${archivedClass}${animClass}" data-sid="${s.sessionId}" style="--ci:${index < 10 ? index : 0}">
 <div class="session-card-icon${skillClass}"><svg width="16" height="16"><use href="#${iconId}"/></svg></div>
 <div class="session-card-body">
 <span class="session-card-title${titleSkillClass}">${escapeHtml(_truncateModalText(s.displayTitle, 80))}</span>
@@ -2834,6 +2840,7 @@ ${s.gitBranch ? `<span class="session-meta-branch"><svg width="10" height="10"><
 </div>
 <button class="session-card-pin" data-pin-sid="${s.sessionId}" title="${pinTitle}"><svg width="13" height="13"><use href="#sm-pin"/></svg></button>
 <button class="session-card-move" data-move-sid="${s.sessionId}" title="${escapeHtml(t('sessions.move.title'))}"><svg width="13" height="13"><use href="#sm-move"/></svg></button>
+${sessionArchive.archiveButtonHtml(s, 'sm')}
 <div class="session-card-arrow"><svg width="12" height="12"><use href="#sm-arrow"/></svg></div>
 </div>`;
 }
@@ -2845,9 +2852,11 @@ async function showSessionsModal(project) {
   // channel. While the host is not connected, say where they are rather than
   // "no conversations".
   let remoteListing = null;
+  // Archived sessions come too and are hidden below until asked for
+  const listOptions = { includeArchived: true };
   if (isRemoteProject(project)) {
     try {
-      remoteListing = await api.claude.sessionListing(project.path);
+      remoteListing = await api.claude.sessionListing(project.path, listOptions);
     } catch (_) {
       remoteListing = null;
     }
@@ -2875,7 +2884,9 @@ async function showSessionsModal(project) {
     : null;
 
   try {
-    const sessions = remoteListing ? (remoteListing.sessions || []) : await api.claude.sessions(project.path);
+    const sessions = remoteListing ? (remoteListing.sessions || []) : await api.claude.sessions(project.path, listOptions);
+    const archivedCount = sessionArchive.countArchived(sessions);
+    const visible = sessionArchive.visibleSessions(sessions);
 
     // With a claude.ai tab the dialog stays up even with no local session: a
     // user whose work so far happened on claude.ai is exactly who opens it.
@@ -2895,7 +2906,7 @@ async function showSessionsModal(project) {
     const modalEl = document.getElementById('modal');
     modalEl?.classList.add('modal--sessions');
 
-    const processed = await _preprocessModalSessions(sessions || []);
+    const processed = await _preprocessModalSessions(visible);
     const groups = _groupModalSessions(processed);
     const flatSessions = [];
     groups.forEach(g => g.sessions.forEach(s => flatSessions.push(s)));
@@ -2918,9 +2929,9 @@ async function showSessionsModal(project) {
       </div>`;
     }).join('');
 
-    const localCount = (sessions || []).length;
-    // Open on claude.ai when there is nothing here to resume.
-    let activeSource = withCloud && localCount === 0 ? 'cloud' : 'local';
+    const localCount = visible.length;
+    // Open on claude.ai when there is nothing here to resume, archived or not
+    let activeSource = withCloud && (sessions || []).length === 0 ? 'cloud' : 'local';
     const sourceTabsHtml = withCloud ? `
         <div class="sessions-source-tabs" role="tablist">
           <button class="sessions-source-tab${activeSource === 'local' ? ' active' : ''}" role="tab" data-source="local" aria-selected="${activeSource === 'local'}">
@@ -2936,7 +2947,7 @@ async function showSessionsModal(project) {
         </div>` : '';
     const localPaneHtml = localCount
       ? groupsHtml
-      : `<div class="sessions-modal-empty"><p>${escapeHtml(t('terminals.noTerminals') || 'No conversations yet')}</p></div>`;
+      : `<div class="sessions-modal-empty"><p>${escapeHtml(archivedCount ? t('sessions.archive.allArchived') : (t('terminals.noTerminals') || 'No conversations yet'))}</p></div>`;
 
     showModal(t('terminals.resumeConversation') || 'Resume a conversation', `
       ${MODAL_SVG_DEFS}
@@ -2948,6 +2959,7 @@ async function showSessionsModal(project) {
             <input type="text" class="sessions-search" placeholder="${t('common.search') || 'Search'}..." />
           </div>
           ${withCloud ? '' : `<span class="sessions-count">${localCount}</span>`}
+          ${sessionArchive.archiveToggleHtml(archivedCount)}
           <button class="sessions-new-btn">
             <svg width="14" height="14"><use href="#sm-plus"/></svg>
             ${t('common.new') || 'New'}
@@ -2985,6 +2997,23 @@ async function showSessionsModal(project) {
         if (session) _showMoveSessionModal(session, project, () => showSessionsModal(project));
         return;
       }
+      const archiveBtn = e.target.closest('.session-card-archive');
+      if (archiveBtn) {
+        e.stopPropagation();
+        const sid = archiveBtn.dataset.archiveSid;
+        if (!sid || archiveBtn.disabled) return;
+        archiveBtn.disabled = true;
+        const done = await sessionArchive.setSessionArchived({
+          api,
+          projectPath: project.path,
+          sessionId: sid,
+          archived: archiveBtn.dataset.archived !== '1',
+          showToast,
+        });
+        if (done) showSessionsModal(project);
+        else archiveBtn.disabled = false;
+        return;
+      }
       const card = e.target.closest('.session-card');
       if (!card) return;
       const sessionId = card.dataset.sid;
@@ -3007,6 +3036,12 @@ async function showSessionsModal(project) {
     document.querySelector('.sessions-modal-modern .sessions-new-btn')?.addEventListener('click', () => {
       closeModal();
       createTerminalForProject(project);
+    });
+
+    // Show or hide archived sessions
+    document.querySelector('.sessions-modal-modern .sessions-archived-toggle')?.addEventListener('click', () => {
+      sessionArchive.setShowingArchived(!sessionArchive.isShowingArchived());
+      showSessionsModal(project);
     });
 
     // Search

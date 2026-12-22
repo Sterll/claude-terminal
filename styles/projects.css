@@ -1759,14 +1759,15 @@ body.compact-projects .project-item:not(.active):hover {
   text-decoration: line-through;
 }
 
-/* ── Card action buttons (rename, move, pin) ──
-   One rule for the three: they are the same control with a different glyph.
+/* ── Card action buttons (rename, move, pin, archive) ──
+   One rule for the four: they are the same control with a different glyph.
 
    They stay hidden until the card is hovered, but once shown they are shown
    properly — at 0.4 opacity over --text-muted they were barely distinguishable
    from the card background, so the actions read as decoration rather than as
    buttons you can press. */
 .session-card-pin,
+.session-card-archive,
 .session-card-move,
 .session-card-rename {
   width: 28px;
@@ -1786,6 +1787,7 @@ body.compact-projects .project-item:not(.active):hover {
 }
 
 .session-card-pin svg,
+.session-card-archive svg,
 .session-card-move svg {
   width: 13px;
   height: 13px;
@@ -1801,6 +1803,7 @@ body.compact-projects .project-item:not(.active):hover {
 }
 
 .session-card:hover .session-card-pin,
+.session-card:hover .session-card-archive,
 .session-card:hover .session-card-move,
 .session-card:hover .session-card-rename {
   opacity: 1;
@@ -1808,6 +1811,7 @@ body.compact-projects .project-item:not(.active):hover {
 }
 
 .session-card-pin:hover,
+.session-card-archive:hover,
 .session-card-move:hover,
 .session-card-rename:hover {
   opacity: 1 !important;
@@ -1816,6 +1820,7 @@ body.compact-projects .project-item:not(.active):hover {
 }
 
 .session-card-pin:focus-visible,
+.session-card-archive:focus-visible,
 .session-card-move:focus-visible,
 .session-card-rename:focus-visible {
   opacity: 1;
@@ -1828,6 +1833,55 @@ body.compact-projects .project-item:not(.active):hover {
 .session-card--pinned .session-card-pin {
   opacity: 1;
   color: var(--accent);
+}
+
+/* ── Archived sessions ──
+   Only on screen once the user asked to see them, in a group of their own.
+   Dimmed rather than restyled: they are the same records, set aside, and
+   still open on a click. Hovering brings them back to full strength so the
+   one being looked for reads normally. */
+.session-card--archived {
+  opacity: 0.6;
+}
+
+.session-card--archived:hover,
+.session-card--archived:focus-within {
+  opacity: 1;
+}
+
+.sessions-archived-toggle {
+  padding: 6px 10px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.sessions-archived-toggle:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.sessions-archived-toggle.active {
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.sessions-archived-toggle:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.sessions-archived-empty {
+  margin: 24px 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
 }
 
 /* ── Move-to-project modal ── */

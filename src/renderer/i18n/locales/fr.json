@@ -1079,6 +1079,19 @@
     "exportedTo": "Exportée vers {path}",
     "exportError": "Erreur lors de l'export",
     "exportFormat": "Format d'export",
+    "archive": {
+      "archive": "Archiver",
+      "unarchive": "Désarchiver",
+      "archived": "Session archivée",
+      "unarchived": "Session désarchivée",
+      "group": "Archivées",
+      "show": "Archivées ({count})",
+      "hide": "Masquer les archivées",
+      "allArchived": "Toutes les conversations de ce projet sont archivées.",
+      "notFound": "Cette session n'existe plus.",
+      "disconnected": "Non connecté à {host} : la session se trouve là-bas.",
+      "error": "La session n'a pas pu être archivée"
+    },
     "move": {
       "title": "Déplacer vers un autre projet",
       "intro": "Déplacer « {name} » hors de ce projet. La conversation n’est pas modifiée.",

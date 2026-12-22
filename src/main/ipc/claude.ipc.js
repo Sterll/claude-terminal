@@ -18,6 +18,7 @@ const {
   getRemoteSessionsDir,
 } = require('../../shared/session-dirs');
 const { isRemotePath } = require('../../shared/remote-path');
+const { SESSION_LISTING } = require('../utils/remoteFs');
 
 // Only read the first lines of a transcript for its listing entry
 const SESSION_INFO_MAX_LINES = 30;
@@ -109,7 +110,7 @@ const TITLE_TAIL_BYTES = 128 * 1024;
  * @param {number} size - File size in bytes (from a stat the caller already did)
  * @returns {Promise<{customTitle: string, aiTitle: string, lastActivity: string}>}
  */
-async function readSessionTitle(filePath, size) {
+async function readSessionTitle(filePath, size, options) {
   let handle;
   try {
     handle = await fs.promises.open(filePath, 'r');
@@ -122,9 +123,11 @@ async function readSessionTitle(filePath, size) {
     // The first line is cut in half unless the read started at the beginning
     if (start > 0) lines.shift();
 
-    return scanTitleLines(lines);
+    return scanTitleLines(lines, options);
   } catch {
-    return { customTitle: '', aiTitle: '', lastActivity: '' };
+    return options?.wantPrompt
+      ? { customTitle: '', aiTitle: '', lastActivity: '', lastPromptAt: '' }
+      : { customTitle: '', aiTitle: '', lastActivity: '' };
   } finally {
     await handle?.close().catch(() => {});
   }
@@ -135,28 +138,122 @@ async function readSessionTitle(filePath, size) {
  * tail, walked from the end. Only lines naming a title or carrying a
  * timestamp are ever parsed, which is what lets a remote host send just those
  * (see SESSION_LISTING in remoteFs.js) and get the same answer.
+ *
+ * With `wantPrompt`, also the time of the last prompt (`lastPromptAt`), which
+ * is what decides whether an archived session still is one (see
+ * isArchivedNow). Only asked for sessions that carry an archived mark, since
+ * finding it can mean walking past every tool result of the last turn.
+ *
  * @param {string[]} lines - whole lines, in file order
- * @returns {{customTitle: string, aiTitle: string, lastActivity: string}}
+ * @param {{wantPrompt?: boolean}} [options]
+ * @returns {{customTitle: string, aiTitle: string, lastActivity: string, lastPromptAt?: string}}
  */
-function scanTitleLines(lines) {
+function scanTitleLines(lines, { wantPrompt = false } = {}) {
   let customTitle = '';
   let aiTitle = '';
   let lastActivity = '';
+  let lastPromptAt = wantPrompt ? '' : null;
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
     if (!line) continue;
+    if (lastPromptAt === '') lastPromptAt = promptTimeOf(line);
     const isTitleLine = line.indexOf('-title"') !== -1;
     const mayHaveTimestamp = !lastActivity && line.indexOf('"timestamp"') !== -1;
-    if (!isTitleLine && !mayHaveTimestamp) continue; // cheap pre-filter
-    try {
-      const obj = JSON.parse(line);
-      if (!customTitle && obj.type === 'custom-title' && obj.customTitle) customTitle = obj.customTitle;
-      else if (!aiTitle && obj.type === 'ai-title' && obj.aiTitle) aiTitle = obj.aiTitle;
-      if (!lastActivity && obj.timestamp) lastActivity = obj.timestamp;
-      if (customTitle && aiTitle && lastActivity) break;
-    } catch { /* skip malformed lines */ }
+    if (isTitleLine || mayHaveTimestamp) { // cheap pre-filter
+      try {
+        const obj = JSON.parse(line);
+        if (!customTitle && obj.type === 'custom-title' && obj.customTitle) customTitle = obj.customTitle;
+        else if (!aiTitle && obj.type === 'ai-title' && obj.aiTitle) aiTitle = obj.aiTitle;
+        if (!lastActivity && obj.timestamp) lastActivity = obj.timestamp;
+      } catch { /* skip malformed lines */ }
+    }
+    if (customTitle && aiTitle && lastActivity && lastPromptAt !== '') break;
   }
-  return { customTitle, aiTitle, lastActivity };
+  if (lastPromptAt === null) return { customTitle, aiTitle, lastActivity };
+  return { customTitle, aiTitle, lastActivity, lastPromptAt };
+}
+
+// ─── Archived sessions ──────────────────────────────────────────────────────
+//
+// Claude Code and the Agent SDK (`archiveSession` / `unarchiveSession`) keep
+// the archived mark in a file of its own beside the transcript, never in it:
+// `<sessions dir>/<sessionId>/archived.json`, the directory that also holds a
+// session's subagent transcripts, holding `{"archived":true|false,"at":"<ISO
+// time>","by":"sdk"}`. Unarchiving rewrites it with `false` rather than
+// deleting it. And the mark is not the whole answer: a prompt sent in the
+// session after `at` unarchives it without touching the file, so the CLI's
+// `/resume` picker and `listSessions()` both compare it with the transcript.
+// The readers below do the same, local and remote alike.
+const ARCHIVE_FILE = 'archived.json';
+const ARCHIVE_MAX_BYTES = 4096;
+
+/**
+ * The archived mark of a session, from the text of its archived.json.
+ * @param {string|null|undefined} text
+ * @returns {{archived: boolean, atMs: number}|null} null when absent or unusable
+ */
+function parseArchiveRecord(text) {
+  if (typeof text !== 'string' || !text || text.length > ARCHIVE_MAX_BYTES) return null;
+  try {
+    const obj = JSON.parse(text);
+    if (!obj || typeof obj.archived !== 'boolean' || typeof obj.at !== 'string') return null;
+    const atMs = Date.parse(obj.at);
+    if (!Number.isFinite(atMs)) return null;
+    return { archived: obj.archived, atMs };
+  } catch {
+    return null;
+  }
+}
+
+/** The text an archive or unarchive writes, as the SDK writes it. */
+function archiveRecordText(archived, at = new Date()) {
+  return JSON.stringify({ archived: !!archived, at: at.toISOString(), by: 'sdk' });
+}
+
+/**
+ * The time of a transcript line that counts as a prompt, '' for any other.
+ * A prompt is what the SDK counts as one when it decides that a session was
+ * taken up again: a user line that is not a tool result, a meta line, a
+ * compaction summary or a subagent's, and a queued command. Decided on the raw
+ * text with the very patterns the remote listing filters on (SESSION_LISTING
+ * in remoteFs.js), so a local and a remote transcript always agree.
+ * @param {string} line
+ * @returns {string}
+ */
+function promptTimeOf(line) {
+  if (!SESSION_LISTING.tailPrompt.some(p => line.indexOf(p) !== -1)) return '';
+  if (SESSION_LISTING.tailPromptSkip.some(p => line.indexOf(p) !== -1)) return '';
+  const match = /"timestamp":"([^"]*)"/.exec(line);
+  return match ? match[1] : '';
+}
+
+/**
+ * Whether a session is archived now: marked so, and no prompt since.
+ * @param {{archived: boolean, atMs: number}|null} record
+ * @param {string} [lastPromptAt]
+ * @returns {boolean}
+ */
+function isArchivedNow(record, lastPromptAt) {
+  if (!record || !record.archived) return false;
+  const promptMs = Date.parse(lastPromptAt || '');
+  return !(Number.isFinite(promptMs) && promptMs > record.atMs);
+}
+
+/**
+ * The archived mark of a local transcript, or null. `<dir>/<sessionId>/` only
+ * exists for some sessions, so the caller says whether it is worth a read.
+ * @param {string} filePath - the transcript
+ * @param {string} sessionId
+ */
+async function readLocalArchiveRecord(filePath, sessionId) {
+  try {
+    const file = path.join(path.dirname(filePath), sessionId, ARCHIVE_FILE);
+    const stat = await fs.promises.stat(file);
+    if (!stat.isFile() || stat.size > ARCHIVE_MAX_BYTES) return null;
+    return parseArchiveRecord(await fs.promises.readFile(file, 'utf8'));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -230,11 +327,17 @@ function applySessionsIndex(sessions, rawData) {
  * session id, titled from the tail of its transcript, ordered by real last
  * activity. `readTitle` is where the local and the remote listings differ.
  *
+ * Archived sessions are ranked apart and come after the others, up to fifty
+ * of them too: hidden by default, they must not take the places of the
+ * sessions the list is for, and the user who asks to see them should not find
+ * the list empty because fifty newer ones were archived.
+ *
  * @param {Array<object>} entries - listing entries carrying `size` and `filePath`
- * @param {(session: object) => Promise<{customTitle: string, aiTitle: string, lastActivity: string}>} readTitle
- * @returns {Promise<Array<object>>} sessions without `size` and `filePath`
+ * @param {(session: object, options: {wantPrompt: boolean}) => Promise<{customTitle: string, aiTitle: string, lastActivity: string, lastPromptAt?: string}>} readTitle
+ * @param {(session: object) => Promise<{archived: boolean, atMs: number}|null>} [readArchive]
+ * @returns {Promise<Array<object>>} sessions without `size` and `filePath`, each with `archived`
  */
-async function rankSessions(entries, readTitle) {
+async function rankSessions(entries, readTitle, readArchive = null) {
   // A session that ran in the project and then in a worktree can have left a
   // transcript in both. They are two halves of one conversation and only the
   // last one is live, so the most recent wins and the id appears once.
@@ -246,43 +349,73 @@ async function rankSessions(entries, readTitle) {
     }
   }
   const allSessions = [...byId.values()];
+  const records = new Map();
+  if (readArchive) {
+    await Promise.all(allSessions.map(async (session) => {
+      const record = await readArchive(session);
+      if (record) records.set(session, record);
+    }));
+  }
+  const byMtime = (a, b) => new Date(b.modified) - new Date(a.modified);
 
   // Pre-rank by mtime and read tails only for the head of that ranking: a
   // 128 KB tail read per file is wasted on sessions that can't make the cut.
   // The margin over 50 absorbs mtime drift (appends only push mtime forward,
   // so a session with recent real activity is always near the top by mtime).
-  const candidates = allSessions
-    .sort((a, b) => new Date(b.modified) - new Date(a.modified))
-    .slice(0, 80);
+  // Sessions marked archived are pre-ranked in a pool of their own; the tail
+  // read then says whether a prompt since took one out of the archive.
+  const marked = (session) => Boolean(records.get(session)?.archived);
+  const candidates = [
+    ...allSessions.filter(s => !marked(s)).sort(byMtime).slice(0, 80),
+    ...allSessions.filter(marked).sort(byMtime).slice(0, 80),
+  ];
 
   await Promise.all(candidates.map(async (session) => {
-    const { customTitle, aiTitle, lastActivity } = await readTitle(session);
+    const record = records.get(session) || null;
+    const { customTitle, aiTitle, lastActivity, lastPromptAt } = await readTitle(session, { wantPrompt: marked(session) });
     session.title = customTitle || aiTitle || '';
     session.customTitle = customTitle;
     session.aiTitle = aiTitle;
     // Order and time labels follow the conversation, not file housekeeping
     if (lastActivity) session.modified = lastActivity;
+    session.archived = isArchivedNow(record, lastPromptAt);
   }));
 
-  // Final order by real last activity (most recent first), limit to 50
-  const top = candidates
-    .sort((a, b) => new Date(b.modified) - new Date(a.modified))
-    .slice(0, 50);
+  // Final order by real last activity (most recent first), limit to 50 each
+  const top = [
+    ...candidates.filter(s => !s.archived).sort(byMtime).slice(0, 50),
+    ...candidates.filter(s => s.archived).sort(byMtime).slice(0, 50),
+  ];
 
   return top.map(({ size, filePath, ...session }) => session);
 }
 
-async function getClaudeSessions(projectPath) {
-  if (isRemotePath(projectPath)) return (await getRemoteSessionsListing(projectPath)).sessions;
+/** A listing without its archived sessions, unless they were asked for. */
+function withoutArchived(sessions, options) {
+  if (options && options.includeArchived) return sessions;
+  return sessions.filter(s => !s.archived);
+}
+
+/**
+ * @param {string} projectPath
+ * @param {{includeArchived?: boolean}} [options] - archived sessions are left
+ *   out unless asked for, as the CLI's own `/resume` picker leaves them out
+ */
+async function getClaudeSessions(projectPath, options) {
+  if (isRemotePath(projectPath)) return (await getRemoteSessionsListing(projectPath, options)).sessions;
   // The project's own directory plus one per worktree — a session that moved
   // into a worktree was re-filed there by the CLI, history and all.
   const sources = listProjectSessionDirs(projectPath);
   const cached = _sessionsCache.get(projectPath);
   if (cached && Date.now() - cached.at < SESSIONS_CACHE_MS) {
-    if (await _sessionsSignature(sources) === cached.signature) return cached.sessions;
+    if (await _sessionsSignature(sources) === cached.signature) return withoutArchived(cached.sessions, options);
   }
 
   try {
+    // Transcripts that have a `<sessionId>/` directory beside them, the only
+    // ones that can carry an archived mark: most do not, and asking the disk
+    // for a file in a directory the readdir already said is absent is waste.
+    const withSidecar = new Set();
     const perSource = await Promise.all(sources.map(async (source) => {
       let files;
       try {
@@ -290,6 +423,7 @@ async function getClaudeSessions(projectPath) {
       } catch {
         return []; // a worktree that never ran a session has no directory
       }
+      const names = new Set(files);
 
       const jsonlFiles = files.filter(f => f.endsWith('.jsonl'));
       if (jsonlFiles.length === 0) return [];
@@ -310,6 +444,8 @@ async function getClaudeSessions(projectPath) {
           if (stat.size < 200) return null;
 
           const sessionId = info.sessionId || file.replace('.jsonl', '');
+          // The SDK only ever marks a transcript named after its session
+          if (file === `${sessionId}.jsonl` && names.has(sessionId)) withSidecar.add(filePath);
 
           return {
             sessionId,
@@ -347,13 +483,17 @@ async function getClaudeSessions(projectPath) {
       return sessions;
     }));
 
-    const sessions = await rankSessions(perSource.flat(), (session) => readSessionTitle(session.filePath, session.size));
+    const sessions = await rankSessions(
+      perSource.flat(),
+      (session, opts) => readSessionTitle(session.filePath, session.size, opts),
+      async (session) => (withSidecar.has(session.filePath) ? readLocalArchiveRecord(session.filePath, session.sessionId) : null),
+    );
     _sessionsCache.set(projectPath, {
       at: Date.now(),
       signature: await _sessionsSignature(sources),
       sessions,
     });
-    return sessions;
+    return withoutArchived(sessions, options);
   } catch (error) {
     console.error('Error reading Claude sessions:', error);
     return [];
@@ -1647,6 +1787,67 @@ async function deleteSession(projectPath, sessionId) {
   return { success: true };
 }
 
+// The Agent SDK, for the session mutations it owns (archive, unarchive).
+// Loaded on first use, like ChatService loads it; replaced in tests.
+let _sessionSdkOverride = null;
+let _sessionSdkPromise = null;
+function sessionSdk() {
+  if (_sessionSdkOverride) return Promise.resolve(_sessionSdkOverride);
+  if (!_sessionSdkPromise) _sessionSdkPromise = import('@anthropic-ai/claude-agent-sdk');
+  return _sessionSdkPromise;
+}
+
+/** Test hook: the SDK module `setSessionArchived` calls, or null for the real one. */
+function _setSessionSdk(sdk) {
+  _sessionSdkOverride = sdk;
+}
+
+/** What a session mutation answers when the session is not there. */
+function sessionNotFound() {
+  return { success: false, code: 'SESSION_NOT_FOUND', error: 'Session not found' };
+}
+
+/**
+ * Archive or unarchive a session. Local sessions go through the SDK's
+ * `archiveSession` / `unarchiveSession`, which write the mark the CLI's own
+ * `/resume` picker reads; a remote one gets the same file written on its host
+ * (see setRemoteSessionArchived). Neither touches the transcript, and an
+ * archived session stays resumable: a prompt sent in it unarchives it.
+ *
+ * @param {string} projectPath
+ * @param {string} sessionId
+ * @param {boolean} archived
+ * @returns {Promise<{success: boolean, archived?: boolean, code?: string, error?: string}>}
+ */
+async function setSessionArchived(projectPath, sessionId, archived) {
+  if (typeof sessionId !== 'string' || !sessionId) return sessionNotFound();
+  if (isRemotePath(projectPath)) return setRemoteSessionArchived(projectPath, sessionId, !!archived);
+  // Checked here first so that an id from another project is never marked:
+  // without `dir` the SDK would find it anywhere on the machine.
+  const filePath = await resolveSessionFileInProject(projectPath, sessionId);
+  if (!filePath) return sessionNotFound();
+  const sdk = await sessionSdk();
+  const mutate = archived ? sdk.archiveSession : sdk.unarchiveSession;
+  if (typeof mutate !== 'function') throw new Error('This version of the Agent SDK cannot archive sessions');
+  try {
+    await mutate(sessionId, { dir: projectPath });
+  } catch (err) {
+    if (err?.code !== 'SESSION_NOT_FOUND') throw err;
+    // The SDK resolves `dir` to its canonical path before encoding it, which
+    // can name another directory than the one this app found the transcript
+    // in (a symlinked or differently cased project path). The transcript
+    // exists, so let the SDK look for it by id.
+    try {
+      await mutate(sessionId);
+    } catch (retryErr) {
+      if (retryErr?.code === 'SESSION_NOT_FOUND') return sessionNotFound();
+      throw retryErr;
+    }
+  }
+  invalidateSessionsCache(projectPath);
+  return { success: true, archived: !!archived };
+}
+
 // ─── Moving a session between projects ──────────────────────────────────────
 //
 // Claude Code files a session under the directory encoding of the cwd it was
@@ -2089,9 +2290,10 @@ function listedHeadLines(file) {
 /**
  * The sessions of a remote project, or where they are when they cannot be read.
  * @param {string} projectUri
+ * @param {{includeArchived?: boolean}} [options]
  * @returns {Promise<{sessions: Array, disconnected: boolean, host: string, state?: string, error?: string}>}
  */
-async function getRemoteSessionsListing(projectUri) {
+async function getRemoteSessionsListing(projectUri, options) {
   let ctx;
   try {
     ctx = await remoteSessionContext(projectUri);
@@ -2103,6 +2305,7 @@ async function getRemoteSessionsListing(projectUri) {
   try {
     const listing = await remoteListing(ctx);
     const hintsByPath = new Map();
+    const archiveByPath = new Map();
     const entries = [];
     for (const file of listing.files) {
       const info = newSessionInfo();
@@ -2113,6 +2316,10 @@ async function getRemoteSessionsListing(projectUri) {
       if (size < 200) continue;
       const filePath = path.posix.join(ctx.dir, file.name);
       hintsByPath.set(filePath, file.hints || []);
+      // The listing reads `<name without .jsonl>/archived.json`, which is the
+      // session's own directory for every transcript named after its id
+      const sid = info.sessionId || file.name.replace('.jsonl', '');
+      if (file.archive && file.name === `${sid}.jsonl`) archiveByPath.set(filePath, parseArchiveRecord(file.archive));
       entries.push({
         sessionId: info.sessionId || file.name.replace('.jsonl', ''),
         summary: '',
@@ -2134,8 +2341,12 @@ async function getRemoteSessionsListing(projectUri) {
     if (listing.index) {
       try { applySessionsIndex(entries, listing.index); } catch { /* index may be stale or cut, that's ok */ }
     }
-    const sessions = await rankSessions(entries, async (session) => scanTitleLines((hintsByPath.get(session.filePath) || []).map(h => h.text)));
-    return { sessions, disconnected: false, host: ctx.host };
+    const sessions = await rankSessions(
+      entries,
+      async (session, opts) => scanTitleLines((hintsByPath.get(session.filePath) || []).map(h => h.text), opts),
+      async (session) => archiveByPath.get(session.filePath) || null,
+    );
+    return { sessions: withoutArchived(sessions, options), disconnected: false, host: ctx.host };
   } catch (err) {
     if (isTransportError(err)) return { sessions: [], disconnected: true, host: ctx.host, state: ctx.state };
     console.error('[claude-sessions] Remote listing failed:', err.message);
@@ -2260,6 +2471,28 @@ function deleteRemoteSession(projectUri, sessionId) {
   });
 }
 
+/**
+ * Archive or unarchive a session on its host. The SDK cannot reach a remote
+ * transcript, so the app writes the very file it writes locally,
+ * `<sessions dir>/<sessionId>/archived.json`, with an atomic write (temp file
+ * and rename) through the remote fs. That is safe beside a running CLI: the
+ * transcript itself is never opened, let alone appended to. The time is this
+ * machine's clock, which only matters if the host's is far off: a prompt sent
+ * on the host is compared with it.
+ */
+function setRemoteSessionArchived(projectUri, sessionId, archived) {
+  return withRemoteSessions(projectUri, async (ctx) => {
+    const file = await resolveRemoteSessionFile(ctx, sessionId);
+    // Only a transcript named after its session carries a mark (the SDK's rule)
+    if (!file || path.posix.basename(file) !== `${sessionId}.jsonl`) return sessionNotFound();
+    const sidecar = path.posix.join(path.posix.dirname(file), sessionId);
+    await ctx.sfs.mkdir(sidecar);
+    await ctx.sfs.writeFile(path.posix.join(sidecar, ARCHIVE_FILE), archiveRecordText(archived));
+    invalidateRemoteListing(ctx.profileId, ctx.remotePath);
+    return { success: true, archived };
+  });
+}
+
 /** The fields an IPC failure adds when the host, not the transcript, is the problem. */
 function remoteFailure(err) {
   return isTransportError(err) ? { disconnected: true, host: err.host || '' } : {};
@@ -2289,12 +2522,15 @@ function registerClaudeHandlers() {
   // A remote project answers `{ sessions, disconnected, host }` when asked
   // `withStatus`, so the UI can say where its history is rather than show an
   // empty list; every other caller keeps receiving the bare array.
+  // Archived sessions are left out unless the caller passes `includeArchived`:
+  // only the session lists that offer to show them ask for them.
   ipcMain.handle('claude-sessions', async (event, projectPath, options) => {
+    const listOptions = { includeArchived: !!(options && options.includeArchived) };
     if (isRemotePath(projectPath)) {
-      const listing = await getRemoteSessionsListing(projectPath);
+      const listing = await getRemoteSessionsListing(projectPath, listOptions);
       return options && options.withStatus ? listing : listing.sessions;
     }
-    return getClaudeSessions(projectPath);
+    return getClaudeSessions(projectPath, listOptions);
   });
 
   // Load full session history for chat UI replay
@@ -2347,6 +2583,17 @@ function registerClaudeHandlers() {
     } catch (err) {
       console.error('[claude-delete-session] Error:', err.message);
       return { success: false, error: err.message, ...remoteFailure(err) };
+    }
+  });
+
+  // Archive or unarchive a session: hidden from the session lists (and from
+  // the CLI's /resume picker), kept on disk, resumable
+  ipcMain.handle('claude-set-session-archived', async (event, { projectPath, sessionId, archived } = {}) => {
+    try {
+      return await setSessionArchived(projectPath, sessionId, !!archived);
+    } catch (err) {
+      console.error('[claude-set-session-archived] Error:', err.message);
+      return { success: false, error: err.message, ...(err?.code === 'SESSION_NOT_FOUND' ? { code: 'SESSION_NOT_FOUND' } : {}), ...remoteFailure(err) };
     }
   });
 
@@ -2453,10 +2700,15 @@ module.exports = {
   parseSessionReplay,
   parseSessionFileChanges,
   deleteSession,
+  setSessionArchived,
   exportSession,
   moveSession,
   findStraySidecars,
   readSessionTitle,
+  scanTitleLines,
+  parseArchiveRecord,
+  isArchivedNow,
   invalidateSessionsCache,
   _setRemoteDeps,
+  _setSessionSdk,
 };

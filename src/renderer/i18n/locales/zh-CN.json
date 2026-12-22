@@ -984,6 +984,19 @@
     "exportedTo": "导出为{path}",
     "exportError": "导出会话失败",
     "exportFormat": "导出格式",
+    "archive": {
+      "archive": "归档",
+      "unarchive": "取消归档",
+      "archived": "会话已归档",
+      "unarchived": "会话已取消归档",
+      "group": "已归档",
+      "show": "已归档（{count}）",
+      "hide": "隐藏已归档",
+      "allArchived": "此项目中的所有对话都已归档。",
+      "notFound": "此会话已不存在。",
+      "disconnected": "未连接到 {host}：会话保存在那里。",
+      "error": "无法归档该会话"
+    },
     "move": {
       "title": "移动到其他项目",
       "intro": "将“{name}”移出此项目。对话内容不会被修改。",

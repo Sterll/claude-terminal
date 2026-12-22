@@ -98,6 +98,7 @@ const {
   buildSessionCardHtml,
   SESSION_SVG_DEFS,
 } = require('./terminal/sessionCards');
+const sessionArchive = require('./terminal/sessionArchive');
 const { createMdRenderer, buildMdToc } = require('./terminal/markdownViewer');
 const { snapshotLocalSessions, watchTeleportedCopy, switchToChatWhenReady } = require('./terminal/teleportLink');
 const { getBuiltinSystemPrompt } = require('../../services/BuiltinSystemPrompts');
@@ -4790,14 +4791,17 @@ class TerminalManager extends BaseComponent {
     const self = this;
     try {
       let sessions;
+      // Archived sessions come too, and are hidden here: showing them is a
+      // toggle, not a second request
+      const listOptions = { includeArchived: true };
       if (isRemoteProject(project)) {
         // Read on the host over the channel. While it is not connected the
         // listing says so, and the panel says where the history is.
-        const listing = await this._api.claude.sessionListing(project.path);
+        const listing = await this._api.claude.sessionListing(project.path, listOptions);
         if (!listing || listing.disconnected) return this._renderRemoteSessionsPanel(project, emptyState);
         sessions = listing.sessions || [];
       } else {
-        sessions = await this._api.claude.sessions(project.path);
+        sessions = await this._api.claude.sessions(project.path, listOptions);
       }
 
       if (!sessions || sessions.length === 0) {
@@ -4823,7 +4827,9 @@ class TerminalManager extends BaseComponent {
         return;
       }
 
-      const processed = await this._preprocessSessions(sessions);
+      const archivedCount = sessionArchive.countArchived(sessions);
+      const visible = sessionArchive.visibleSessions(sessions);
+      const processed = await this._preprocessSessions(visible);
       const groups = groupSessionsByTime(processed);
 
       const INITIAL_BATCH = 12;
@@ -4854,13 +4860,14 @@ class TerminalManager extends BaseComponent {
         <div class="sessions-header">
           <div class="sessions-header-left">
             <span class="sessions-title">${t('terminals.resumeConversation')}</span>
-            <span class="sessions-count">${sessions.length}</span>
+            <span class="sessions-count">${visible.length}</span>
           </div>
           <div class="sessions-header-right">
             <div class="sessions-search-wrapper">
               <svg class="sessions-search-icon" width="13" height="13"><use href="#s-search"/></svg>
               <input type="text" class="sessions-search" placeholder="${t('common.search')}..." />
             </div>
+            ${sessionArchive.archiveToggleHtml(archivedCount)}
             <button class="sessions-new-btn" title="${t('terminals.newConversation')}">
               <svg width="14" height="14"><use href="#s-plus"/></svg>
               ${t('common.new')}
@@ -4868,7 +4875,7 @@ class TerminalManager extends BaseComponent {
           </div>
         </div>
         <div class="sessions-list">
-          ${groupsHtml}
+          ${groupsHtml || `<p class="sessions-archived-empty">${escapeHtml(t('sessions.archive.allArchived'))}</p>`}
         </div>
       </div>`;
 
@@ -4938,6 +4945,24 @@ class TerminalManager extends BaseComponent {
           return;
         }
 
+        const archiveBtn = e.target.closest('.session-card-archive');
+        if (archiveBtn) {
+          e.stopPropagation();
+          const sid = archiveBtn.dataset.archiveSid;
+          if (!sid || archiveBtn.disabled) return;
+          archiveBtn.disabled = true;
+          const done = await sessionArchive.setSessionArchived({
+            api: self._api,
+            projectPath: project.path,
+            sessionId: sid,
+            archived: archiveBtn.dataset.archived !== '1',
+            showToast: (opts) => { try { require('./Toast').showToast(opts); } catch (_) { /* no toast container yet */ } },
+          });
+          if (done) self._renderSessionsPanel(project, emptyState);
+          else archiveBtn.disabled = false;
+          return;
+        }
+
         const moveBtn = e.target.closest('.session-card-move');
         if (moveBtn) {
           e.stopPropagation();
@@ -4976,6 +5001,14 @@ class TerminalManager extends BaseComponent {
           self._callbacks.onCreateTerminal(project);
         }
       };
+
+      const archivedToggle = emptyState.querySelector('.sessions-archived-toggle');
+      if (archivedToggle) {
+        archivedToggle.onclick = () => {
+          sessionArchive.setShowingArchived(!sessionArchive.isShowingArchived());
+          self._renderSessionsPanel(project, emptyState);
+        };
+      }
 
       const searchInput = emptyState.querySelector('.sessions-search');
       if (searchInput) {

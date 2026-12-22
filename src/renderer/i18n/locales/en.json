@@ -984,6 +984,19 @@
     "exportedTo": "Exported to {path}",
     "exportError": "Failed to export session",
     "exportFormat": "Export format",
+    "archive": {
+      "archive": "Archive",
+      "unarchive": "Unarchive",
+      "archived": "Session archived",
+      "unarchived": "Session unarchived",
+      "group": "Archived",
+      "show": "Archived ({count})",
+      "hide": "Hide archived",
+      "allArchived": "Every conversation here is archived.",
+      "notFound": "This session no longer exists.",
+      "disconnected": "Not connected to {host}: the session lives there.",
+      "error": "The session could not be archived"
+    },
     "move": {
       "title": "Move to another project",
       "intro": "Move “{name}” out of this project. The conversation is not modified.",

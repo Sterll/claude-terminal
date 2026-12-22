@@ -13,6 +13,7 @@
 
 const { escapeHtml } = require('../../../utils');
 const { t, getCurrentLanguage } = require('../../../i18n');
+const { archiveButtonHtml, archiveSymbols } = require('./sessionArchive');
 
 // BCP 47 tags used for date formatting, one per app locale. All five belong
 // here: the table used to stop at es, and the sessions modal had a second copy
@@ -38,6 +39,7 @@ const SESSION_SVG_DEFS = `<svg style="display:none" xmlns="http://www.w3.org/200
   <symbol id="s-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 11V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v7"/><path d="M5 17h14"/><path d="M7 11l-2 6h14l-2-6"/></symbol>
   <symbol id="s-rename" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></symbol>
   <symbol id="s-move" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h5a2 2 0 0 0 2-2V6a2 2 0 0 1 2-2h7"/><polyline points="17 1 21 5 17 9"/></symbol>
+  ${archiveSymbols('s')}
 </svg>`;
 
 function formatRelativeTime(dateString) {
@@ -108,11 +110,16 @@ function groupSessionsByTime(sessions) {
     today: { key: 'today', label: t('sessions.today'), sessions: [] },
     yesterday: { key: 'yesterday', label: t('sessions.yesterday'), sessions: [] },
     thisWeek: { key: 'thisWeek', label: t('sessions.thisWeek'), sessions: [] },
-    older: { key: 'older', label: t('sessions.older'), sessions: [] }
+    older: { key: 'older', label: t('sessions.older'), sessions: [] },
+    // Only there while archived sessions are shown: last, and apart from the
+    // others whatever their date or pin, since the list is not for them
+    archived: { key: 'archived', label: t('sessions.archive.group'), sessions: [] }
   };
 
   sessions.forEach(session => {
-    if (session.pinned) {
+    if (session.archived) {
+      groups.archived.sessions.push(session);
+    } else if (session.pinned) {
       groups.pinned.sessions.push(session);
     } else {
       const group = getSessionGroup(session.modified);
@@ -128,6 +135,7 @@ function buildSessionCardHtml(s, index) {
   const animClass = index < MAX_ANIMATED ? ' session-card--anim' : ' session-card--instant';
   const freshClass = s.freshness ? ` session-card--${s.freshness}` : '';
   const pinnedClass = s.pinned ? ' session-card--pinned' : '';
+  const archivedClass = s.archived ? ' session-card--archived' : '';
   const renamedClass = s.isRenamed ? ' session-card--renamed' : '';
   const skillClass = s.isSkill ? ' session-card-icon--skill' : '';
   const titleSkillClass = s.isSkill ? ' session-card-title--skill' : '';
@@ -144,7 +152,7 @@ function buildSessionCardHtml(s, index) {
     ? `<span class="session-meta-worktree${s.worktreeMissing ? ' session-meta-worktree--gone' : ''}" title="${escapeHtml(worktreeTitle)}"><svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="3" cy="3" r="1.5"/><circle cx="8" cy="3" r="1.5"/><circle cx="3" cy="8" r="1.5"/><path d="M3 4.5v3M4.5 3h3M8 4.5v1a2 2 0 01-2 2H4.5"/></svg>${escapeHtml(s.worktree)}</span>`
     : '';
 
-  return `<div class="session-card${freshClass}${pinnedClass}${renamedClass}${animClass}" data-sid="${s.sessionId}" style="--ci:${index < MAX_ANIMATED ? index : 0}">
+  return `<div class="session-card${freshClass}${pinnedClass}${archivedClass}${renamedClass}${animClass}" data-sid="${s.sessionId}" style="--ci:${index < MAX_ANIMATED ? index : 0}">
 <div class="session-card-icon${skillClass}"><svg width="16" height="16"><use href="#${iconId}"/></svg></div>
 <div class="session-card-body">
 <span class="session-card-title${titleSkillClass}">${escapeHtml(truncateText(s.displayTitle, 80))}</span>
@@ -160,6 +168,7 @@ ${worktreeHtml}
 <button class="session-card-rename" data-rename-sid="${s.sessionId}" title="${escapeHtml(renameTitle)}" aria-label="${escapeHtml(renameTitle)}"><svg width="12" height="12"><use href="#s-rename"/></svg></button>
 <button class="session-card-move" data-move-sid="${s.sessionId}" title="${escapeHtml(moveTitle)}" aria-label="${escapeHtml(moveTitle)}"><svg width="13" height="13"><use href="#s-move"/></svg></button>
 <button class="session-card-pin" data-pin-sid="${s.sessionId}" title="${escapeHtml(pinTitle)}" aria-label="${escapeHtml(pinTitle)}"><svg width="13" height="13"><use href="#s-pin"/></svg></button>
+${archiveButtonHtml(s, 's')}
 </div>
 <div class="session-card-arrow"><svg width="12" height="12"><use href="#s-arrow"/></svg></div>
 </div>`;
