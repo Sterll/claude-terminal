@@ -4709,6 +4709,9 @@
     "statusFailed": "Failed",
     "statusStopped": "Stopped",
     "statusEnded": "Ended",
+    "closedAtResume": "Closed on resume",
+    "closedAtResumeTip": "When the session resumed, Claude Code found no record of this task's end and closed it. It may have stopped earlier.",
+    "closedAfterRestartTip": "The process running this task restarted. When the session resumed, Claude Code found the task orphaned and stopped it.",
     "sessionGroup": "Session",
     "typeSession": "Session"
   },

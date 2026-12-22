@@ -2170,6 +2170,14 @@ class ChatService {
             workflowName: message.workflow_name || null,
             usage: message.usage || null,
             skipTranscript: message.skip_transcript === true,
+            // Set only when a resumed process closed the task itself
+            // ('worker_restart' / 'unfinished_at_resume', SDK 0.3.355+), which
+            // lets the renderer settle the card for certain instead of
+            // guessing from the live set. task_type rides along above: with
+            // 'unfinished_at_resume' this process sent no task_started.
+            reason: typeof message.reason === 'string' ? message.reason : null,
+            // A shell command's own run time (SDK 0.3.334+), launch to exit.
+            durationMs: typeof message.duration_ms === 'number' ? message.duration_ms : null,
           });
         }
 

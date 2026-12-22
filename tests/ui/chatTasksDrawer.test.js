@@ -22,6 +22,10 @@ function makeApiMock(listeners) {
   return new Proxy({}, { get: () => ns() });
 }
 
+// jsdom does not scroll, and a new inline task card asks to be scrolled into
+// view. The environment is this file's own, so the stub leaks nowhere.
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+
 let uuidSeq = 0;
 Object.defineProperty(global, 'crypto', {
   value: { ...(global.crypto || {}), randomUUID: () => `uuid-${++uuidSeq}` },
@@ -198,6 +202,46 @@ describe('background tasks section', () => {
     await flush();
 
     expect(wrapper.querySelector('.chat-side-tasks').hidden).toBe(true);
+  });
+
+  it('reports a finished shell task at its command\'s own run time', async () => {
+    // The command ran in the foreground before it was backgrounded; the
+    // drawer's clock only starts at task_started and cannot know that.
+    await start('t1');
+    advance(10_000);
+    store.taskEnded({ taskId: 't1', sessionId, status: 'completed', durationMs: 75_000 });
+    await flush();
+
+    expect(timeOf('t1')).toBe('1m 15s');
+  });
+
+  it('says a task was closed when the session resumed, and why', async () => {
+    await start('t1');
+    store.taskEnded({ taskId: 't1', sessionId: 'resumed-process', status: 'stopped', reason: 'unfinished_at_resume' });
+    await flush();
+
+    const row = wrapper.querySelector('.chat-task-row[data-task-id="t1"]');
+    expect(row.classList.contains('stopped')).toBe(true);
+    const note = row.querySelector('.chat-task-row-resume');
+    expect(note).not.toBeNull();
+    expect(note.textContent).toBe('Closed on resume');
+    expect(note.getAttribute('title')).toBeTruthy();
+    expect(note.getAttribute('title')).not.toBe(note.textContent);
+  });
+
+  it('settles the inline card on a resume bookend, with no card for an unknown task', async () => {
+    listeners.onTaskUpdate({ sessionId, phase: 'started', taskId: 'card-1', description: 'long build' });
+    const card = wrapper.querySelector('.chat-task-card[data-task-id="card-1"]');
+    expect(card.classList.contains('running')).toBe(true);
+
+    listeners.onTaskUpdate({ sessionId, phase: 'ended', taskId: 'card-1', status: 'stopped', reason: 'worker_restart' });
+    expect(card.classList.contains('stopped')).toBe(true);
+    expect(card.classList.contains('running')).toBe(false);
+    expect(card.querySelector('.chat-task-resume-note')?.getAttribute('title')).toBeTruthy();
+
+    // A task of a previous process: no duplicate card for it.
+    listeners.onTaskUpdate({ sessionId, phase: 'ended', taskId: 'ghost', status: 'stopped', reason: 'unfinished_at_resume', taskType: 'local_agent' });
+    expect(wrapper.querySelector('.chat-task-card[data-task-id="ghost"]')).toBeNull();
   });
 
   it('offers the clear only once something has finished', async () => {

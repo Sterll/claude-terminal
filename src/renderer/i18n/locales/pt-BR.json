@@ -4709,6 +4709,9 @@
     "statusFailed": "Falhou",
     "statusStopped": "Interrompida",
     "statusEnded": "Encerrada",
+    "closedAtResume": "Encerrada ao retomar",
+    "closedAtResumeTip": "Ao retomar a sessão, o Claude Code não encontrou registro do fim desta tarefa e a encerrou. Ela pode ter parado antes.",
+    "closedAfterRestartTip": "O processo que executava esta tarefa foi reiniciado. Ao retomar a sessão, o Claude Code encontrou a tarefa órfã e a interrompeu.",
     "sessionGroup": "Sessão",
     "typeSession": "Sessão"
   },

@@ -4709,6 +4709,9 @@
     "statusFailed": "Échec",
     "statusStopped": "Arrêté",
     "statusEnded": "Terminé",
+    "closedAtResume": "Fermée à la reprise",
+    "closedAtResumeTip": "À la reprise de la session, Claude Code n'a trouvé aucune trace de la fin de cette tâche et l'a fermée. Elle s'est peut-être arrêtée plus tôt.",
+    "closedAfterRestartTip": "Le processus qui exécutait cette tâche a redémarré. À la reprise de la session, Claude Code l'a trouvée orpheline et l'a arrêtée.",
     "sessionGroup": "Session",
     "typeSession": "Session"
   },

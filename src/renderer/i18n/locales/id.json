@@ -4709,6 +4709,9 @@
     "statusFailed": "Gagal",
     "statusStopped": "Dihentikan",
     "statusEnded": "Berakhir",
+    "closedAtResume": "Ditutup saat dilanjutkan",
+    "closedAtResumeTip": "Saat sesi dilanjutkan, Claude Code tidak menemukan catatan akhir tugas ini dan menutupnya. Tugas ini mungkin sudah berhenti lebih awal.",
+    "closedAfterRestartTip": "Proses yang menjalankan tugas ini dimulai ulang. Saat sesi dilanjutkan, Claude Code mendapati tugas ini tanpa induk dan menghentikannya.",
     "sessionGroup": "Sesi",
     "typeSession": "Sesi"
   },

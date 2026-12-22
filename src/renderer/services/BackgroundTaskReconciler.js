@@ -18,12 +18,68 @@
  * normal completion. Hence the grace window: only a task still running after it
  * is treated as one whose bookend is never coming.
  *
+ * A newer CLI (SDK 0.3.355+) says itself when a resumed process closed a task
+ * whose end it never recorded: `reason` on task_notification. Such a bookend
+ * settles the card for certain, through `cancel` like any other bookend, and
+ * `resumeReasonOf` is how a caller recognises one. The grace window stays as
+ * the fallback for a CLI that predates the field, which a remote SSH host may
+ * well run.
+ *
  * Pure with respect to the DOM — it owns ids and timers, the caller owns cards.
  */
 
 'use strict';
 
 const DEFAULT_GRACE_MS = 2000;
+
+/**
+ * Why a resumed process closed a task (`reason` on task_notification), and the
+ * i18n key of the tooltip that explains it on a card.
+ *
+ *  - `worker_restart`: the process running the task restarted and the resumed
+ *    one found it orphaned. Always `stopped`.
+ *  - `unfinished_at_resume`: the transcript records the task's start and not
+ *    its end, so the resumed process closed it (`stopped` or `failed`). It may
+ *    have stopped long before; nobody recorded when.
+ */
+const RESUME_REASON_TIPS = Object.freeze({
+  worker_restart: 'tasks.closedAfterRestartTip',
+  unfinished_at_resume: 'tasks.closedAtResumeTip',
+});
+
+/**
+ * The resume reason a task end carries, or null for an ordinary end.
+ *
+ * Reads the forwarded payload (`reason`) and the raw SDK frame alike, and only
+ * answers values it knows: an unknown future reason is treated as an ordinary
+ * bookend rather than labelled with a tooltip that would not describe it.
+ *
+ * @param {{reason?: string}|null|undefined} payload
+ * @returns {'worker_restart'|'unfinished_at_resume'|null}
+ */
+function resumeReasonOf(payload) {
+  const reason = payload && payload.reason;
+  return typeof reason === 'string' && Object.prototype.hasOwnProperty.call(RESUME_REASON_TIPS, reason)
+    ? reason
+    : null;
+}
+
+/**
+ * How long a shell task's command ran, in ms, when the CLI said so
+ * (`duration_ms` on task_notification, SDK 0.3.334+), else null.
+ *
+ * It measures the command itself, from launch to exit, which the app's own
+ * clock cannot: a task is only known from its task_started, and a command
+ * moved to the background had already been running in the foreground.
+ *
+ * @param {{durationMs?: number, duration_ms?: number}|null|undefined} payload
+ * @returns {number|null}
+ */
+function durationOf(payload) {
+  if (!payload) return null;
+  const ms = payload.durationMs ?? payload.duration_ms;
+  return typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : null;
+}
 
 class BackgroundTaskReconciler {
   /**
@@ -86,4 +142,10 @@ class BackgroundTaskReconciler {
   }
 }
 
-module.exports = { BackgroundTaskReconciler, DEFAULT_GRACE_MS };
+module.exports = {
+  BackgroundTaskReconciler,
+  DEFAULT_GRACE_MS,
+  RESUME_REASON_TIPS,
+  resumeReasonOf,
+  durationOf,
+};

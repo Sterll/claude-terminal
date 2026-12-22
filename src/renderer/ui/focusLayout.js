@@ -322,6 +322,11 @@ function createFocusLayout(deps) {
   const taskTitle = (task) => task.description || task.workflowName || task.agentType || task.type || t('focus.taskUntitled');
   const taskSub = (task) => [task.agentType || task.type, task.workflowName].filter(Boolean).join(' · ');
   const ICON_FOR = { completed: '✓', failed: '✕', stopped: '■' };
+  // A finished shell task carries its command's own run time (duration_ms),
+  // which this clock cannot know: it only starts at task_started.
+  const ranFor = (task) => (task.status !== 'running' && Number.isFinite(task.durationMs) && task.durationMs >= 0
+    ? task.durationMs
+    : (task.endedAt || Date.now()) - (task.startedAt || Date.now()));
   let tasksTimer = 0;
 
   function paintTasksPill() {
@@ -342,7 +347,7 @@ function createFocusLayout(deps) {
           <span class="focus-task-title">${escapeHtml(taskTitle(task))}</span>
           ${taskSub(task) ? `<span class="focus-task-sub">${escapeHtml(taskSub(task))}</span>` : ''}
         </span>
-        <span class="focus-task-time">${elapsed((task.endedAt || Date.now()) - (task.startedAt || Date.now()))}</span>
+        <span class="focus-task-time">${elapsed(ranFor(task))}</span>
       </div>`;
     el.innerHTML = `
       <div class="focus-tasks-section">${escapeHtml(t('focus.tasksNow', { count: running.length }))}</div>

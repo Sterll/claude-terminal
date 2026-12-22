@@ -6,7 +6,7 @@
 
 const { BaseComponent } = require('../../core/BaseComponent');
 const { escapeHtml, highlight } = require('../../utils');
-const { BackgroundTaskReconciler } = require('../../services/BackgroundTaskReconciler');
+const { BackgroundTaskReconciler, RESUME_REASON_TIPS, resumeReasonOf, durationOf } = require('../../services/BackgroundTaskReconciler');
 const { sanitizeColor } = require('../../utils/color');
 const { copyText } = require('../../utils/clipboard');
 const { openInEditor } = require('../../utils/editor');
@@ -8426,6 +8426,8 @@ class ChatView extends BaseComponent {
             usage: message.usage || undefined,
             toolUseId: message.tool_use_id || undefined,
             endedAt: Date.now(),
+            durationMs: durationOf(message) ?? undefined,
+            resumeReason: resumeReasonOf(message) || undefined,
           });
         }
         const subInfo = message.tool_use_id ? findSubagentByParentId(message.tool_use_id) : null;
@@ -10166,9 +10168,15 @@ class ChatView extends BaseComponent {
       const end = live ? Date.now() : (task.endedAt || Date.now());
       // Seconds, which is what `fmtDur` counts in. The identically named
       // export from utils/format counts milliseconds and reads these as "0m".
-      const secs = Math.max(0, Math.round((end - task.startedAt) / 1000));
+      // A finished shell task carries its command's own run time, which the
+      // clock here cannot know (it only starts at task_started).
+      const ranMs = live ? null : durationOf(task);
+      const secs = ranMs !== null
+        ? Math.round(ranMs / 1000)
+        : Math.max(0, Math.round((end - task.startedAt) / 1000));
       const tokens = taskTokens(task.usage);
       const desc = task.description || taskTypeLabel(task);
+      const resumeTip = task.resumeReason && RESUME_REASON_TIPS[task.resumeReason];
       return `
         <div class="chat-task-row ${escapeHtml(task.status)}" data-task-id="${escapeHtml(task.taskId)}">
           <span class="chat-task-row-status" aria-hidden="true">${TASK_STATUS_GLYPHS[task.status] || TASK_STATUS_GLYPHS.ended}</span>
@@ -10177,6 +10185,7 @@ class ChatView extends BaseComponent {
             <div class="chat-task-row-meta">
               <span class="chat-task-row-type">${escapeHtml(taskTypeLabel(task))}</span>
               ${tokens ? `<span class="chat-task-row-tokens">${escapeHtml(tokens)}</span>` : ''}
+              ${resumeTip ? `<span class="chat-task-row-resume" title="${escapeHtml(t(resumeTip))}">${escapeHtml(t('tasks.closedAtResume'))}</span>` : ''}
               <span class="chat-task-row-time">${escapeHtml(fmtDur(secs))}</span>
             </div>
           </div>
@@ -10321,10 +10330,20 @@ class ChatView extends BaseComponent {
    * @param {'completed'|'failed'|'stopped'|'ended'} status `ended` is the
    *   backstop outcome: the task is gone from the live set, but no bookend said
    *   how it finished, so the card must not claim success.
+   * @param {string|null} [resumeReason] set when a resumed process closed the
+   *   task itself; the card says so, since "stopped" alone reads as if someone
+   *   pressed Stop.
    */
-  function settleTaskCard(card, status) {
+  function settleTaskCard(card, status, resumeReason = null) {
     card.classList.remove('running', 'stopping');
     card.classList.add('done', status);
+    if (resumeReason && !card.querySelector('.chat-task-resume-note')) {
+      const note = document.createElement('span');
+      note.className = 'chat-task-resume-note';
+      note.textContent = t('tasks.closedAtResume');
+      note.title = t(RESUME_REASON_TIPS[resumeReason]);
+      card.querySelector('.chat-task-label')?.after(note);
+    }
     const stopBtn = card.querySelector('.chat-task-stop');
     if (stopBtn) stopBtn.remove();
     const spinner = card.querySelector('.chat-task-spinner');
@@ -10364,8 +10383,13 @@ class ChatView extends BaseComponent {
       requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'end' }));
     } else if (data.phase === 'ended' && card) {
       // The bookend won the race — cancel the backstop and use its real status.
+      // A bookend with a resume reason is the CLI closing a task it found
+      // unfinished, which settles the card just as surely. With no card
+      // (a task of a previous process) nothing is drawn: the registry settles
+      // its row if it has one, and a card born now would be a duplicate of
+      // the launch the transcript already shows.
       taskReconciler.cancel(taskId);
-      settleTaskCard(card, data.status || 'completed');
+      settleTaskCard(card, data.status || 'completed', resumeReasonOf(data));
     }
   });
   unsubscribers.push(unsubTask);

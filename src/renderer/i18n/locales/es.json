@@ -4706,6 +4706,9 @@
     "statusFailed": "Fallida",
     "statusStopped": "Detenida",
     "statusEnded": "Finalizada",
+    "closedAtResume": "Cerrada al reanudar",
+    "closedAtResumeTip": "Al reanudar la sesión, Claude Code no encontró registro del final de esta tarea y la cerró. Puede que se detuviera antes.",
+    "closedAfterRestartTip": "El proceso que ejecutaba esta tarea se reinició. Al reanudar la sesión, Claude Code la encontró huérfana y la detuvo.",
     "sessionGroup": "Sesión",
     "typeSession": "Sesión"
   },

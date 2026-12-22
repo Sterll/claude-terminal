@@ -10,6 +10,7 @@
  */
 
 const { t } = require('../i18n');
+const { RESUME_REASON_TIPS, durationOf } = require('../services/BackgroundTaskReconciler');
 
 /**
  * Translate with an English literal fallback.
@@ -235,11 +236,16 @@ function renderBgTaskCard(toolName, input, overrideState) {
     : '';
 
   const isTerminal = TERMINAL_STATUSES.has(state.status);
-  const stoppedInfo = state.stoppedAt
-    ? `<span class="chat-bgtask-meta">${escHtml(tr('chat.tools.bgStopped', 'stopped'))}</span>`
-    : isTerminal
-      ? `<span class="chat-bgtask-meta">${escHtml(state.status)}</span>`
-      : '';
+  // A resumed process closed the task itself: say so, since "stopped" alone
+  // reads as if someone pressed Stop.
+  const resumeTip = isTerminal && state.resumeReason && RESUME_REASON_TIPS[state.resumeReason];
+  const stoppedInfo = resumeTip
+    ? `<span class="chat-bgtask-meta chat-bgtask-resume" title="${escHtml(tr(resumeTip, ''))}">${escHtml(tr('tasks.closedAtResume', 'closed on resume'))}</span>`
+    : state.stoppedAt
+      ? `<span class="chat-bgtask-meta">${escHtml(tr('chat.tools.bgStopped', 'stopped'))}</span>`
+      : isTerminal
+        ? `<span class="chat-bgtask-meta">${escHtml(state.status)}</span>`
+        : '';
 
   const stopLabel = tr('chat.tools.bgStopTask', 'Stop task');
   const stopShort = tr('chat.tools.bgStopShort', 'Stop');
@@ -250,8 +256,11 @@ function renderBgTaskCard(toolName, input, overrideState) {
       </button>`
     : '';
 
-  // Live meta row: elapsed + last tool name + usage tokens
-  const elapsed = Number(state.elapsedSeconds);
+  // Live meta row: elapsed + last tool name + usage tokens. Once a shell task
+  // has ended, the CLI's own measure of its command (duration_ms) replaces
+  // the last elapsed tick, which stops wherever the progress feed stopped.
+  const ranMs = isTerminal ? durationOf(state) : null;
+  const elapsed = ranMs !== null ? ranMs / 1000 : Number(state.elapsedSeconds);
   const metaParts = [];
   if (Number.isFinite(elapsed) && elapsed > 0) metaParts.push(`⏱ ${formatDuration(elapsed)}`);
   if (state.lastToolName) metaParts.push(`· ${state.lastToolName}`);

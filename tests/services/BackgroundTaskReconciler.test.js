@@ -154,3 +154,57 @@ describe('dispose', () => {
     expect(clock.pendingCount()).toBe(0);
   });
 });
+
+describe('resumeReasonOf', () => {
+  const { resumeReasonOf, RESUME_REASON_TIPS } = require('../../src/renderer/services/BackgroundTaskReconciler');
+
+  test('answers the two reasons a resumed CLI closes a task with', () => {
+    expect(resumeReasonOf({ reason: 'worker_restart' })).toBe('worker_restart');
+    expect(resumeReasonOf({ reason: 'unfinished_at_resume' })).toBe('unfinished_at_resume');
+  });
+
+  test('is null for an ordinary end, an older CLI and an unknown reason', () => {
+    // An unknown future reason must not get a tooltip that does not describe it.
+    expect(resumeReasonOf({ status: 'completed' })).toBeNull();
+    expect(resumeReasonOf({ reason: null })).toBeNull();
+    expect(resumeReasonOf({ reason: 'something_new' })).toBeNull();
+    expect(resumeReasonOf({ reason: 'toString' })).toBeNull();
+    expect(resumeReasonOf(null)).toBeNull();
+  });
+
+  test('every reason has a tooltip key', () => {
+    for (const key of Object.values(RESUME_REASON_TIPS)) expect(key).toMatch(/^tasks\./);
+  });
+});
+
+describe('durationOf', () => {
+  const { durationOf } = require('../../src/renderer/services/BackgroundTaskReconciler');
+
+  test('reads the forwarded payload and the raw SDK frame alike', () => {
+    expect(durationOf({ durationMs: 1200 })).toBe(1200);
+    expect(durationOf({ duration_ms: 0 })).toBe(0);
+  });
+
+  test('is null when the CLI said nothing usable', () => {
+    expect(durationOf({})).toBeNull();
+    expect(durationOf({ durationMs: null })).toBeNull();
+    expect(durationOf({ durationMs: -5 })).toBeNull();
+    expect(durationOf({ durationMs: Infinity })).toBeNull();
+    expect(durationOf({ durationMs: '1200' })).toBeNull();
+    expect(durationOf(undefined)).toBeNull();
+  });
+});
+
+describe('a bookend closed at resume', () => {
+  test('cancels the backstop like any other bookend', () => {
+    // The caller cancels on every end bookend; one with a resume reason is the
+    // CLI's word that the task is over, so the guess must not fire after it.
+    const { reconciler, clock, settled } = makeReconciler();
+    reconciler.sync([], ['task-1']);
+
+    reconciler.cancel('task-1');
+    clock.run();
+
+    expect(settled).toEqual([]);
+  });
+});

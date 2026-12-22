@@ -122,6 +122,102 @@ describe('syncLive', () => {
   });
 });
 
+describe('closed at resume', () => {
+  // A resumed CLI closes a task it finds unfinished and says so with `reason`
+  // on the end bookend. It reports under the new process's session id, which
+  // syncLive can never match against the task's old one.
+
+  test('settles a running task for certain, under a new session id', () => {
+    taskStarted({ taskId: 't1', sessionId: 'old-process', taskType: 'local_agent', description: 'review' });
+
+    taskEnded({ taskId: 't1', sessionId: 'new-process', status: 'stopped', reason: 'worker_restart', description: 'closed by the resume scan' });
+
+    expect(getTask('t1')).toMatchObject({
+      status: 'stopped', resumeReason: 'worker_restart', description: 'review', sessionId: 'old-process',
+    });
+    expect(getTask('t1').endedAt).toEqual(expect.any(Number));
+  });
+
+  test('turns an unknown outcome into the CLI\'s status', () => {
+    taskStarted({ taskId: 't1', sessionId: 's1' });
+    syncLive('s1', []);
+    const endedAt = getTask('t1').endedAt;
+
+    taskEnded({ taskId: 't1', sessionId: 's2', status: 'failed', reason: 'unfinished_at_resume' });
+
+    // The end the registry already settled on stays: the resume scan knows
+    // the task is over, not when it stopped.
+    expect(getTask('t1')).toMatchObject({ status: 'failed', resumeReason: 'unfinished_at_resume', endedAt });
+  });
+
+  test('never overrides a real outcome a bookend already gave', () => {
+    taskStarted({ taskId: 't1', sessionId: 's1' });
+    taskEnded({ taskId: 't1', sessionId: 's1', status: 'completed' });
+
+    taskEnded({ taskId: 't1', sessionId: 's2', status: 'stopped', reason: 'unfinished_at_resume' });
+
+    expect(getTask('t1').status).toBe('completed');
+    expect(getTask('t1').resumeReason).toBeUndefined();
+  });
+
+  test('creates no row for a task this registry never recorded', () => {
+    // Started by a process the registry never heard from, or cleared by the
+    // user: a row born now would bring that history back on every resume.
+    taskEnded({ taskId: 'ghost', sessionId: 's2', status: 'stopped', reason: 'unfinished_at_resume', taskType: 'local_agent' });
+
+    expect(getTask('ghost')).toBeNull();
+    expect(listTasks()).toHaveLength(0);
+  });
+
+  test('does not bring back a row the user cleared', () => {
+    claimSession('tab-1', 's1');
+    taskStarted({ taskId: 't1', sessionId: 's1' });
+    syncLive('s1', []);
+    clearFinished('tab-1');
+
+    taskEnded({ taskId: 't1', sessionId: 's2', status: 'stopped', reason: 'unfinished_at_resume' });
+
+    expect(listTasksForOwner('tab-1')).toEqual([]);
+  });
+
+  test('treats an unknown reason as an ordinary bookend', () => {
+    taskStarted({ taskId: 't1', sessionId: 's1' });
+
+    taskEnded({ taskId: 't1', sessionId: 's1', status: 'completed', reason: 'something_new' });
+
+    expect(getTask('t1')).toMatchObject({ status: 'completed' });
+    expect(getTask('t1').resumeReason).toBeUndefined();
+  });
+
+  test('a task resumed afterwards runs again without the mark', () => {
+    taskStarted({ taskId: 't1', sessionId: 's1' });
+    taskEnded({ taskId: 't1', sessionId: 's2', status: 'stopped', reason: 'worker_restart' });
+
+    taskStarted({ taskId: 't1', sessionId: 's2' });
+
+    expect(getTask('t1').status).toBe('running');
+    expect(getTask('t1').resumeReason).toBeUndefined();
+  });
+});
+
+describe('shell command duration', () => {
+  test('keeps the CLI\'s own run time of a shell command', () => {
+    taskStarted({ taskId: 't1', sessionId: 's1', taskType: 'local_bash' });
+
+    taskEnded({ taskId: 't1', sessionId: 's1', status: 'completed', durationMs: 93_000 });
+
+    expect(getTask('t1').durationMs).toBe(93_000);
+  });
+
+  test('has none when the CLI reports none', () => {
+    taskStarted({ taskId: 't1', sessionId: 's1', subagentType: 'Explore' });
+
+    taskEnded({ taskId: 't1', sessionId: 's1', status: 'completed', durationMs: null });
+
+    expect(getTask('t1').durationMs).toBeNull();
+  });
+});
+
 describe('listTasks', () => {
   test('puts running tasks before finished ones', () => {
     taskStarted({ taskId: 'done', sessionId: 's1' });
@@ -415,5 +511,25 @@ describe('persistence', () => {
 
     // Otherwise the map is the one thing in here with no bound at all.
     expect(written().owners).toEqual({ s1: 'tab-1' });
+  });
+
+  test('a restored task takes the status the resumed CLI closes it with', async () => {
+    const savedAt = 1_700_000_000_000;
+    onDisk({
+      version: 1,
+      savedAt: new Date(savedAt).toISOString(),
+      tasks: [{ taskId: 'zombie', sessionId: 's1', ownerKey: 'tab-1', status: 'running', startedAt: savedAt - 5000, endedAt: null }],
+      owners: { s1: 'tab-1' },
+    });
+    await load();
+
+    taskEnded({ taskId: 'zombie', sessionId: 'resumed', status: 'stopped', reason: 'unfinished_at_resume' });
+
+    // Still ended when the app went away, not when the tab was reopened.
+    expect(getTask('zombie')).toMatchObject({
+      status: 'stopped', resumeReason: 'unfinished_at_resume', endedAt: savedAt, ownerKey: 'tab-1',
+    });
+    flushSync();
+    expect(written().tasks[0]).toMatchObject({ resumeReason: 'unfinished_at_resume', status: 'stopped' });
   });
 });

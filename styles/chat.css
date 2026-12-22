@@ -6008,6 +6008,13 @@ input.chat-elicit-input[type="checkbox"] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Closed by a resumed process (task_notification `reason`): the status alone
+   would read as if someone pressed Stop. The tooltip says what happened. */
+.chat-task-resume-note {
+  flex-shrink: 0;
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+}
 .chat-task-spinner {
   width: 14px;
   height: 14px;
@@ -6475,7 +6482,8 @@ body.chat-side-collapsed .chat-side-rail { display: flex; }
   color: var(--text-muted);
 }
 
-.chat-task-row-tokens::before { content: '·'; margin-right: 6px; }
+.chat-task-row-tokens::before,
+.chat-task-row-resume::before { content: '·'; margin-right: 6px; }
 .chat-task-row-time { margin-left: auto; }
 
 .chat-task-row-time,

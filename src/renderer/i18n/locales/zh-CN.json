@@ -4709,6 +4709,9 @@
     "statusFailed": "失败",
     "statusStopped": "已停止",
     "statusEnded": "已结束",
+    "closedAtResume": "恢复时已关闭",
+    "closedAtResumeTip": "会话恢复时，Claude Code 没有找到此任务结束的记录，因此将其关闭。它可能更早就已停止。",
+    "closedAfterRestartTip": "运行此任务的进程已重启。会话恢复时，Claude Code 发现此任务已失去归属，并将其停止。",
     "sessionGroup": "会话",
     "typeSession": "会话"
   },

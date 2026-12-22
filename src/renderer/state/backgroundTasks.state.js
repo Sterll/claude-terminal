@@ -35,10 +35,13 @@
  * The registry is written to `~/.claude-terminal/background-tasks.json` and
  * read back at boot, so a reload, a crash or a restart no longer empties it.
  * A task the file still shows as running is settled as `ended` on load: the
- * process that ran it is gone, and nobody recorded how it finished.
+ * process that ran it is gone, and nobody recorded how it finished. A newer
+ * CLI then says so itself when the conversation resumes (`resumeReason`, see
+ * `taskEnded`), which turns that guess into its status.
  */
 
 const { State } = require('./State');
+const { resumeReasonOf, durationOf } = require('../services/BackgroundTaskReconciler');
 
 // Finished tasks accumulate across app runs. The cap is generous because each
 // entry is small, but unbounded growth in a long-lived desktop install is not
@@ -290,6 +293,11 @@ function taskEnded(data) {
   if (!data?.taskId) return;
   const tasks = _all();
   const existing = tasks.get(data.taskId);
+  const resumeReason = resumeReasonOf(data);
+  if (resumeReason) {
+    _closedAtResume(tasks, existing, data, resumeReason);
+    return;
+  }
   // A bookend for a task we never saw start is still worth keeping — it is
   // real history, just history we joined late.
   tasks.set(data.taskId, {
@@ -307,6 +315,53 @@ function taskEnded(data) {
     status: data.status || 'completed',
     endedAt: Date.now(),
     usage: data.usage || existing?.usage || null,
+    durationMs: durationOf(data) ?? existing?.durationMs ?? null,
+  });
+  _commit(_prune(tasks));
+  _save();
+}
+
+/**
+ * Settle a task the CLI closed when its session resumed (`reason` on
+ * task_notification, SDK 0.3.355+).
+ *
+ * This is the CLI's own word that the task is over, so it settles the record
+ * for certain instead of leaving it to `syncLive`, which cannot reach it
+ * anyway: the record carries the session id of the process that started it,
+ * and a resumed process reports under a new one.
+ *
+ * Three cases, by what the registry already holds:
+ *  - a task still running, or one settled as `ended` (outcome unknown, by
+ *    `syncLive` or by `load` after a restart): it takes the CLI's status and
+ *    is marked closed at resume. A restored task keeps the end `load` gave it,
+ *    the last moment the app knew about it, so it does not report as running
+ *    until the user reopened the tab days later.
+ *  - a task already settled with a real outcome: left alone. Its bookend said
+ *    how it ended, which is more than the resume scan can know.
+ *  - no record at all: nothing is created. The task was started by a process
+ *    this registry never heard from, or its finished row was cleared by the
+ *    user or pruned; a row born now would have no start, a made-up duration,
+ *    and would bring back history the user threw away on every resume. The
+ *    transcript still shows the tool call that launched it.
+ *
+ * @param {Map<string, object>} tasks
+ * @param {object|undefined} existing
+ * @param {object} data
+ * @param {'worker_restart'|'unfinished_at_resume'} resumeReason
+ */
+function _closedAtResume(tasks, existing, data, resumeReason) {
+  if (!existing) return;
+  if (existing.status !== 'running' && existing.status !== 'ended') return;
+  const wasRunning = existing.status === 'running';
+  tasks.set(existing.taskId, {
+    ...existing,
+    type: existing.type || data.taskType || null,
+    // The CLI only ever closes these as stopped or failed; anything else
+    // would be a status this registry cannot vouch for.
+    status: data.status === 'failed' ? 'failed' : 'stopped',
+    endedAt: wasRunning ? Date.now() : (existing.endedAt || Date.now()),
+    resumeReason,
+    durationMs: durationOf(data) ?? existing.durationMs ?? null,
   });
   _commit(_prune(tasks));
   _save();
