@@ -11,7 +11,7 @@
  * https://platform.claude.com/docs/en/about-claude/pricing. A cache write costs
  * 1.25x the input price for the 5-minute TTL and 2x for the 1-hour one; a cache
  * read costs 0.1x unless the model publishes its own rate (Fable 5.2, Mythos
- * 5.2, Fable 5.1, Opus 5.5 and Sonnet 5.5 do). Fast mode doubles every rate.
+ * 5.2, Fable 5.1, Opus 5.6, Opus 5.5, Sonnet 5.6 and Sonnet 5.5 do). Fast mode doubles every rate.
  *
  * Haiku 5.5 is the one model priced by prompt length: a request whose prompt
  * (input, cache writes and cache reads together) is over 100,000 tokens pays
@@ -34,6 +34,7 @@ const PRICES = {
   'claude-mythos-5-2': { input: 8, output: 40, cacheRead: 0.2 },
   'claude-mythos-5-1': { input: 10, output: 50 },
   'claude-mythos-5': { input: 10, output: 50 },
+  'claude-opus-5-6': { input: 4, output: 20, cacheRead: 0.2 },
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2 },
   'claude-opus-5': { input: 5, output: 25 },
   'claude-opus-4-8': { input: 5, output: 25 },
@@ -42,6 +43,7 @@ const PRICES = {
   'claude-opus-4-5': { input: 5, output: 25 },
   'claude-opus-4-1': { input: 15, output: 75 },
   'claude-opus-4': { input: 15, output: 75 },
+  'claude-sonnet-5-6': { input: 2, output: 10, cacheRead: 0.1 },
   'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1 },
   'claude-sonnet-5': { input: 2, output: 10 },
   'claude-sonnet-4-6': { input: 3, output: 15 },
@@ -59,8 +61,8 @@ const PRICES = {
 // Family fallback for ids the table does not list yet.
 const FAMILY_FALLBACK = [
   [/fable|mythos/, 'claude-fable-5-2'],
-  [/opus/, 'claude-opus-5-5'],
-  [/sonnet/, 'claude-sonnet-5-5'],
+  [/opus/, 'claude-opus-5-6'],
+  [/sonnet/, 'claude-sonnet-5-6'],
   [/haiku/, 'claude-haiku-5-5'],
 ];
 

@@ -34,10 +34,12 @@ const CLAUDE_MODEL_VALUES = [
   'claude-fable-5-2',
   'claude-fable-5-1',
   'claude-fable-5',
+  'claude-opus-5-6',
   'claude-opus-5-5',
   'claude-opus-5',
   'claude-opus-4-8',
   'claude-opus-4-7',
+  'claude-sonnet-5-6',
   'claude-sonnet-5-5',
   'claude-sonnet-5',
   'claude-sonnet-4-6',
@@ -54,10 +56,12 @@ const MODEL_OPTIONS = [
   { value: 'claude-fable-5-2',  label: 'Fable 5.2' },
   { value: 'claude-fable-5-1',  label: 'Fable 5.1' },
   { value: 'claude-fable-5',    label: 'Fable 5' },
+  { value: 'claude-opus-5-6',   label: 'Opus 5.6' },
   { value: 'claude-opus-5-5',   label: 'Opus 5.5' },
   { value: 'claude-opus-5',     label: 'Opus 5' },
   { value: 'claude-opus-4-8',   label: 'Opus 4.8' },
   { value: 'claude-opus-4-7',   label: 'Opus 4.7' },
+  { value: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
   { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
   { value: 'claude-sonnet-5',   label: 'Sonnet 5' },
   { value: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
@@ -227,8 +231,8 @@ const LEGACY_MODELS = [
  */
 const FALLBACK_PRIMARY = [
   {
-    value: 'claude-opus-5-5',
-    displayName: 'Opus 5.5',
+    value: 'claude-opus-5-6',
+    displayName: 'Opus 5.6',
     description: 'Complex agentic coding and enterprise work',
     supportsEffort: true,
     supportedEffortLevels: ALL_EFFORTS,
@@ -243,8 +247,8 @@ const FALLBACK_PRIMARY = [
     supportsAdaptiveThinking: true,
   },
   {
-    value: 'claude-sonnet-5-5',
-    displayName: 'Sonnet 5.5',
+    value: 'claude-sonnet-5-6',
+    displayName: 'Sonnet 5.6',
     description: 'Best combination of speed and intelligence',
     supportsEffort: true,
     supportedEffortLevels: ALL_EFFORTS,
@@ -269,7 +273,10 @@ const FALLBACK_PRIMARY = [
  * CLI's menu never lists it. Fable 5.2 is the CLI lagging: its menu comes from
  * a per-account server answer, and on 2026-11-12 that answer still offered
  * Fable 5.1 to accounts the Models API lists Fable 5.2 for. A CLI that lists
- * Fable 5.2 itself keeps its own row and this one is never added.
+ * Fable 5.2 itself keeps its own row and this one is never added. Opus 5.6 and
+ * Sonnet 5.6 are the same lag a release later: on 2026-12-22 the Models API
+ * listed both while CLI 0.3.355 (which knows both ids) still pointed its
+ * `opus` and `sonnet` aliases at the 5.5 builds.
  */
 const ACCOUNT_GATED_MODELS = {
   primary: [
@@ -285,6 +292,22 @@ const ACCOUNT_GATED_MODELS = {
       value: 'claude-mythos-5-2',
       displayName: 'Mythos 5.2',
       description: 'Demanding reasoning and long-horizon agentic work',
+      supportsEffort: true,
+      supportedEffortLevels: ALL_EFFORTS,
+      supportsAdaptiveThinking: true,
+    },
+    {
+      value: 'claude-opus-5-6',
+      displayName: 'Opus 5.6',
+      description: 'For complex work and everyday tasks',
+      supportsEffort: true,
+      supportedEffortLevels: ALL_EFFORTS,
+      supportsAdaptiveThinking: true,
+    },
+    {
+      value: 'claude-sonnet-5-6',
+      displayName: 'Sonnet 5.6',
+      description: 'Most efficient for simpler tasks',
       supportsEffort: true,
       supportedEffortLevels: ALL_EFFORTS,
       supportsAdaptiveThinking: true,
@@ -313,6 +336,14 @@ const ACCOUNT_GATED_MODELS = {
  * and a curated legacy row wins over it so More models describes it the usual
  * way.
  *
+ * An alias row goes the same way here, unlike in `splitSuperseded`, when an
+ * added row is newer than the version it resolves to (the CLI's `opus` still on
+ * Opus 5.5 once Opus 5.6 is added). There the alias is all the CLI offers for
+ * its family, so it may be somebody's remap; here the account's own model list
+ * names a newer build, and two rows for one family read as a duplicate. The
+ * alias keeps its value in More models, so a tab or a setting holding `opus`
+ * still finds it.
+ *
  * @param {{primary: Array<object>, legacy: Array<object>}} catalog
  * @param {Array<string>|null} available Model ids the account may run, or
  *   null when unknown, which adds nothing.
@@ -328,7 +359,10 @@ function withAccountModels(catalog, available) {
   const addedLegacy = extra('legacy');
   if (added.length === 0 && addedLegacy.length === 0) return catalog;
 
-  const { current, superseded } = splitSuperseded([...(catalog.primary || []), ...added]);
+  const split = splitSuperseded([...(catalog.primary || []), ...added]);
+  const lagging = new Set(split.current.filter(m => !added.includes(m) && lagsBehind(m, added)));
+  const current = split.current.filter(m => !lagging.has(m));
+  const superseded = [...split.superseded, ...lagging];
   const gatedLegacy = ACCOUNT_GATED_MODELS.legacy.filter(m => allowed.has(m.value));
   const seen = new Set();
   const curated = [...LEGACY_MODELS, ...gatedLegacy, ...(catalog.legacy || [])].filter((m) => {
@@ -342,6 +376,22 @@ function withAccountModels(catalog, available) {
     primary: orderPrimary(current),
     legacy: legacyTier(current, superseded, curated),
   };
+}
+
+/**
+ * Whether `row` resolves to an older version of a family one of `newer` covers.
+ *
+ * @param {object} row
+ * @param {Array<object>} newer
+ * @returns {boolean}
+ */
+function lagsBehind(row, newer) {
+  const v = wireVersion(row?.resolvedModel || row?.value);
+  if (!v) return false;
+  return newer.some((m) => {
+    const n = wireVersion(m.resolvedModel || m.value);
+    return !!n && n.family === v.family && compareVersions(v, n) < 0;
+  });
 }
 
 /**

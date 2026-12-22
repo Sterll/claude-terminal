@@ -30,7 +30,8 @@ describe('model-pricing', () => {
   test('an unlisted id falls back to its family and says so', () => {
     const price = priceFor('claude-sonnet-6');
     expect(price.estimated).toBe(true);
-    expect(price.id).toBe('claude-sonnet-5-5');
+    expect(price.id).toBe('claude-sonnet-5-6');
+    expect(priceFor('claude-opus-6').id).toBe('claude-opus-5-6');
     expect(priceFor('claude-haiku-6').id).toBe('claude-haiku-5-5');
     expect(priceFor('claude-fable-6').id).toBe('claude-fable-5-2');
     expect(priceFor('claude-opus-5').estimated).toBe(false);
@@ -49,6 +50,12 @@ describe('model-pricing', () => {
   test('Sonnet 5.5 is listed, with its published cache-read rate', () => {
     const price = priceFor('claude-sonnet-5-5');
     expect(price).toMatchObject({ input: 2, output: 10, cacheRead: 0.1, estimated: false });
+  });
+
+  // https://platform.claude.com/docs/en/about-claude/pricing, 2026-12-22.
+  test('Opus 5.6 and Sonnet 5.6 are listed at the 5.5 rates, not estimated', () => {
+    expect(priceFor('claude-opus-5-6[1m]')).toMatchObject({ input: 4, output: 20, cacheRead: 0.2, estimated: false });
+    expect(priceFor('claude-sonnet-5-6')).toMatchObject({ input: 2, output: 10, cacheRead: 0.1, estimated: false });
   });
 
   describe('Haiku 5.5, priced by prompt length', () => {

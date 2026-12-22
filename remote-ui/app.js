@@ -50,9 +50,9 @@ function getToolDisplayInfo(toolName, input) {
 // Fallback tier, used only until the desktop pushes `models:catalog`. Kept
 // short on purpose: a long stale list here would outlive the real one.
 const MODEL_OPTIONS = [
-  { value: 'claude-opus-5-5', displayName: 'Opus 5.5' },
+  { value: 'claude-opus-5-6', displayName: 'Opus 5.6' },
   { value: 'claude-fable-5-2', displayName: 'Fable 5.2' },
-  { value: 'claude-sonnet-5-5', displayName: 'Sonnet 5.5' },
+  { value: 'claude-sonnet-5-6', displayName: 'Sonnet 5.6' },
   { value: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5' },
 ];
 

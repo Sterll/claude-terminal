@@ -770,3 +770,54 @@ describe('uncataloguedModelLabel', () => {
     expect(uncataloguedModelLabel(undefined)).toBe('');
   });
 });
+
+describe('Opus 5.6 and Sonnet 5.6 ahead of CLI 0.3.355', () => {
+  // What CLI 0.3.355 served on 2026-12-22: it knows both 5.6 ids, but its
+  // aliases still resolve to the 5.5 builds.
+  const SERVED_355 = [
+    { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)', description: 'Opus 5.5 · For complex work and everyday tasks' },
+    { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5', description: 'For complex work and everyday tasks' },
+    { value: 'fable', resolvedModel: 'claude-fable-5-2', displayName: 'Fable 5.2', description: 'For your toughest challenges' },
+    { value: 'sonnet', resolvedModel: 'claude-sonnet-5-5', displayName: 'Sonnet 5.5', description: 'Most efficient for simpler tasks' },
+    { value: 'haiku', resolvedModel: 'claude-haiku-5-5', displayName: 'Haiku 5.5', description: 'Fastest for quick answers' },
+    { value: 'claude-fable-5-1', resolvedModel: 'claude-fable-5-1', displayName: 'Fable 5.1', description: 'For your toughest challenges', overflow: true },
+    { value: 'claude-haiku-4-5-20251001', resolvedModel: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5', description: 'Fastest for quick answers', overflow: true },
+    { value: 'claude-sonnet-5', resolvedModel: 'claude-sonnet-5', displayName: 'Sonnet 5', description: 'Most efficient for simpler tasks', overflow: true },
+    { value: 'claude-opus-5', resolvedModel: 'claude-opus-5', displayName: 'Opus 5', description: 'For complex work and everyday tasks', overflow: true },
+    { value: 'claude-fable-5', resolvedModel: 'claude-fable-5', displayName: 'Fable 5', description: 'For your toughest challenges', overflow: true },
+    { value: 'claude-opus-4-8', resolvedModel: 'claude-opus-4-8', displayName: 'Opus 4.8', description: 'For complex work and everyday tasks', overflow: true },
+  ];
+  // What the Models API listed for the same account that day.
+  const LISTED = ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-1'];
+
+  test('the 5.6 builds take the menu and the lagging aliases move to More models', () => {
+    const { primary, legacy } = withAccountModels(tiers(SERVED_355), LISTED);
+    expect(primary.map(m => m.displayName)).toEqual(['Fable 5.2', 'Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5']);
+    expect(legacy.filter(m => m.value === 'opus').map(m => m.displayName)).toEqual(['Opus 5.5']);
+    expect(legacy.filter(m => m.value === 'sonnet').map(m => m.displayName)).toEqual(['Sonnet 5.5']);
+  });
+
+  test('a setting or a stream naming the 5.5 alias still finds its row', () => {
+    const { primary, legacy } = withAccountModels(tiers(SERVED_355), LISTED);
+    const all = [...primary, ...legacy];
+    expect(matchModel(all, 'opus').displayName).toBe('Opus 5.5');
+    expect(matchModel(all, 'claude-opus-5-5').displayName).toBe('Opus 5.5');
+    expect(matchModel(all, 'claude-opus-5-6').displayName).toBe('Opus 5.6');
+  });
+
+  test('an account the Models API lists no 5.6 for keeps the CLI menu', () => {
+    const catalog = tiers(SERVED_355);
+    expect(withAccountModels(catalog, LISTED.filter(id => !id.endsWith('5-6')))).toBe(catalog);
+  });
+
+  test('a CLI whose aliases moved to 5.6 gets nothing added', () => {
+    const moved = SERVED_355.map(m => ({ ...m, resolvedModel: m.resolvedModel.replace(/-(opus|sonnet)-5-5$/, '-$1-5-6') }));
+    const catalog = tiers(moved);
+    expect(withAccountModels(catalog, LISTED)).toBe(catalog);
+  });
+
+  test('the workflow node and the offline fallback know both ids', () => {
+    expect(CLAUDE_MODEL_VALUES).toEqual(expect.arrayContaining(['claude-opus-5-6', 'claude-sonnet-5-6']));
+    expect(MODEL_OPTIONS.map(o => o.value)).toEqual(CLAUDE_MODEL_VALUES);
+  });
+});

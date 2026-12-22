@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 426 test files)
+npm test                 # Run Jest tests (jsdom, 427 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -188,7 +188,7 @@ Remote UI (PWA for mobile)
 | `AccountManager.js` | Multiple Claude OAuth accounts: snapshots the CLI's live credential store into `~/.claude-terminal/accounts/` and swaps the active credentials on demand. The live store is the macOS login Keychain on darwin, `~/.claude/.credentials.json` elsewhere. Login itself stays the CLI's job: `startLogin()` runs `claude auth login` straight into a new account's own store and leaves the machine-wide login alone, `captureCurrent()` saves whoever `claude /login` last put in the machine-wide store |
 | `ArtifactService.js` | Main-process facade over `src/shared/artifact-store.js` (shared verbatim with the MCP server process). Adds the two things only main can do: broadcast `artifacts-changed` to every window, and poll for out-of-process writes from the MCP tools |
 | `ModelCatalogService.js` | Builds the chat picker's two-tier model catalog: `primary` from whatever the CLI advertises (`initializationResult().models`) minus its `default` alias, `legacy` from the hand-curated list minus anything primary already covers, plus the CLI rows a newer version of their family supersedes (`splitSuperseded`): the published catalog the CLI can serve instead of its compiled list appends every older model after the current lineup, with no field to tell them apart. Follows CLI upgrades on its own, which is the point - hard-coded lists went stale the day Fable 5.1 shipped. The disk cache is keyed on the SDK binary's version as well as its age, because the model list is compiled into that binary: after an update a young cache still describes the previous CLI. A refresh that changes the catalog is pushed to every window (`onChange`) |
-| `ModelAccessService.js` | Which models an account may run, from `GET /v1/models` called with that account's OAuth token (read through `UsageService.readOAuthToken`, so its Keychain cache and back-off apply). The only signal that tells an account admitted to Mythos apart: the CLI's menu lists no Mythos even for one, and the usage API has no Mythos limit. Also what puts Fable 5.2 in the menu when the CLI's per-account menu still offers Fable 5.1 (seen on 0.3.322); the CLI's row then moves to More models. Cached 6 h per account, fails closed (`null` adds nothing), served over `chat-model-access` |
+| `ModelAccessService.js` | Which models an account may run, from `GET /v1/models` called with that account's OAuth token (read through `UsageService.readOAuthToken`, so its Keychain cache and back-off apply). The only signal that tells an account admitted to Mythos apart: the CLI's menu lists no Mythos even for one, and the usage API has no Mythos limit. Also what puts Fable 5.2 in the menu when the CLI's per-account menu still offers Fable 5.1 (seen on 0.3.322), and Opus 5.6 / Sonnet 5.6 while the CLI's `opus` / `sonnet` aliases still resolve to 5.5 (seen on 0.3.355); the CLI's row, alias or not, then moves to More models. Cached 6 h per account, fails closed (`null` adds nothing), served over `chat-model-access` |
 | `VoiceService.js` | Speech-to-text through Groq, the dictation engine that needs a key. The renderer captures the mic and hands over the recording; the API key lives in the OS credential store, never in settings.json, and is never sent to the renderer. The other engine runs in the renderer (`services/voice/`), with its models from `VoiceModelService` |
 | `VoiceModelService.js` | The local dictation engine's models: downloads a model of `src/shared/voice-models.js` from the commit it pins, checks every file against its pinned size and SHA-256 on the way (`.part` renamed only on a match, so a file present at its pinned size is a verified one), writes `model.json` last, and resolves `ct-voice://` URLs to files: only names the catalog lists, only the pinned revision, only an installed model, so nothing from a URL reaches `path.join` unchecked. Files under `~/.claude-terminal/voice-models/<id>/`. The renderer never contacts huggingface.co |
 | `ErrorLogService.js` | Centralized error collection, classification and pattern detection. Captures IPC/service errors, uncaught exceptions/rejections, and every `console.error`/`console.warn` from main. `console.error` maps to `warning`, not `critical`: main has ~208 console.error sites and most are caught-and-degraded paths, so `critical` stays reserved for uncaught failures |
@@ -768,7 +768,7 @@ that difference from `AccountManager`, and reaches those items through `/usr/bin
 | Package | Version | Purpose |
 |---------|---------|---------|
 | `electron` | ^43.7.0 | Desktop framework (Chromium ~140) |
-| `@anthropic-ai/claude-agent-sdk` | ^0.3.322 | Claude Code streaming chat |
+| `@anthropic-ai/claude-agent-sdk` | ^0.3.355 | Claude Code streaming chat |
 | `@xterm/xterm` + addons | ^6.0.0 | Terminal emulator (WebGL, fit) |
 | `node-pty` | ^1.1.0 | PTY process management |
 | `keytar` | ^7.9.0 | OS credential storage |
@@ -860,7 +860,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 426 unit test files (jsdom environment)
+npm test                    # Run all 427 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -869,7 +869,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 426 test files
+- **Framework:** Jest with jsdom, 427 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**
