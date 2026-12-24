@@ -226,12 +226,6 @@ describe('account switch offer', () => {
  * offer says so, and offers to carry on from a summary instead.
  */
 describe('what a conversation takes along', () => {
-  const settings = require('../../src/renderer/state/settings.state');
-
-  beforeEach(() => {
-    settings.setSetting('accountSwitchCarry', 'summary');
-  });
-
   test('a small conversation is not asked: re-reading it costs little', async () => {
     mockApi();
     const { modal, pending, row } = await open({ contextTokens: 20000, canSummarize: true });
@@ -246,23 +240,47 @@ describe('what a conversation takes along', () => {
     const carry = modal.querySelector('.account-carry');
     expect(carry).not.toBeNull();
     expect(carry.textContent).toContain('612k');
-    expect(modal.querySelector('input[name="account-carry"][value="summary"]').checked).toBe(true);
+    expect(modal.querySelector('.account-carry input[value="summary"]').checked).toBe(true);
     row('acc-b').click();
     await expect(pending).resolves.toEqual({ accountId: 'acc-b', carry: 'summary' });
   });
 
-  test('the full history, once picked, is what the next offer preselects', async () => {
+  test('the summary is preselected again after a move with the full history', async () => {
     mockApi();
     const first = await open({ contextTokens: 612000, canSummarize: true });
-    first.modal.querySelector('input[name="account-carry"][value="full"]').click();
+    first.modal.querySelector('.account-carry input[value="full"]').click();
     first.row('acc-b').click();
     await expect(first.pending).resolves.toEqual({ accountId: 'acc-b', carry: 'full' });
-    expect(settings.getSetting('accountSwitchCarry')).toBe('full');
 
     document.body.innerHTML = '';
     mockApi();
     const second = await open({ contextTokens: 612000, canSummarize: true });
-    expect(second.modal.querySelector('input[name="account-carry"][value="full"]').checked).toBe(true);
+    expect(second.modal.querySelector('.account-carry input:checked').value).toBe('summary');
+  });
+
+  // Every tab on the account that ran out opens its own offer within seconds.
+  // Their radios used to share one name, hence one group: the last offer
+  // unchecked the others, which then moved with the full history unasked.
+  test('offers open at the same time each keep their own choice', async () => {
+    mockApi();
+    const opts = { activeAccountId: 'acc-a', projectId: 'p1', contextTokens: 612000, canSummarize: true };
+    const pending = [showAccountSwitchModal(opts), showAccountSwitchModal(opts)];
+    await flush();
+    const [under, top] = document.querySelectorAll('#account-switch-modal');
+    const checked = (modal) => modal.querySelector('.account-carry input:checked')?.value;
+
+    top.querySelector('.account-carry input[value="full"]').click();
+    expect(checked(under)).toBe('summary');
+    under.querySelector('.account-carry input[value="full"]').click();
+    under.querySelector('.account-carry input[value="summary"]').click();
+    expect(checked(top)).toBe('full');
+
+    under.querySelector('.account-row[data-id="acc-b"]').click();
+    top.querySelector('.account-row[data-id="acc-b"]').click();
+    await expect(Promise.all(pending)).resolves.toEqual([
+      { accountId: 'acc-b', carry: 'summary' },
+      { accountId: 'acc-b', carry: 'full' },
+    ]);
   });
 
   test('a conversation that cannot carry a summary is not offered one', async () => {

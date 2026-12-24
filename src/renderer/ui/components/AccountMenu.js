@@ -9,7 +9,7 @@
 
 const { showContextMenu } = require('./ContextMenu');
 const { showConfirm, createModal, showModal, closeModal } = require('./Modal');
-const { carryWorthOffering, carryChoiceHtml, readCarryChoice, rememberCarry } = require('./accountSwitchCarry');
+const { carryWorthOffering, carryChoiceHtml, readCarryChoice } = require('./accountSwitchCarry');
 const { sanitizeColor } = require('../../utils/color');
 const { escapeHtml } = require('../../utils/dom');
 const { t } = require('../../i18n');
@@ -183,7 +183,6 @@ function confirmMove({ message, tokens, accountName = '' }) {
           primary: true,
           onClick: (m) => {
             const carry = readCarryChoice(m) || 'full';
-            rememberCarry(carry);
             closeModal(m);
             finish({ carry });
           },
