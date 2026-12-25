@@ -428,19 +428,14 @@ npm install
 - **12 trigger types**: manual, cron, hook, webhook, on-workflow, chat message, file change, git event, project opened, terminal exit code, Claude session start, Claude session end
 - MCP tools for full workflow control from Claude Code
 
-### Connectivity (Remote & Cloud)
-- Database secrets stay in the OS keychain. MCP environment variables and authorization headers remain local to each machine during sync.
-- Imports and clones reject existing projects, prepare content in temporary directories, and enforce archive extraction limits.
-- Unified **Connectivity tab** combining local remote access and cloud sync in one place
-- Self-hosted Docker relay server for remote project access
-- Project upload and auto-sync with file watcher and conflict resolution
-- **Per-entity sync toggles**: choose exactly which data syncs (projects, settings, skills, agents, MCP configs, keybindings, memory, hooks, archives)
-- **Session resume from cloud**: pick up any session from another machine
-- **Cross-machine notifications**: get notified on your desktop when a cloud session finishes
-- Headless Claude sessions running in a personal cloud instance (one user per container and dedicated volumes); disable `CLOUD_ENABLED` for a multi-user relay/sync without agent execution
-- Diff modal for local vs cloud file comparison
-- User profiles and session management
-- Automated install script with Docker, reverse proxy, and SSL setup
+### Devices (account, sync, phone)
+- **One account** in the Devices screen: sign in once per computer, in your browser, then add the next one or a phone with a single link or QR code
+- **Free on your own server**: one install command on a Linux machine, HTTPS included, then automatic updates. See [`cloud/docs/README.md`](cloud/docs/README.md)
+- **End-to-end encrypted**: your devices hold the key, the server stores and passes along what it cannot read. A recovery key opens the account if you lose them all
+- **Sync** of projects, settings, skills, agents, `CLAUDE.md`, knowledge, workspaces, context packs, prompts, MCP servers and time, item by item, so two edits on two computers do not collide. What a sync replaced or deleted can be restored for 30 days
+- What belongs to one machine stays there: folder paths, shell, ports, hooks, permissions, Claude accounts, database secrets, MCP variables and headers. A project of another computer waits until you clone it or choose its folder
+- **Your phone from anywhere**: follow, answer and approve your sessions. Remove a device and it is cut off at once
+- **Workflow webhooks**: each account has its own address
 
 ### Remote SSH Projects
 - Open a project that lives on another machine over SSH, IntelliJ Gateway style: the app stays the UI, while terminals, Claude chat, git and files run on the host
@@ -450,7 +445,7 @@ npm install
 - Claude Code runs on the host (it has to be installed there, and the app tells you when it is not), and session history is read from the host
 - The Git panel, dashboard, file explorer, Files screen, file tabs and diffs work on the host. VS Code, Cursor and Windsurf open remote files through their Remote-SSH extension
 - Nothing is installed on the host: no agent, no daemon, just one `sh` session per connection
-- Features that only make sense locally (project-type dashboards, parallel tasks, workflow nodes that run on this machine, account binding, cloud upload, Open in Explorer) are shown disabled, with the reason as a tooltip
+- Features that only make sense locally (project-type dashboards, parallel tasks, workflow nodes that run on this machine, account binding, Open in Explorer) are shown disabled, with the reason as a tooltip
 
 ### Database Panel
 - Multi-driver support: SQLite, MySQL, MariaDB, PostgreSQL, MongoDB
@@ -508,7 +503,7 @@ A specialized `database-mcp-server.js` is also shipped for database-only use.
 
 ### Remote Control (self-hosted PWA)
 - Mobile PWA for remote control from phone or browser, served by the app itself
-- Cloud relay for access outside your local network (via self-hosted server)
+- From anywhere with an account, or on the same Wi-Fi without one
 - Real-time session monitoring, chat interaction, and project switching
 - 6-digit PIN authentication with QR code
 - Fully translated, ships with its own content-security-policy, and its transcript survives more than one turn
@@ -662,7 +657,7 @@ claude-terminal/
 │   │   │   ├── github.ipc.js        #   OAuth device flow, PRs, CI runs
 │   │   │   └── ...                  #   terminal, dialog, workflow, remote, database,
 │   │   │                            #   accounts, knowledge, artifacts, workspace,
-│   │   │                            #   parallel, cloud-*, errorLog, voice, chrome...
+│   │   │                            #   parallel, cloud, errorLog, voice, chrome...
 │   │   ├── services/                # 35 services
 │   │   │   ├── ChatService.js       #   Claude Agent SDK bridge
 │   │   │   ├── TerminalService.js   #   node-pty, adaptive output batching
@@ -724,7 +719,7 @@ claude-terminal/
 └── website/                         # Landing page, changelog, legal
 ```
 
-> `cloud/` (the relay) and `hub-worker/` (a Cloudflare Worker) are separate packages
+> `cloud/` (the account server) and `hub-worker/` (a Cloudflare Worker) are separate packages
 > with their own `package.json`. Neither is bundled into the desktop app.
 
 ### Boundaries

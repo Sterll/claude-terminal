@@ -10,9 +10,15 @@ You need a Linux machine and a domain name that points to it.
 curl -fsSL https://raw.githubusercontent.com/Sterll/claude-terminal/main/cloud/install.sh | sudo bash
 ```
 
-It asks for the domain name and does the rest, HTTPS included. Then, in Claude Terminal, open **Devices**, click **Use my own server**, paste the address and create your account. Do it right away: the first account closes sign-up.
+It asks for the domain name and does the rest, HTTPS included. Then, in Claude Terminal, open **Devices**, enter the address and create your account in the page that opens. Do it right away: the first account closes sign-up.
 
 The server updates itself every night to the latest release. Run the same command to update it now.
+
+## Add your other devices
+
+In **Devices**, choose **Add a device**. Scan the code with a phone, or copy the link and paste it in **Devices** on another computer. On an iPhone, the app you add to the home screen does not share the browser's sign-in: open it and paste a new link there.
+
+Phones need HTTPS. Without a domain name, a private network such as Tailscale can provide it (`tailscale serve`).
 
 ## Already have a proxy?
 

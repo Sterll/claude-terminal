@@ -406,17 +406,14 @@ npm install
 - **12 jenis pemicu**: manual, cron, hook, webhook, atas-workflow, pesan chat, perubahan berkas, peristiwa git, proyek dibuka, kode keluar terminal, sesi Claude dimulai, sesi Claude berakhir
 - Alat MCP untuk mengendalikan workflow sepenuhnya dari Claude Code
 
-### Konektivitas (jarak jauh dan cloud)
-- Tab **Konektivitas** terpadu yang menyatukan akses jarak jauh lokal dan sinkronisasi cloud
-- Server relai Docker yang di-host sendiri untuk akses proyek dari jauh
-- Unggah proyek dan sinkronisasi otomatis dengan pemantau berkas dan penyelesaian konflik
-- **Sakelar sinkronisasi per entitas**: pilih persis apa yang disinkronkan (proyek, pengaturan, skill, agen, konfigurasi MCP, pintasan, memori, hook, arsip)
-- **Lanjutkan sesi dari cloud**: lanjutkan sesi mana pun dari mesin lain
-- **Notifikasi lintas mesin**: dapat pemberitahuan di desktop saat sesi cloud selesai
-- Sesi Claude headless yang berjalan di cloud
-- Modal diff untuk membandingkan berkas lokal dan cloud
-- Profil pengguna dan manajemen sesi
-- Skrip instalasi otomatis dengan Docker, reverse proxy, dan SSL
+### Perangkat (akun, sinkronisasi, ponsel)
+- **Satu akun** di layar Perangkat: masuk sekali per komputer, lewat browser, lalu tambahkan komputer berikutnya atau ponsel dengan satu tautan atau kode QR
+- **Gratis di server Anda sendiri**: satu perintah pemasangan di mesin Linux, termasuk HTTPS, lalu pembaruan otomatis. Lihat [`cloud/docs/README.md`](cloud/docs/README.md)
+- **Terenkripsi ujung ke ujung**: kunci ada di perangkat Anda, server menyimpan dan meneruskan apa yang tidak dapat dibacanya. Kunci pemulihan membuka akun jika semua perangkat hilang
+- **Sinkronisasi** proyek, pengaturan, skill, agen, `CLAUDE.md`, pengetahuan, workspace, paket konteks, prompt, server MCP, dan waktu, butir demi butir, sehingga dua perubahan di dua komputer tidak bertabrakan. Yang diganti atau dihapus oleh sinkronisasi dapat dipulihkan selama 30 hari
+- Yang milik satu mesin tetap di sana: jalur folder, shell, port, hook, izin, akun Claude, rahasia basis data, variabel dan header MCP. Proyek dari komputer lain menunggu sampai Anda mengklonnya atau memilih foldernya
+- **Ponsel Anda dari mana saja**: ikuti sesi, jawab, dan setujui. Perangkat yang dihapus langsung terputus
+- **Webhook workflow**: setiap akun memiliki alamat sendiri
 
 ### Proyek jarak jauh SSH
 - Buka proyek yang berada di mesin lain melalui SSH, ala IntelliJ Gateway: aplikasi tetap menjadi antarmuka, sementara terminal, chat Claude, git, dan file berjalan di host
@@ -426,7 +423,7 @@ npm install
 - Claude Code berjalan di host (harus terpasang di sana, dan aplikasi memberi tahu jika belum), dan riwayat sesi dibaca dari host
 - Panel Git, dasbor, penjelajah file, layar File, tab file, dan diff bekerja di host. VS Code, Cursor, dan Windsurf membuka file jarak jauh melalui ekstensi Remote-SSH mereka
 - Tidak ada yang dipasang di host: tanpa agen, tanpa daemon, hanya satu sesi `sh` per koneksi
-- Fitur yang hanya masuk akal secara lokal (dasbor per tipe proyek, tugas paralel, node workflow yang berjalan di mesin ini, pengikatan akun, unggah ke cloud, Buka di Explorer) ditampilkan nonaktif, dengan alasannya sebagai tooltip
+- Fitur yang hanya masuk akal secara lokal (dasbor per tipe proyek, tugas paralel, node workflow yang berjalan di mesin ini, pengikatan akun, Buka di Explorer) ditampilkan nonaktif, dengan alasannya sebagai tooltip
 
 ### Panel basis data
 - Dukungan multi-driver: SQLite, MySQL, MariaDB, PostgreSQL, MongoDB
@@ -484,7 +481,7 @@ Sebuah server `database-mcp-server.js` khusus juga disertakan untuk penggunaan b
 
 ### Kendali jarak jauh (PWA yang di-host sendiri)
 - PWA seluler untuk mengendalikan dari ponsel atau peramban, dilayani oleh aplikasi itu sendiri
-- Relai cloud untuk akses di luar jaringan lokal Anda (lewat server yang di-host sendiri)
+- Dari mana saja dengan akun, atau di Wi-Fi yang sama tanpa akun
 - Pemantauan sesi waktu nyata, interaksi chat, dan pergantian proyek
 - Autentikasi PIN 6 digit dengan kode QR
 - Diterjemahkan sepenuhnya, hadir dengan content-security-policy sendiri, dan transkripnya bertahan lebih dari satu giliran
@@ -639,7 +636,7 @@ claude-terminal/
 │   │   │   ├── github.ipc.js        #   OAuth device flow, PR, run CI
 │   │   │   └── ...                  #   terminal, dialog, workflow, remote, database,
 │   │   │                            #   accounts, knowledge, artifacts, workspace,
-│   │   │                            #   parallel, cloud-*, errorLog, voice, chrome...
+│   │   │                            #   parallel, cloud, errorLog, voice, chrome...
 │   │   ├── services/                # 35 layanan
 │   │   │   ├── ChatService.js       #   Jembatan ke Claude Agent SDK
 │   │   │   ├── TerminalService.js   #   node-pty, pengelompokan keluaran adaptif
@@ -701,7 +698,7 @@ claude-terminal/
 └── website/                         # Halaman depan, changelog, informasi hukum
 ```
 
-> `cloud/` (relai) dan `hub-worker/` (sebuah Cloudflare Worker) adalah paket terpisah
+> `cloud/` (server akun) dan `hub-worker/` (sebuah Cloudflare Worker) adalah paket terpisah
 > dengan `package.json` masing-masing. Keduanya tidak dibundel ke aplikasi desktop.
 
 ### Batasan
