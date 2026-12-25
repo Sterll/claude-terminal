@@ -517,3 +517,21 @@ test('nothing to do costs one read and no write', async () => {
   assert.equal(win.calls.length, 1, win.calls.join());
   assert.match(win.calls[0], /^GET/);
 });
+
+test('a setting on "default" (null) is a value, not a deletion: it travels, and two computers fall silent', async () => {
+  const SETTINGS = '.claude-terminal/settings.json';
+  const win = computer('win'), mac = computer('mac');
+  win.write(SETTINGS, { chatModel: null, chatAutoCompactWindow: null }); mac.write(SETTINGS, { chatModel: 'opus', chatAutoCompactWindow: null });
+  await win.join(); await mac.join();
+  assert.deepEqual(mac.json(SETTINGS), { chatModel: null, chatAutoCompactWindow: null });
+  const { head } = await win.syncDeps.request('GET', '/v2/items?since=0');
+  for (let i = 0; i < 3; i++) { await win.go(); await mac.go(); }
+  assert.equal((await win.syncDeps.request('GET', '/v2/items?since=0')).head, head, 'nothing was sent again');
+
+  win.write(SETTINGS, { chatModel: 'opus', chatAutoCompactWindow: 200000 });
+  await win.go(); await mac.go();
+  assert.deepEqual(mac.json(SETTINGS), { chatModel: 'opus', chatAutoCompactWindow: 200000 });
+  mac.write(SETTINGS, { chatModel: null, chatAutoCompactWindow: 200000 });
+  await mac.go(); await win.go(); await mac.go();
+  assert.deepEqual([win.json(SETTINGS).chatModel, mac.json(SETTINGS).chatModel], [null, null]);
+});

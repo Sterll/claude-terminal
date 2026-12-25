@@ -168,6 +168,8 @@ function createSources({ home, machine, applySettings, updateClaudeConfig, refre
 
   // ── Settings ──
 
+  // null is how a setting says "default". For the sync, null is a deletion.
+  const UNSET = { unset: true };
   const settings = {
     // `forget`: a slider moved twenty times is not twenty versions worth keeping.
     type: 'setting', watch: [file.settings], keepForever: true, forget: true,
@@ -175,10 +177,10 @@ function createSources({ home, machine, applySettings, updateClaudeConfig, refre
       const all = await readJson(file.settings);
       if (!plain(all)) return null;
       const at = await modified(file.settings);
-      return new Map(SYNCED.filter(key => all[key] !== undefined).map(key => [key, { value: all[key], at }]));
+      return new Map(SYNCED.filter(key => all[key] !== undefined).map(key => [key, { value: all[key] ?? UNSET, at }]));
     },
     async write(changes) {
-      const values = Object.fromEntries([...changes].filter(([key, value]) => SYNCED.includes(key) && value !== null && value !== undefined));
+      const values = Object.fromEntries([...changes].filter(([key, value]) => SYNCED.includes(key) && value !== null && value !== undefined).map(([key, value]) => [key, value.unset === true ? null : value]));
       if (Object.keys(values).length) await applySettings(values);
     },
   };
