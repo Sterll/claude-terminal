@@ -3,7 +3,7 @@ import { Db, transaction } from './db';
 import { HttpError } from './errors';
 
 export interface Item { id: string; rev: number; blob: string | null; updatedAt: number; deviceId: string | null }
-export interface Write { id: string; baseRev: number; blob: string | null; archiveOnly?: boolean }
+export interface Write { id: string; baseRev: number; blob: string | null; archiveOnly?: boolean; forget?: boolean }
 export type WriteResult = { id: string; ok: true; rev: number } | { id: string; ok: false; current: Item | null };
 
 const PAGE = 500;
@@ -65,7 +65,8 @@ export class Items {
           return { id: item.id, ok: true, rev: row?.rev || 0 };
         }
         if ((row?.rev || 0) !== item.baseRev) return { id: item.id, ok: false, current: row ? toItem(row) : null };
-        if (row?.blob) archive.run(accountId, item.id, row.blob, row.device_id, row.updated_at, now);
+        // `forget`: a counter rewritten every few minutes has no past worth keeping.
+        if (row?.blob && !item.forget) archive.run(accountId, item.id, row.blob, row.device_id, row.updated_at, now);
         put.run(accountId, item.id, item.baseRev + 1, ++seq, item.blob, deviceId, now);
         changed = true;
         return { id: item.id, ok: true, rev: item.baseRev + 1 };
