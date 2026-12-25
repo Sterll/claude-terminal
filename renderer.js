@@ -985,6 +985,7 @@ api.cloud.onApplied(async (types) => {
       ProjectList.render();
     }
     if (has('time')) await loadOtherDevicesTime();
+    if (has('workspace')) await require('./src/renderer/state/workspace.state').reloadWorkspaces();
     if (has('pack', 'prompt')) {
       const contextPrompts = require('./src/renderer/services/ContextPromptService');
       await Promise.all([contextPrompts.loadContextPacks(), contextPrompts.loadPromptTemplates()]);
