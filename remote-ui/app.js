@@ -209,9 +209,12 @@ function init() {
 /** Where this page comes from decides what it asks for: a PIN, or a device link. */
 async function _start() {
   const pairing = AccountLink.parse(window.location.hash);
+  // The key must not stay in the address bar or the history, least of all the
+  // one of a link meant for a computer.
+  const meantForComputer = window.location.hash.startsWith('#pair=');
+  if (pairing || meantForComputer) window.history.replaceState({}, '', window.location.pathname);
+  if (meantForComputer) { conn.mode = 'account'; _showAuth(t('account.computerLink')); return; }
   if (pairing) {
-    // The key must not stay in the address bar or the history.
-    window.history.replaceState({}, '', window.location.pathname);
     conn.mode = 'account';
     _showAuth();
     await _pairWithAccount(pairing);
@@ -308,7 +311,7 @@ function _setupAccountEntry() {
   const submit = () => {
     const pairing = AccountLink.parse($('account-link-input').value);
     if (pairing) _pairWithAccount(pairing);
-    else _showAuth(t('account.badLink'));
+    else _showAuth(t($('account-link-input').value.includes('#pair=') ? 'account.computerLink' : 'account.badLink'));
   };
   $('account-link-btn').addEventListener('click', submit);
   $('account-link-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });

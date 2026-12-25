@@ -6185,6 +6185,7 @@
     "linkOnce": "Funciona uma vez, por {minutes} min. Dá acesso total à sua conta: não compartilhe.",
     "qrLabel": "Código para escanear com um celular",
     "copyLink": "Copiar o link",
+    "copyPhoneLink": "Copiar o link do telefone",
     "phone": "Celular",
     "computer": "Computador",
     "thisComputer": "este computador",
@@ -6228,7 +6229,7 @@
       "removed": "Este computador foi desconectado da conta. Entre de novo para continuar sincronizando.",
       "plan": "A assinatura terminou: seus dispositivos não sincronizam mais. Nada foi perdido.",
       "upgraded": "A sincronização foi refeita: agora é criptografada, com uma única conta para todos os seus dispositivos. Atualize seu servidor e entre uma vez em cada um.",
-      "keychain": "O cofre de senhas deste computador está bloqueado. Desbloqueie e reinicie o aplicativo.",
+      "keychain": "O cofre de senhas deste computador está bloqueado ou não respondeu. Desbloqueie-o e tente novamente.",
       "deleted": "A conta foi excluída. O que está neste computador continua aqui."
     },
     "errors": {
@@ -6241,6 +6242,7 @@
       "expired": "Este link ou página expirou. Comece de novo.",
       "signed-in": "Este computador já está conectado.",
       "link": "Isto não é um link de dispositivo. Ele se parece com https://…/#pair=…",
+      "keychain": "O cofre de senhas deste computador está bloqueado ou não respondeu. Desbloqueie-o e tente novamente.",
       "wrong-key": "Esta não é a chave de recuperação desta conta.",
       "signed-out": "Este computador não está mais conectado.",
       "plan": "A assinatura terminou.",

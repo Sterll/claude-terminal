@@ -48,7 +48,7 @@ function notify(channel, payload) {
 function applySettings(values) {
   return new Promise((resolve, reject) => {
     const id = require('crypto').randomUUID();
-    const timer = setTimeout(() => { applying.delete(id); reject(new Error('The settings could not be applied right now')); }, APPLY_TIMEOUT_MS);
+    const timer = setTimeout(() => { applying.delete(id); reject(Object.assign(new Error('The settings could not be applied right now'), { code: 'BUSY' })); }, APPLY_TIMEOUT_MS);
     applying.set(id, { resolve, timer });
     notify('cloud:apply-settings', { id, values });
   });

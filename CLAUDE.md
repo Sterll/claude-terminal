@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 441 test files)
+npm test                 # Run Jest tests (jsdom, 442 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -108,7 +108,7 @@ Electron Renderer Process (Browser)
 ├── src/renderer/workflow-fields/    # 14 custom UI fields for workflow nodes
 ├── src/renderer/workflow-triggers/  # 12 trigger types (definition + configurator)
 ├── src/renderer/viewers/            # PDF viewer + 3D (three.js) viewer
-├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5423 keys each)
+├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5425 keys each)
 └── src/renderer/utils/              # DOM, color, format, paths, icons, syntax highlighting, editor launch, projectFs (local/remote fs facade), nestedRepos (sub-folder repositories of a folder project and the one picked), focusGuard (keeps the user's focus and caret across a tab update an agent made)
 
 Project Types (Plugin System)
@@ -228,9 +228,9 @@ Remote UI (PWA for mobile)
 | `ParallelTaskService.js` | Decompose a feature into independent sub-tasks, one git worktree + branch each, AI merge agent. Its `branch -D` calls go through `git.execGitCallback`, so no git call bypasses the remote fork. `startRun` and `cleanupRun` refuse a remote (SSH) project for every caller with the `parallelTasks` reason (`{ success: false, error, code: 'REMOTE_UNSUPPORTED', reasonKey }`) |
 | `WorkspaceService.js` | Workspace knowledge base: docs, concept links, full-text search |
 | `KnowledgeService.js` | Global knowledge base shared by every project; syncs a marked block into `~/.claude/CLAUDE.md` |
-| `CloudAccountService.js` | The account on this computer (not a Claude account, that is `AccountManager`): browser sign-in, device links, recovery key, sign-out, and starting sync and the link once both the token and the key are there. `cloud-account.json` names the server and the account; the token and the key are in the OS credential store. Refuses a plain http address that is not nearby, checked on a real IP (`10.evil.com` is a name) |
+| `CloudAccountService.js` | The account on this computer (not a Claude account, that is `AccountManager`): browser sign-in, device links, recovery key, sign-out, and starting sync and the link once both the token and the key are there. A phone's link carries the key of the live link only, never the account's. The first key is stored as a draft before the server names it. `cloud-account.json` names the server and the account; the token and the key are in the OS credential store. Refuses a plain http address that is not nearby, checked on a real IP (`10.evil.com` is a name) |
 | `CloudLink.js` | The WebSocket to the account's server: phones, the word that something synced, webhooks. Messages are sealed with the account key and carry a session and a rising number, so the server can neither read nor replay one |
-| `SyncService.js` | Encrypted sync, item by item, with revisions: pull, then push what changed; a refused write is settled by the later edit and the other goes to the history. An unreadable store is a problem to show, never a deletion, and a mass disappearance is held until the user answers (`settleDeletion`). How each kind is read and written is in `utils/syncSources.js` |
+| `SyncService.js` | Encrypted sync, item by item, with revisions: pull, then push what changed; a refused write is settled by the later edit and the other goes to the history. The server is not believed: name, content and revision are sealed together, deletions included. An unreadable store or item is a problem to show, never a deletion, a write that failed halfway is never sent as an edit (`tried`), a server restored from a backup gets back what it lost (`recheck`), and a mass disappearance is held until the user answers (`settleDeletion`). How each kind is read and written is in `utils/syncSources.js` |
 | `TelemetryService.js` | Anonymous telemetry, **opt-out**. `telemetryEnabled` is true for a fresh install, so the flag alone is not the gate: nothing is sent until `telemetryConsentShown` is set, which only the first-launch notice (or the setup wizard) writes once it is on screen with its own Disable button. A default is not a notice. Error reports are a third gate, `telemetryCategories.errors`, false by default, since a stack trace is the one payload that can carry something of the user's even with home paths stripped. Nothing here writes `telemetryEnabled`: a user who turns it off stays off, with no re-prompt and no re-enable |
 | `CostService.js` | Prices what Claude Code consumed on this machine at API list rates (`src/shared/model-pricing.js`), from the transcripts under `~/.claude/projects`. The transcripts do not record the account, so attribution is rebuilt, most specific first: the account a chat session started on (`ChatService` reports it at `init`), the project's binding, then whichever account held the machine-wide login at that moment, from a timeline `AccountManager.onLiveChange` feeds. That timeline only starts when this service first runs; older work goes to the account live at that point and is reported as `estimatedCost`. Claude Code writes one message several times while it streams, the early copies with a partial `output_tokens`, so every counter keeps its maximum rather than its first value. First scan reads in 4 MB chunks and yields between them; later ones read only the bytes appended since. `getQuotaEstimate` answers who is using a shared account: the weekly percentage counts every person on it and this machine sees only its own spend, but over any stretch the percentage rose by at least that spend divided by the price of 1%. Each pair of recorded readings (`cost/usage-samples.json`, one per `UsageService` fetch) therefore gives a floor on that price, widened by one point for whole-percent rounding; the best floor bounds this machine's share from above and everyone else's from below. It is exact over any stretch where only this machine worked, and is never a guess: with a single reading it says it cannot separate the shares yet. **Automations are priced separately.** A workflow Claude step runs in a throwaway session whose transcript `ChatService.runSinglePrompt` deletes as soon as the step ends, so the scan never holds it; `recordAutomationRun` reads that transcript (and its subagents') just before the deletion and appends one line to `cost/automation-runs.jsonl`, tagged with the workflow, the run and the account the step ran on. Only turns newer than the step count, because a step that resumes a conversation runs in a fork carrying copies of that conversation's turns. The file is append-only JSON Lines, so a torn last line loses that step and nothing else, and nothing ever rewrites it. `getAutomationReport` aggregates it per automation; those steps also feed `spendSeries`, since they are this machine's spend |
 | `ProjectTypeExtensionService.js` | Discovers third-party project types in `~/.claude-terminal/project-types/`. Reads and validates a declarative manifest and hands the renderer inert JSON — it never `require()`s what it finds, in either process. Off by default, per-extension opt-in on top, and it never rejects: a broken extension yields one entry in `problems[]` and nothing else. Design note: `design/project-type-extensions.md` |
@@ -264,7 +264,7 @@ Remote UI (PWA for mobile)
 | `oauthProfile.js` | Asks `api.anthropic.com/api/oauth/profile` who an OAuth token belongs to (account, email, organisation). The identity `AccountManager` refuses a duplicate on, for a capture and for an account saved before identities were recorded (`recordIdentity`, fed by `UsageService` with a token the API just accepted). Not `~/.claude.json`: after an account switch its `oauthAccount` still names whoever ran `claude /login` last. Never rejects |
 | `fileLock.js` | Cross-process advisory lock, used by the workflow store and by concurrent settings writers |
 | `rendererSecurity.js` | The privilege boundary for the sandboxed windows. Wraps `ipcMain.handle`/`on` once so every handler answers only the registered main frame at its expected document URL, denies navigation and `window.open`, and gates renderer filesystem access behind an allowlist whose `canonical()` resolves existing ancestors so a new child under a symlink cannot escape. Keeps the credential and startup denials (`.ssh`, `.aws`, `.gnupg`, `.credentials.json`, shell rc files, autostart) above any grant. A remote (SSH) project is never granted: `projectGrantPaths()` skips any project with a `remote` block or an `ssh-remote://` path, worktrees included |
-| `syncSources.js` | What `SyncService` syncs, one source per kind: settings, folders, projects, skills, agents, CLAUDE.md, knowledge, workspaces, packs, prompts, MCP servers, time. Keeps what belongs to a machine out (paths, accounts, MCP variable values, programs started from a local path) and checks every name from the account before it becomes a path |
+| `syncSources.js` | What `SyncService` syncs, one source per kind: settings, folders, projects, skills, agents, CLAUDE.md, knowledge, workspaces, packs, prompts, MCP servers, time. Keeps what belongs to a machine out (paths, accounts, MCP variable values, programs started from a local path) and checks every name from the account before it becomes a path. Whatever is here and not synced must be declared (`note.unreadable` / `blocked` / `stays`), or it would look deleted and go from every computer |
 | `rendererFiles.js` | Main-process half of the sandboxed renderer's `fs`/`path` bridge. Authorizes every path through `rendererSecurity.permitted()` before touching disk, and refuses a `readFile` whose flag would truncate. Its `PATH_METHODS` list is mirrored in `preload.js` because a sandboxed preload cannot import a shared constant; `tests/security/rendererBridgeSurface.test.js` keeps the two and the renderer's real usage in agreement |
 | `cancellableOperation.js` | Registry behind the cancel/retry affordances: long local operations (database export, clone, scaffolding, large HTTP downloads) register here so the renderer can cancel one by id and retry it from its retained inputs |
 | `runCommand.js` | Spawns an external command as a cancellable operation, streaming progress |
@@ -342,7 +342,7 @@ Base class `State.js`: observable, `subscribe()`, batched notifications via `req
 | `fivem.state.js` | FiveM resource scanning state |
 | `database.state.js` | Active connections, queries, schema |
 | `workflows.state.js` | Workflow definitions, runs, history |
-| `workspace.state.js` | Workspaces, KB docs, concept links, search |
+| `workspace.state.js` | Workspaces, KB docs, concept links, search. A save merges with `workspaces.json`, which sync and the MCP tools also write |
 | `parallelTask.state.js` | Parallel runs, tasks, branches |
 | `accounts.state.js` | Claude accounts, active account, per-project binding, per-account usage |
 | `backgroundTasks.state.js` | Background tasks per session, feeding the chat's tasks drawer |
@@ -482,7 +482,7 @@ A project dashboard has four sub-views, switched by `viewOf`/`setView` and rende
 ### Internationalization (`src/renderer/i18n/locales/`)
 
 - **Languages:** French (default), English (fallback), Spanish, Indonesian, Simplified Chinese, Brazilian Portuguese (`fr.json`, `en.json`, `es.json`, `id.json`, `zh-CN.json`, `pt-BR.json`)
-- **Keys:** 5423 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
+- **Keys:** 5425 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
 - **Loading:** only `en.json` is bundled eagerly, as the guaranteed-loaded fallback for `t()`; the others are fetched by `initI18n()`
 - **Detection:** auto-detect from `navigator.language`, `DEFAULT_LANGUAGE` is `fr`
 - **Usage:** `t('projects.openFolder')`, `t('key', { count: 5 })`, `data-i18n="..."` for static HTML
@@ -708,6 +708,7 @@ Also exposes `window.electron_nodeModules`: `path`, `fs` (sync + promises, guard
 ├── cloud-account.json                 # Account server and account (token and key are in the OS credential store)
 ├── cloud-sync.json                    # Last revision agreed per synced item
 ├── cloud-projects.json                # Projects of the other computers that have no folder here
+├── cloud-modes.json                   # Windows only: which synced files can be run elsewhere
 ├── time-devices.json                  # Time tracked on the other computers, never saved as this one's
 ├── cloud-session-links.json           # claude.ai/code sessions brought over, by cloud id -> local transcript
 ├── knowledge/
@@ -855,7 +856,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 441 unit test files (jsdom environment)
+npm test                    # Run all 442 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -864,7 +865,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 441 test files
+- **Framework:** Jest with jsdom, 442 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**

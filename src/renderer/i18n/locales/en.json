@@ -6185,6 +6185,7 @@
     "linkOnce": "Works once, for {minutes} min. It gives full access to your account: do not share it.",
     "qrLabel": "Code to scan with a phone",
     "copyLink": "Copy the link",
+    "copyPhoneLink": "Copy the phone link",
     "phone": "Phone",
     "computer": "Computer",
     "thisComputer": "this computer",
@@ -6228,7 +6229,7 @@
       "removed": "This computer was signed out of the account. Sign in again to go on syncing.",
       "plan": "The subscription has ended: your devices no longer sync. Nothing is lost.",
       "upgraded": "Sync was rebuilt: it is now encrypted, with one account for all your devices. Update your server, then sign in once on each of them.",
-      "keychain": "The password store of this computer is locked. Unlock it, then restart the app.",
+      "keychain": "The password store of this computer is locked or did not answer. Unlock it, then try again.",
       "deleted": "The account was deleted. What is on this computer stayed here."
     },
     "errors": {
@@ -6241,6 +6242,7 @@
       "expired": "This link or page has expired. Start again.",
       "signed-in": "This computer is already signed in.",
       "link": "This is not a device link. It looks like https://…/#pair=…",
+      "keychain": "The password store of this computer is locked or did not answer. Unlock it, then try again.",
       "wrong-key": "This is not the recovery key of this account.",
       "signed-out": "This computer is no longer signed in.",
       "plan": "The subscription has ended.",

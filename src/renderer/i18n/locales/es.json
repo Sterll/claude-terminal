@@ -6185,6 +6185,7 @@
     "linkOnce": "Funciona una vez, durante {minutes} min. Da acceso completo a tu cuenta: no lo compartas.",
     "qrLabel": "Código para escanear con un teléfono",
     "copyLink": "Copiar el enlace",
+    "copyPhoneLink": "Copiar el enlace del teléfono",
     "phone": "Teléfono",
     "computer": "Ordenador",
     "thisComputer": "este ordenador",
@@ -6228,7 +6229,7 @@
       "removed": "Este ordenador se desconectó de la cuenta. Inicia sesión de nuevo para seguir sincronizando.",
       "plan": "La suscripción ha terminado: tus dispositivos ya no se sincronizan. No se pierde nada.",
       "upgraded": "La sincronización se ha rehecho: ahora está cifrada, con una sola cuenta para todos tus dispositivos. Actualiza tu servidor e inicia sesión una vez en cada uno.",
-      "keychain": "El almacén de contraseñas de este ordenador está bloqueado. Desbloquéalo y reinicia la aplicación.",
+      "keychain": "El almacén de contraseñas de este ordenador está bloqueado o no responde. Desbloquéalo y vuelve a intentarlo.",
       "deleted": "La cuenta se ha eliminado. Lo que hay en este ordenador sigue aquí."
     },
     "errors": {
@@ -6241,6 +6242,7 @@
       "expired": "Este enlace o página ha caducado. Empieza de nuevo.",
       "signed-in": "Este ordenador ya tiene la sesión iniciada.",
       "link": "Esto no es un enlace de dispositivo. Tiene la forma https://…/#pair=…",
+      "keychain": "El almacén de contraseñas de este ordenador está bloqueado o no responde. Desbloquéalo y vuelve a intentarlo.",
       "wrong-key": "Esta no es la clave de recuperación de esta cuenta.",
       "signed-out": "Este ordenador ya no tiene la sesión iniciada.",
       "plan": "La suscripción ha terminado.",

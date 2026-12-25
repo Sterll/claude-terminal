@@ -52,6 +52,23 @@ test('with a hosted server, one button signs in and the own server is a link bel
   await click('own'); expect($('#dv-address')).not.toBeNull();
 });
 
+test('a refused address or key stays in the field to be corrected', async () => {
+  await open(out()); cloud.signIn.mockResolvedValue({ ok: false, code: 'offline', error: 'x' });
+  await submit('own', 'https://clud.me');
+  expect($('[role="alert"]')).not.toBeNull(); expect($('#dv-address').value).toBe('https://clud.me');
+  await open(out({ phase: 'needs-key', email: 'a@b.c' })); cloud.enterRecoveryKey.mockResolvedValue({ ok: false, code: 'wrong-key', error: 'x' });
+  await submit('key', 'ABCD-1'); expect($('#dv-key').value).toBe('ABCD-1');
+  await click('delete'); cloud.deleteAccount.mockResolvedValue({ ok: false, code: 'credentials', error: 'x' });
+  await submit('delete', 'my password'); expect($('#dv-password').value).toBe('');
+});
+
+test('a locked password store offers to try again, not to sign in from nothing', async () => {
+  await open(out({ phase: 'locked', notice: 'keychain', email: 'a@b.c' }));
+  expect($('#dv-address')).toBeNull(); expect($('.dv-notice')).not.toBeNull();
+  await click('unlock'); expect(cloud.signIn).toHaveBeenCalledWith();
+  expect($('[data-dv="sign-out"]')).not.toBeNull();
+});
+
 test('a sync going by does not wipe what is being typed', async () => {
   await open(out());
   $('#dv-address').value = 'https://clo';
@@ -86,17 +103,19 @@ test('devices: names are text, this one cannot be removed here, a removal is con
 
 test('one link adds a phone or a computer; without https the code is hidden', async () => {
   await open(inside());
-  cloud.createDeviceLink.mockResolvedValue(ok({ url: 'https://cloud.me/#pair=a.b', expiresIn: 600 }));
+  cloud.createDeviceLink.mockResolvedValue(ok({ url: 'https://cloud.me/#pair=a.b', phoneUrl: 'https://cloud.me/#phone=c.d', expiresIn: 600 }));
   await click('add'); expect(QRCode.toCanvas).toHaveBeenCalledTimes(1); expect($('#dv-qr').className).not.toContain('hidden');
   await click('copy-link'); expect(copyText).toHaveBeenCalledWith('https://cloud.me/#pair=a.b');
+  expect(QRCode.toCanvas.mock.calls[0][1]).toBe('https://cloud.me/#phone=c.d'); // never the key of the account
+  await click('copy-phone-link'); expect(copyText).toHaveBeenLastCalledWith('https://cloud.me/#phone=c.d');
   await click('hide-link');
-  cloud.createDeviceLink.mockResolvedValue(ok({ url: 'http://192.168.1.2:3800/#pair=a.b', expiresIn: 600 }));
+  cloud.createDeviceLink.mockResolvedValue(ok({ url: 'http://192.168.1.2:3800/#pair=a.b', phoneUrl: 'http://192.168.1.2:3800/#phone=c.d', expiresIn: 600 }));
   await click('add'); expect($('#dv-qr').className).toContain('hidden');
 });
 
 test('a device that just came online is listed at once, and its code put away', async () => {
   await open(inside());
-  cloud.createDeviceLink.mockResolvedValue(ok({ url: 'https://cloud.me/#pair=a.b', expiresIn: 600 }));
+  cloud.createDeviceLink.mockResolvedValue(ok({ url: 'https://cloud.me/#pair=a.b', phoneUrl: 'https://cloud.me/#phone=c.d', expiresIn: 600 }));
   await click('add'); cloud.refresh.mockClear();
   const joined = inside({ link: { online: true, devices: [{ id: 'd2' }, { id: 'd3' }] } });
   push(joined); push(joined); await flush();
@@ -136,4 +155,10 @@ test('payment shows only where the server asks for it', async () => {
   await open(inside()); expect($('[data-dv="billing"]')).toBeNull();
   push(inside({ notice: 'plan', details: { ...inside().details, plan: { required: true, active: false } } })); await flush();
   await click('billing'); expect(cloud.manageBilling).toHaveBeenCalled();
+});
+
+test('the two folded sections, drawn once, follow a language that changes or loads later', async () => {
+  await open(inside());
+  const titles = [...document.querySelectorAll('summary')];
+  expect(titles.map(title => title.dataset.i18n)).toEqual(['devices.wifi', 'devices.claude']);
 });

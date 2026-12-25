@@ -13,7 +13,7 @@ All notable changes to Claude Terminal are documented in this file.
 
 ### Changed
 - **Devices** replaces Connectivity and its three tabs. A phone on the same Wi-Fi still works without an account
-- **Server**: rewritten as an account server, with one install command, HTTPS included. Existing servers update by themselves, but start with no account: update the app, then sign in once on each device
+- **Server**: rewritten as an account server, with one install command, HTTPS included. Existing servers update by themselves, but start with no account: run the install command again on the server, update the app, then sign in once on each device
 - **Workflows**: the webhook address shown in the trigger is now the one that works. Copy it again from the workflow
 
 ### Removed

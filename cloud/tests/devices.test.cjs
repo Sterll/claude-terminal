@@ -9,7 +9,7 @@ const { createServer } = require('../dist/app');
 const { loadConfig } = require('../dist/config');
 const { createSources } = require('../../src/main/utils/syncSources');
 const { createSyncService } = require('../../src/main/services/SyncService');
-const { createAccountKey } = require('../../src/shared/cloud-crypto');
+const { createAccountKey, createBox, createItemId } = require('../../src/shared/cloud-crypto');
 
 const MARKERS = ['<!-- START -->', '<!-- END -->'];
 let server, base, root, account, key, offline;
@@ -24,12 +24,13 @@ beforeEach(async () => {
 });
 afterEach(async () => { await server.close(); fs.rmSync(root, { recursive: true, force: true }); });
 
+const createSyncServiceFor = pc => createSyncService(pc.syncDeps);
 function computer(name) {
   const home = path.join(root, name);
   const file = relative => path.join(home, relative);
   const { token } = server.accounts.addDevice(account.id, { name });
   const pc = {
-    home, file, calls: [],
+    home, file, token, calls: [],
     write(relative, value) { fs.mkdirSync(path.dirname(file(relative)), { recursive: true }); fs.writeFileSync(file(relative), typeof value === 'string' ? value : JSON.stringify(value)); },
     read: relative => fs.readFileSync(file(relative), 'utf8'),
     json: relative => JSON.parse(fs.readFileSync(file(relative), 'utf8')),
@@ -43,17 +44,19 @@ function computer(name) {
     applySettings: async values => pc.write('.claude-terminal/settings.json', { ...pc.json('.claude-terminal/settings.json'), ...values }),
     updateClaudeConfig: async edit => { const config = pc.has('.claude.json') ? pc.json('.claude.json') : {}; edit(config); pc.write('.claude.json', config); },
   });
-  pc.sync = createSyncService({
+  pc.syncDeps = {
     stateFile: file('.claude-terminal/cloud-sync.json'), sources: pc.sources, watch: false,
     request: async (method, url, body) => {
       if (offline) throw Object.assign(new Error('offline'), { code: 'offline' });
       pc.calls.push(`${method} ${url}`);
-      const response = await fetch(base + url, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+      const response = await fetch(base + url, { method, headers: { Authorization: `Bearer ${pc.token}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
       const json = await response.json();
       if (!response.ok) throw Object.assign(new Error(json.error), { code: json.code });
       return json;
     },
-  });
+  };
+  pc.sync = createSyncServiceFor(pc);
+  pc.stop = () => pc.sync.stop();
   pc.join = async () => { await pc.sync.start({ id: account.id, key }); clean(pc); };
   pc.go = async () => { await pc.sync.sync(); clean(pc); };
   return pc;
@@ -277,6 +280,234 @@ test('a hostile name from the account cannot leave its folder', async () => {
   for (const name of ['../evil', '..', 'a/b', 'a\\b', 'C:x', 'x.']) await assert.rejects(skill.write(new Map([[name, { files: { 'SKILL.md': { d: '' } } }]])));
   await assert.rejects(skill.write(new Map([['ok', { files: { 'SKILL.md': { d: '' }, '../../out.txt': { d: '' } } }]])));
   assert.equal(mac.has('.claude/skills/ok'), false);
+});
+
+// ── What an independent review broke ──
+
+const SKILL = name => `.claude/skills/${name}`;
+/** What the server holds for an item, and a way to tamper with it. */
+const row = name => server.db.prepare('SELECT * FROM items WHERE id = ?').get(createItemId(key)(name));
+const forge = (name, fields) => {
+  const sid = createItemId(key)(name), { seq } = server.db.prepare('SELECT MAX(seq) AS seq FROM items').get();
+  const next = { ...row(name), ...fields, seq: seq + 1 };
+  server.db.prepare('UPDATE items SET rev = ?, blob = ?, seq = ? WHERE id = ?').run(next.rev, next.blob, next.seq, sid);
+  server.db.prepare('UPDATE accounts SET seq = ?').run(next.seq);
+};
+const mcpOf = pc => pc.json('.claude.json').mcpServers;
+
+test('what stops being syncable here stays everywhere else', async () => {
+  const { win, mac } = await pair();
+  win.write('.claude.json', { mcpServers: { web: { command: 'npx', env: { TOKEN: 'secret' } } } });
+  await win.go(); await mac.go();
+  // A linked worktree, and a server started from a path of this machine.
+  mac.write('code/site/.git', `gitdir: ${mac.home}/main/.git/worktrees/site`);
+  mac.write('.claude.json', { mcpServers: { web: { command: 'C:\\node.exe', env: { TOKEN: 'mine' } } } });
+  await mac.go(); await win.go();
+  assert.deepEqual(names(win), ['Site']); assert.deepEqual(mcpOf(win).web, { command: 'npx', env: { TOKEN: 'secret' } });
+  // And what the others do to theirs leaves this one alone.
+  const all = win.json('.claude.json'); all.mcpServers.web.args = ['-v']; win.write('.claude.json', all);
+  await win.go(); await mac.go();
+  assert.deepEqual(mcpOf(mac).web, { command: 'C:\\node.exe', env: { TOKEN: 'mine' } });
+  // A submodule has a file for .git too, and is a project like another.
+  mac.write('code/site/.git', 'gitdir: ../.git/modules/site');
+  const store = mac.json(PROJECTS); store.projects[0].name = 'Renamed'; mac.write(PROJECTS, store);
+  await mac.go(); await win.go();
+  assert.deepEqual(names(win), ['Renamed']);
+});
+
+test('an item that cannot be read here is neither replaced nor deleted', async () => {
+  const win = computer('win'), mac = computer('mac');
+  win.write(`${SKILL('demo')}/SKILL.md`, 'v1'); await win.join(); await mac.join();
+  mac.write(`${SKILL('demo')}/SKILL.md`, 'edited on mac'); mac.write(`${SKILL('demo')}/big.bin`, 'x'.repeat(6 * 1024 * 1024));
+  win.write(`${SKILL('demo')}/SKILL.md`, 'v2'); await win.go();
+  await mac.sync.sync(); await mac.sync.sync();
+  assert.equal(mac.read(`${SKILL('demo')}/SKILL.md`), 'edited on mac');
+  assert.deepEqual(mac.sync.status().problems.map(p => p.item), ['skill/demo']);
+  win.remove(SKILL('demo')); await win.go(); await mac.sync.sync();
+  assert.ok(mac.has(`${SKILL('demo')}/big.bin`));
+  // Readable again, the edit made here beats the deletion.
+  mac.remove(`${SKILL('demo')}/big.bin`); await mac.go(); await win.go();
+  assert.equal(win.read(`${SKILL('demo')}/SKILL.md`), 'edited on mac');
+});
+
+test('a write cut in the middle is finished later, and never sent as an edit', async () => {
+  const win = computer('win'), mac = computer('mac');
+  for (const f of ['SKILL.md', 'b.md', 'c.md']) win.write(`${SKILL('demo')}/${f}`, 'v1');
+  await win.join(); await mac.join();
+  for (const f of ['SKILL.md', 'b.md', 'c.md']) win.write(`${SKILL('demo')}/${f}`, 'v2');
+  await win.go(); const { rev } = row('skill/demo');
+  const rename = fs.promises.rename;
+  fs.promises.rename = async (from, to) => { if (String(to).endsWith('c.md')) throw Object.assign(new Error('locked'), { code: 'EPERM' }); return rename(from, to); };
+  try { await mac.sync.sync(); await mac.sync.sync(); } finally { fs.promises.rename = rename; }
+  assert.deepEqual(['SKILL.md', 'b.md', 'c.md'].map(f => mac.read(`${SKILL('demo')}/${f}`)), ['v2', 'v2', 'v1']);
+  assert.match(mac.sync.status().problems[0].message, /locked/);
+  assert.equal(row('skill/demo').rev, rev, 'the mix was not sent');
+  assert.equal((await mac.sync.history()).length, 1, 'nor kept as a version, however often it is tried');
+  await mac.go();
+  assert.equal(mac.read(`${SKILL('demo')}/c.md`), 'v2'); assert.equal(row('skill/demo').rev, rev);
+});
+
+test('a write that keeps failing costs one old version and no second download', async () => {
+  const win = computer('win'), mac = computer('mac');
+  win.write(`${SKILL('demo')}/SKILL.md`, 'account'); mac.write(`${SKILL('demo')}/SKILL.md`, 'mac before'); await win.join();
+  const rename = fs.promises.rename;
+  fs.promises.rename = async (from, to) => { if (String(to).includes('skills')) throw Object.assign(new Error('locked'), { code: 'EPERM' }); return rename(from, to); };
+  try { await mac.sync.start({ id: account.id, key }); for (let i = 0; i < 3; i++) await mac.sync.sync(); } finally { fs.promises.rename = rename; }
+  assert.equal(server.db.prepare('SELECT COUNT(*) AS n FROM history').get().n, 1);
+  const last = mac.calls.filter(call => call.startsWith('GET')).at(-1);
+  assert.notEqual(last, 'GET /v2/items?since=0');
+  assert.equal(mac.calls.filter(call => call.startsWith('POST')).length, 1, 'the old version, and nothing the server would refuse');
+  await mac.go(); assert.equal(mac.read(`${SKILL('demo')}/SKILL.md`), 'account');
+});
+
+test('an app killed before the write keeps one old version, not one per launch', async () => {
+  const win = computer('win'), mac = computer('mac'), state = '.claude-terminal/cloud-sync.json';
+  win.write(`${SKILL('demo')}/SKILL.md`, 'account'); mac.write(`${SKILL('demo')}/SKILL.md`, 'mac before'); await win.join();
+  const rename = fs.promises.rename;
+  let killed = null;
+  fs.promises.rename = async (from, to) => { if (String(to).includes('skills')) { killed ??= mac.read(state); throw new Error('killed'); } return rename(from, to); };
+  try { await mac.sync.start({ id: account.id, key }); } finally { fs.promises.rename = rename; }
+  await mac.stop(); mac.write(state, killed); // what the disk held at that instant
+  mac.sync = createSyncServiceFor(mac); await mac.join();
+  assert.equal(mac.read(`${SKILL('demo')}/SKILL.md`), 'account');
+  assert.equal(server.db.prepare('SELECT COUNT(*) AS n FROM history').get().n, 1);
+});
+
+test('a folder of the same name that is no skill, and secrets of a server known on both sides, are kept', async () => {
+  const win = computer('win'), mac = computer('mac');
+  win.write(`${SKILL('notes')}/SKILL.md`, 'skill'); win.write('.claude.json', { mcpServers: { web: { command: 'npx', env: { A: '1' } } } });
+  mac.write(`${SKILL('notes')}/draft.txt`, 'mine'); mac.write('.claude.json', { mcpServers: { web: { command: 'npx', env: { A: 'a', B: 'b' } } } });
+  await win.join(); await mac.sync.start({ id: account.id, key });
+  assert.equal(mac.read(`${SKILL('notes')}/draft.txt`), 'mine'); assert.equal(mac.sync.status().problems.length, 1);
+  assert.deepEqual(mcpOf(mac).web.env, { A: 'a', B: 'b' });
+  await win.go(); assert.deepEqual(mcpOf(win).web.env, { A: '1', B: '' });
+  mac.remove(SKILL('notes')); await mac.go(); assert.equal(mac.read(`${SKILL('notes')}/SKILL.md`), 'skill');
+});
+
+test('a short list that empties at once is a question too', async () => {
+  const win = computer('win'), mac = computer('mac');
+  win.write(PROJECTS, store(['a', 'b', 'c'].map(id => ({ id, name: id, path: win.home }))));
+  mac.write(PROJECTS, store(['x', 'y', 'z', 'w', 'v'].map(id => ({ id, name: id, path: mac.home }))));
+  await win.join(); await mac.join(); await win.go();
+  win.write(PROJECTS, store([])); // the five waiting ones do not hide it
+  await win.go();
+  assert.deepEqual(win.sync.status().held, [{ type: 'project', count: 3 }]);
+  await mac.go(); assert.equal((await mac.sources.listElsewhere()).length, 3);
+});
+
+test('Windows does not take the right to run off a script', async () => {
+  const win = computer('win');
+  const windows = createSources({ home: win.home, machine: () => 'w', knowledgeMarkers: MARKERS, refreshKnowledge: async () => {}, platform: 'win32' });
+  const skill = windows.list.find(source => source.type === 'skill');
+  const files = { 'SKILL.md': { d: 'YQ==' }, 'run.sh': { x: 1, d: 'YQ==' } };
+  await skill.write(new Map([['demo', { files }]]));
+  const read = async () => (await skill.read({})).get('demo').value.files;
+  assert.deepEqual(await read(), files);
+  win.write(`${SKILL('demo')}/run.sh`, 'b'); assert.equal((await read())['run.sh'].x, 1);
+  await skill.write(new Map([['demo', { files: { 'SKILL.md': { d: 'YQ==' }, 'run.sh': { d: 'YQ==' } } }]]));
+  assert.equal((await read())['run.sh'].x, undefined);
+});
+
+test('settings replaced by joining can be brought back', async () => {
+  const win = computer('win'), mac = computer('mac');
+  win.write('.claude-terminal/settings.json', { accentColor: '#111' }); mac.write('.claude-terminal/settings.json', { accentColor: '#222' });
+  await win.join(); await mac.join();
+  const [version] = await mac.sync.history();
+  assert.deepEqual([version.type, version.label], ['setting', 'accentColor: #222']);
+  await mac.sync.restore(version.n); await win.go();
+  assert.equal(win.json('.claude-terminal/settings.json').accentColor, '#222');
+  assert.equal((await win.sync.history()).length, 1, 'moving a slider does not fill the history');
+});
+
+test('a kind of item from a newer version waits for the update instead of being deleted', async () => {
+  const win = computer('win'), mac = computer('mac');
+  win.write('.claude-terminal/prompt-templates.json', { global: [{ id: 'g', name: 'P' }] }); mac.write('.claude-terminal/prompt-templates.json', { global: [] });
+  await win.join();
+  const list = mac.sources.list.splice(0); mac.sources.list.push(...list.filter(source => source.type !== 'prompt'));
+  const old = mac.sync; mac.sync = createSyncServiceFor(mac); await mac.join(); await mac.stop();
+  mac.sources.list.splice(0, Infinity, ...list); mac.sync = old; await mac.join();
+  assert.equal(mac.json('.claude-terminal/prompt-templates.json').global.length, 1);
+  await win.go(); assert.equal(win.json('.claude-terminal/prompt-templates.json').global.length, 1);
+});
+
+test('a dishonest server can neither delete nor bring back an old version', async () => {
+  const win = computer('win'), mac = computer('mac');
+  win.write(`${SKILL('demo')}/SKILL.md`, 'v1'); await win.join(); await mac.join();
+  const old = row('skill/demo').blob;
+  win.write(`${SKILL('demo')}/SKILL.md`, 'v2'); await win.go(); await mac.go();
+  forge('skill/demo', { rev: 9, blob: old }); await mac.sync.sync();
+  assert.equal(mac.read(`${SKILL('demo')}/SKILL.md`), 'v2'); assert.equal(mac.sync.status().problems.length, 1);
+  forge('skill/demo', { rev: 10, blob: '' }); await mac.sync.sync();
+  const box = createBox(createAccountKey(), 'sync'), sid = createItemId(key)('skill/demo');
+  forge('skill/demo', { rev: 11, blob: box.seal({ name: 'skill/demo', value: null, at: Date.now(), rev: 11 }, sid) }); await mac.sync.sync();
+  assert.equal(mac.read(`${SKILL('demo')}/SKILL.md`), 'v2');
+});
+
+test('two addresses of one repository are not an edit', async () => {
+  const { win, mac } = await pair();
+  win.write('dev/site/.git/config', '[remote "origin"]\n\turl = https://github.com/me/site.git\n');
+  mac.write('code/site/.git/config', '[remote "origin"]\n\turl = git@github.com:me/site.git\n');
+  const linux = computer('linux'); linux.write(PROJECTS, store([])); await win.go(); await linux.join(); await linux.sources.placeProject('p1', linux.home);
+  for (let i = 0; i < 2; i++) for (const pc of [win, mac, linux]) await pc.go();
+  const { rev } = row('project/p1');
+  for (let i = 0; i < 2; i++) for (const pc of [win, mac, linux]) await pc.go();
+  assert.equal(row('project/p1').rev, rev);
+  const all = linux.json(PROJECTS); all.projects[0].name = 'New'; linux.write(PROJECTS, all); await linux.go();
+  const late = computer('late'); late.write(PROJECTS, store([])); await late.join();
+  assert.ok((await late.sources.listElsewhere())[0].gitRemote, 'edited where there is no repository, the address stays known');
+});
+
+test('a folder moved into a new one stays there', async () => {
+  const { win, mac } = await pair();
+  const at = folders => ({ projects: win.json(PROJECTS).projects.map(p => ({ ...p, folderId: 'f1' })), folders, rootOrder: [folders.at(-1).id] });
+  win.write(PROJECTS, at([{ id: 'f1', name: 'Work', parentId: null, children: ['p1'] }])); await win.go(); await mac.go();
+  win.write(PROJECTS, at([{ id: 'f1', name: 'Work', parentId: 'f2', children: ['p1'] }, { id: 'f2', name: 'All', parentId: null, children: ['f1'] }]));
+  await win.go(); await mac.go(); await win.go();
+  for (const pc of [win, mac]) assert.deepEqual(pc.json(PROJECTS).folders.map(f => [f.id, f.parentId]).sort(), [['f1', 'f2'], ['f2', null]]);
+});
+
+test('a server restored from a backup gets back what it lost', async () => {
+  const win = computer('win'), mac = computer('mac');
+  win.write(`${SKILL('a')}/SKILL.md`, 'v1'); win.write(`${SKILL('gone')}/SKILL.md`, 'x'); await win.join(); await mac.join();
+  const backup = ['items', 'history'].map(table => [table, server.db.prepare(`SELECT * FROM ${table}`).all()]), { seq } = server.db.prepare('SELECT seq FROM accounts').get();
+  win.write(`${SKILL('a')}/SKILL.md`, 'v2'); await win.go(); win.write(`${SKILL('a')}/SKILL.md`, 'v3'); win.write(`${SKILL('b')}/SKILL.md`, 'new'); win.remove(SKILL('gone'));
+  await win.go(); await mac.go();
+  for (const [table, rows] of backup) { server.db.exec(`DELETE FROM ${table}`); for (const r of rows) server.db.prepare(`INSERT INTO ${table} (${Object.keys(r)}) VALUES (${Object.keys(r).map(() => '?')})`).run(...Object.values(r)); }
+  server.db.prepare('UPDATE accounts SET seq = ?').run(seq);
+  await win.go(); await mac.go(); await win.go();
+  const fresh = computer('fresh'); await fresh.join();
+  for (const pc of [win, mac, fresh]) assert.deepEqual([pc.read(`${SKILL('a')}/SKILL.md`), pc.read(`${SKILL('b')}/SKILL.md`), pc.has(SKILL('gone'))], ['v3', 'new', false]);
+});
+
+test('projects waiting for a folder stay with the account they came from', async () => {
+  const win = computer('win'), mac = computer('mac');
+  win.write(PROJECTS, store([{ id: 'p1', name: 'Site', path: win.home }])); mac.write(PROJECTS, store([]));
+  await win.join(); await mac.join(); assert.equal((await mac.sources.listElsewhere()).length, 1);
+  await mac.sync.reset(); win.write(PROJECTS, store([])); await win.go();
+  await mac.join(); await win.go();
+  assert.deepEqual([await mac.sources.listElsewhere(), await win.sources.listElsewhere()], [[], []]);
+});
+
+test('signing in to another account does not carry over what the first one was waiting for', async () => {
+  const win = computer('win'), mac = computer('mac');
+  win.write(PROJECTS, store([{ id: 'p1', name: 'Site', path: win.home }])); mac.write(PROJECTS, store([]));
+  await win.join(); await mac.join(); assert.equal((await mac.sources.listElsewhere()).length, 1);
+  const other = await server.accounts.signUp('b@example.com', 'correct horse battery'), otherKey = createAccountKey();
+  await mac.sync.reset(); mac.token = server.accounts.addDevice(other.id, { name: 'mac' }).token;
+  await mac.sync.start({ id: other.id, key: otherKey }); clean(mac);
+  assert.deepEqual(await mac.sources.listElsewhere(), []);
+  const project = createItemId(otherKey)('project/p1');
+  assert.equal(server.db.prepare('SELECT COUNT(*) AS n FROM items WHERE account_id = ? AND id = ?').get(other.id, project).n, 0);
+});
+
+test('a full account keeps what it cannot save elsewhere', async () => {
+  const win = computer('win'), mac = computer('mac');
+  win.write(`${SKILL('demo')}/SKILL.md`, 'account'); mac.write(`${SKILL('demo')}/SKILL.md`, 'mac '.repeat(20)); await win.join();
+  win.write(`${SKILL('other')}/SKILL.md`, 'fine'); await win.go();
+  server.items.config.maxAccountBytes = 1;
+  await mac.sync.start({ id: account.id, key });
+  assert.equal(mac.sync.status().error.code, 'quota');
+  assert.match(mac.read(`${SKILL('demo')}/SKILL.md`), /^mac/); assert.equal(mac.read(`${SKILL('other')}/SKILL.md`), 'fine');
 });
 
 test('nothing to do costs one read and no write', async () => {

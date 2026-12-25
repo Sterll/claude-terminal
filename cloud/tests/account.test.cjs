@@ -33,7 +33,7 @@ const until = async (check, what = 'nothing came') => {
 };
 
 /** A computer running the app. `browser` stands for what the user does on the page that opens. */
-function computer(name, { mode = 'create', email = 'a@example.com', password = PASSWORD, keychain = new Map() } = {}) {
+function computer(name, { mode = 'create', email = 'a@example.com', password = PASSWORD, keychain = new Map(), cut = false } = {}) {
   const pc = { keychain, received: [], phones: [], opened: [], synced: 0, syncing: null, states: [] };
   pc.link = createCloudLink({
     onMessage: (phone, message, reply) => { pc.received.push(message); reply.send(JSON.stringify({ type: 'pong', data: message.data })); },
@@ -50,7 +50,9 @@ function computer(name, { mode = 'create', email = 'a@example.com', password = P
       const response = await fetch(`${base}/connect`, { method: 'POST', body: new URLSearchParams({ code: new URL(url).searchParams.get('code'), email, password, mode }) });
       assert.equal(response.status, 200);
     },
-    sync: { status: () => ({}), start: options => { pc.syncing = options; }, stop: async () => { pc.syncing = null; }, reset: async () => { pc.syncing = null; } },
+    sync: { status: () => ({}), start: options => { pc.syncing = options; }, stop: async () => { pc.syncing = null; }, reset: async () => { pc.syncing = null; await pc.reset?.(); } },
+    // `cut`: the answer to the first PUT is lost on the way.
+    fetch: async (url, options) => { const response = await fetch(url, options); if (cut && options.method === 'PUT') { cut = false; throw new Error('cut'); } return response; },
     link: pc.link, onChange: state => { pc.states.push(state); },
   });
   stops.push(() => pc.link.stop());
@@ -154,6 +156,10 @@ test('signing out, being removed, a locked keychain, deleting the account', asyn
   const locked = computer('win', { keychain: pc.keychain }); locked.locked = true;
   await locked.account.resume();
   assert.equal(locked.account.state().notice, 'keychain'); assert.equal(pc.keychain.size, 2, 'a locked keychain is not a sign-out');
+  assert.equal(locked.phase(), 'locked');
+  await assert.rejects(locked.account.signIn(), refusedWith('keychain'));
+  locked.locked = false; await locked.account.signIn();
+  assert.equal(locked.phase(), 'ready', 'unlocked, it goes on without a restart'); locked.link.stop();
 
   await pc.account.signOut();
   assert.equal(pc.phase(), 'signed-out'); assert.equal(pc.keychain.size, 0); assert.equal(pc.account.state().lastServer, base);
@@ -166,7 +172,7 @@ test('signing out, being removed, a locked keychain, deleting the account', asyn
 
 test('a phone drives the computer, and the server reads none of it', async () => {
   const pc = computer('win'); await pc.account.signIn(base); await pc.online();
-  const mobile = await phone((await pc.account.createDeviceLink()).url);
+  const mobile = await phone((await pc.account.createDeviceLink()).phoneUrl);
   await mobile.connect();
   assert.deepEqual((await mobile.heard('hello')).data, { pc: 'win' });
   const long = 'é secret '.repeat(5000); // past the point where frames are compressed
@@ -181,7 +187,7 @@ test('a phone drives the computer, and the server reads none of it', async () =>
 
 test('a frame kept by the server and sent again is refused, both ways', async () => {
   const pc = computer('win'); await pc.account.signIn(base); await pc.online();
-  const mobile = await phone((await pc.account.createDeviceLink()).url);
+  const mobile = await phone((await pc.account.createDeviceLink()).phoneUrl);
   const frames = [];
   const route = WebSocket.prototype.send;
   await mobile.connect();
@@ -205,9 +211,9 @@ test('a frame kept by the server and sent again is refused, both ways', async ()
 
 test('a device of the account without the key gets nowhere', async () => {
   const pc = computer('win'); await pc.account.signIn(base); await pc.online();
-  const { code } = AccountLink.parse((await pc.account.createDeviceLink()).url);
+  const { code } = AccountLink.parse((await pc.account.createDeviceLink()).phoneUrl);
   const token = await AccountLink.claim({ origin: base, code, name: 'x', platform: 'x' });
-  const socket = AccountLink.connect({ origin: base, token, key: Buffer.alloc(16).toString('base64url') });
+  const socket = AccountLink.connect({ origin: base, token, key: Buffer.alloc(32).toString('base64url') });
   stops.push(() => socket.close());
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.equal(socket.readyState, 0); assert.equal(pc.phones.length, 0); assert.equal(pc.received.length, 0);
@@ -215,7 +221,7 @@ test('a device of the account without the key gets nowhere', async () => {
 
 test('the phone follows a computer that goes away and comes back, and can change computer', async () => {
   const pc = computer('win'); await pc.account.signIn(base); await pc.online();
-  const mobile = await phone((await pc.account.createDeviceLink()).url);
+  const mobile = await phone((await pc.account.createDeviceLink()).phoneUrl);
   await mobile.connect();
   pc.link.stop();
   await until(() => mobile.current === null, 'the phone did not see it leave');
@@ -235,13 +241,57 @@ test('the phone follows a computer that goes away and comes back, and can change
 
 test('removing a phone cuts it off at once', async () => {
   const pc = computer('win'); await pc.account.signIn(base); await pc.online();
-  const mobile = await phone((await pc.account.createDeviceLink()).url, 'Pixel 9');
+  const mobile = await phone((await pc.account.createDeviceLink()).phoneUrl, 'Pixel 9');
   await mobile.connect();
   const { devices } = await pc.account.refresh();
   assert.deepEqual(devices.filter(d => d.kind === 'phone').map(d => d.name), ['Pixel 9']);
   await pc.account.removeDevice(devices.find(d => d.kind === 'phone').id);
   await until(() => mobile.closed === 4401);
   await until(() => !pc.link.connected);
+});
+
+test('a phone never gets the key of what is synced', async () => {
+  const pc = computer('win'); await pc.account.signIn(base);
+  const { url, phoneUrl } = await pc.account.createDeviceLink();
+  const accountKey = pc.syncing.key.toString('base64url');
+  assert.ok(url.includes(accountKey)); assert.ok(!phoneUrl.includes(accountKey));
+  assert.equal(AccountLink.parse(url), null, 'the phone does not take the link of a computer');
+  await assert.rejects(computer('mac').account.signInWithLink(phoneUrl), refusedWith('link'));
+  const box = createBox(Buffer.from(AccountLink.parse(phoneUrl).key, 'base64url'), 'sync');
+  assert.throws(() => box.open(createBox(pc.syncing.key, 'sync').seal({ a: 1 }, 'x'), 'x'));
+});
+
+test('a first sign-in cut short leaves no account nobody can open', async () => {
+  const broken = computer('win');
+  const set = broken.keychain.set.bind(broken.keychain);
+  broken.keychain.set = () => { throw new Error('no password store'); };
+  await assert.rejects(broken.account.signIn(base), refusedWith('keychain'));
+  const [account] = server.accounts.list();
+  assert.equal(account.key_id, null, 'no key was named that nobody holds');
+  assert.equal(server.accounts.devices(account.id).length, 0);
+  broken.keychain.set = set;
+
+  // The server takes the key, and its answer is lost on the way back.
+  const again = computer('win3', { mode: 'signin', cut: true });
+  await assert.rejects(again.account.signIn(base), refusedWith('offline'));
+  assert.ok(server.accounts.list()[0].key_id); assert.equal(server.accounts.devices(account.id).length, 0);
+  const { recoveryKey } = await again.account.signIn(base);
+  assert.match(recoveryKey, /^([0-9A-Z]{4}-){6}/); assert.equal(again.phase(), 'ready');
+  assert.deepEqual([...again.keychain.keys()].sort(), ['key', 'token']);
+});
+
+test('removed while syncing, a computer still lets go of its access', async () => {
+  const pc = computer('win'); await pc.account.signIn(base);
+  const mac = computer('mac'); await mac.account.signInWithLink((await pc.account.createDeviceLink()).url); await mac.online();
+  mac.link.stop(); // it learns it from sync, not from the live link
+  let ended;
+  const pass = mac.account.request('GET', '/v2/items?since=0'); await pass;
+  mac.reset = () => ended; // sync only stops once the request it is in has answered
+  await pc.account.removeDevice(mac.account.state().deviceId);
+  ended = mac.account.request('GET', '/v2/items?since=0').catch(err => err);
+  assert.equal((await Promise.race([ended, new Promise(resolve => setTimeout(resolve, 2000, 'stuck'))])).code, 'signed-out');
+  await until(() => mac.keychain.size === 0, 'the token is still stored');
+  assert.equal(mac.phase(), 'signed-out');
 });
 
 test('a webhook reaches the computer', async () => {

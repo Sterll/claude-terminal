@@ -6185,6 +6185,7 @@
     "linkOnce": "Berlaku sekali, selama {minutes} mnt. Tautan ini memberi akses penuh ke akun Anda: jangan dibagikan.",
     "qrLabel": "Kode untuk dipindai dengan ponsel",
     "copyLink": "Salin tautan",
+    "copyPhoneLink": "Salin tautan ponsel",
     "phone": "Ponsel",
     "computer": "Komputer",
     "thisComputer": "komputer ini",
@@ -6228,7 +6229,7 @@
       "removed": "Komputer ini dikeluarkan dari akun. Masuk lagi untuk melanjutkan sinkronisasi.",
       "plan": "Langganan berakhir: perangkat Anda tidak lagi disinkronkan. Tidak ada yang hilang.",
       "upgraded": "Sinkronisasi dibuat ulang: kini terenkripsi, dengan satu akun untuk semua perangkat. Perbarui server Anda, lalu masuk sekali di setiap perangkat.",
-      "keychain": "Penyimpanan kata sandi komputer ini terkunci. Buka kuncinya, lalu mulai ulang aplikasi.",
+      "keychain": "Penyimpanan kata sandi komputer ini terkunci atau tidak merespons. Buka kuncinya, lalu coba lagi.",
       "deleted": "Akun telah dihapus. Data di komputer ini tetap ada."
     },
     "errors": {
@@ -6241,6 +6242,7 @@
       "expired": "Tautan atau halaman ini kedaluwarsa. Mulai lagi.",
       "signed-in": "Komputer ini sudah masuk.",
       "link": "Ini bukan tautan perangkat. Bentuknya https://…/#pair=…",
+      "keychain": "Penyimpanan kata sandi komputer ini terkunci atau tidak merespons. Buka kuncinya, lalu coba lagi.",
       "wrong-key": "Ini bukan kunci pemulihan akun ini.",
       "signed-out": "Komputer ini tidak lagi masuk.",
       "plan": "Langganan telah berakhir.",

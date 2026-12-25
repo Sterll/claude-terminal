@@ -28,7 +28,13 @@ one screen.
    until it is in one of the two lists.
 4. **A sync never destroys silently.** What it replaces goes to the history, an
    edit beats a deletion, an unreadable file is not an empty one, and a mass
-   disappearance waits for an answer.
+   disappearance waits for an answer. "Not in the list" is never enough to call
+   something deleted: a source says what is here and cannot be read, or stays.
+5. **The server is not believed.** Name, content and revision are sealed
+   together, and a deletion is a sealed item too. It can hold things back; it
+   cannot delete, alter, or pass an old version for a new one.
+6. **A phone is not a computer.** It gets the key of the live link and a token
+   that opens nothing else, so losing one does not give the synced content away.
 
 ## Keys
 
@@ -52,9 +58,16 @@ WebCrypto: `remote-ui/link.js`.
    the password.
 2. First device: it makes the key and shows the recovery key. Next devices by
    browser: they ask for the recovery key.
-3. The short way: `<server>/#pair=<code>.<key>`. The code works once for ten
-   minutes; the key sits after the `#`, which a browser never sends. The same
-   link is the phone's QR code and what a second computer pastes.
+   The key is kept as a draft (`key-draft`) before the server names it, so a
+   sign-in cut in the middle never leaves an account nobody can open.
+3. The short way: `<server>/#pair=<code>.<account key>`, pasted on a second
+   computer. The QR code is another link, `#phone=<code>.<link key>`: the server
+   decides from the code which kind of device it lets in. Codes work once, for
+   ten minutes; what sits after the `#` is never sent by a browser.
+
+The phone's page comes from the server. One that was broken into could hand out
+a page that keeps the link key, and drive a computer until the phone is removed.
+It still could not read what is synced.
 
 A plain `http` address is refused unless it is this machine, a private IP range,
 `.local` or `.ts.net`. Browsers only offer WebCrypto over HTTPS, so phones need it.
@@ -66,6 +79,20 @@ day of time. Each has a revision on the server; a write names the revision it
 started from and is refused if another came first, then the later edit wins and
 the other goes to the history. `src/main/utils/syncSources.js` is the one file
 that knows how each kind is read and written.
+
+What is easy to get wrong, and has a test in `cloud/tests/devices.test.cjs`:
+
+- An item that could not be written stays in `inbox`, still sealed, and is not
+  sent again until it is settled. `tried` marks a write that was started: what it
+  left on disk may be half of each version and is never taken for an edit.
+- A server restored from a backup shows a list shorter than what was read
+  (`head`), or refuses a write from a newer revision. Everything is compared
+  again (`recheck`) and what it lost is sent back.
+- `fingerprint` leaves out what differs between computers without being an edit
+  (a repository cloned over https here, over ssh there).
+- Windows cannot say which scripts run: `cloud-modes.json` remembers it.
+
+And per kind:
 
 - A project waits in `cloud-projects.json` until it has a folder here.
 - Settings are applied by the renderer, which owns `settings.json` in memory, and

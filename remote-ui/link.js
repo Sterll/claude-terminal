@@ -21,11 +21,9 @@ const AccountLink = (() => {
   /** Browsers only offer cryptography to pages served over https (or localhost). */
   const supported = () => typeof crypto !== 'undefined' && !!crypto.subtle && typeof DecompressionStream !== 'undefined';
 
+  /** `key` is the link's own, not the account's: this phone cannot read what the computers sync. */
   async function createBox(key) {
-    const base = await crypto.subtle.importKey('raw', key, 'HKDF', false, ['deriveKey']);
-    const secret = await crypto.subtle.deriveKey(
-      { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: encoder.encode('claude-terminal/link') },
-      base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    const secret = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt', 'decrypt']);
     const using = (iv, context) => ({ name: 'AES-GCM', iv, additionalData: encoder.encode(context) });
     return {
       async seal(value, context) {
@@ -49,9 +47,9 @@ const AccountLink = (() => {
     };
   }
 
-  /** @returns {{ code: string, key: string }|null} from a device link, or just the end of its address */
+  /** @returns {{ code: string, key: string }|null} from a phone link, or just the end of its address */
   function parse(text) {
-    const match = /#pair=([\w-]+)\.([\w-]{22})$/.exec(String(text || '').trim());
+    const match = /#phone=([\w-]+)\.([\w-]{43})$/.exec(String(text || '').trim());
     return match ? { code: match[1], key: match[2] } : null;
   }
 
@@ -59,7 +57,7 @@ const AccountLink = (() => {
   async function claim({ origin, code, name, platform }) {
     let response;
     try {
-      response = await fetch(`${origin}/v2/pair/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name, platform, kind: 'phone' }) });
+      response = await fetch(`${origin}/v2/pair/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name, platform }) });
     } catch { throw Object.assign(new Error('offline'), { code: 'offline' }); }
     const json = await response.json().catch(() => ({}));
     if (!response.ok || !json.token) throw Object.assign(new Error(json.error || 'refused'), { code: json.code || 'server' });

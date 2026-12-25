@@ -53,6 +53,12 @@ function fromRecoveryKey(text) {
   return bytes[16] === checksum(key) && !bits.slice(136).includes('1') ? Buffer.from(key) : null;
 }
 
+/**
+ * The part of the account key a phone gets. It opens what the phone and a
+ * computer say to each other, and nothing of what is synced.
+ */
+function linkSecret(key) { return derive(key, 'link'); }
+
 /** @param {'sync'|'link'} use */
 function createBox(key, use) {
   const secret = derive(key, use);
@@ -86,4 +92,4 @@ function createItemId(key) {
   return name => crypto.createHmac('sha256', secret).update(name, 'utf8').digest('base64url');
 }
 
-module.exports = { createAccountKey, keyId, toRecoveryKey, fromRecoveryKey, createBox, createItemId };
+module.exports = { createAccountKey, keyId, linkSecret, toRecoveryKey, fromRecoveryKey, createBox, createItemId };

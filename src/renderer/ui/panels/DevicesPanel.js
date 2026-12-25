@@ -27,7 +27,7 @@ const ClaudeRemotePanel = require('./ClaudeRemotePanel');
 
 const GUIDE_URL = 'https://github.com/Sterll/claude-terminal/blob/main/cloud/docs/README.md';
 const KNOWN_ERRORS = new Set(['address', 'insecure', 'offline', 'not-a-server', 'outdated', 'app-outdated', 'expired', 'signed-in', 'link', 'wrong-key',
-  'signed-out', 'plan', 'credentials', 'devices', 'subscribed', 'quota', 'too-large', 'slow-down', 'billing', 'EXISTS', 'DUPLICATE']);
+  'signed-out', 'plan', 'credentials', 'devices', 'subscribed', 'keychain', 'quota', 'too-large', 'slow-down', 'billing', 'EXISTS', 'DUPLICATE']);
 
 let _ctx = null;
 let _state = null;
@@ -95,6 +95,9 @@ const waitingHtml = () => card('', `
   <div class="dv-intro"><h2>${e(t('devices.waitingTitle'))}</h2><p>${e(t('devices.waitingText'))}</p></div>
   <div class="dv-actions"><button type="button" class="dv-btn" data-dv="cancel">${e(t('common.cancel'))}</button></div>`);
 
+// The notice above says why. The account is still there: nothing to type again.
+const lockedHtml = () => card(_state.email || '', `<div class="dv-actions">${button('unlock', t('common.retry'), { kind: 'primary' })}${button('sign-out', t('devices.signOut'))}</div>`);
+
 const needsKeyHtml = () => card('', `
   <div class="dv-intro"><h2>${e(t('devices.needsKeyTitle'))}</h2><p>${e(t('devices.needsKeyText', { email: _state.email }))}</p></div>
   <form class="dv-form" data-dv-form="key">
@@ -139,7 +142,7 @@ function linkHtml() {
     <div><p><strong>${e(t('devices.addPhone'))}</strong><br>${e(t(phone ? 'devices.addPhoneText' : 'devices.phoneNeedsHttps'))}</p>
     <p><strong>${e(t('devices.addComputer'))}</strong><br>${e(t('devices.addComputerText'))}</p>
     <p class="dv-dim">${e(t('devices.linkOnce', { minutes: Math.max(1, Math.round(_ui.link.expiresIn / 60)) }))}</p>
-    <div class="dv-actions">${button('copy-link', t('devices.copyLink'), { kind: 'primary' })}${button('hide-link', t('common.close'))}</div></div>
+    <div class="dv-actions">${button('copy-link', t('devices.copyLink'), { kind: 'primary' })}${phone ? button('copy-phone-link', t('devices.copyPhoneLink')) : ''}${button('hide-link', t('common.close'))}</div></div>
   </div>`;
 }
 
@@ -189,6 +192,7 @@ const dangerHtml = () => `<div class="dv-others"><button type="button" class="dv
 function sections() {
   if (!_state) return { main: '' };
   if (_state.phase === 'waiting') return { main: waitingHtml() };
+  if (_state.phase === 'locked') return { notice: noticeHtml(), main: lockedHtml() };
   if (_state.phase === 'needs-key') return { notice: noticeHtml(), main: needsKeyHtml() };
   if (_state.phase !== 'ready') return { notice: noticeHtml(), main: signedOutHtml() };
   return { notice: noticeHtml(), main: errorHtml() + recoveryHtml() + accountHtml(), devices: devicesHtml(), elsewhere: elsewhereHtml(), sync: syncHtml(), end: dangerHtml() };
@@ -203,13 +207,19 @@ function draw() {
     if (_drawn[slot] === html) continue;
     const el = document.getElementById(`dv-${slot}`);
     if (!el) return;
+    // A refusal redraws the form: what was typed in it stays, the cursor too.
+    const typed = [...el.querySelectorAll('input[id]')].filter(input => input.type === 'text').map(({ id, value }) => [id, value]);
+    const focused = el.contains(document.activeElement) ? document.activeElement.id : '';
     el.innerHTML = html;
     _drawn[slot] = html;
+    for (const [id, value] of typed) { const input = document.getElementById(id); if (input && value) input.value = value; }
+    if (focused) document.getElementById(focused)?.focus();
   }
   const canvas = document.getElementById('dv-qr');
-  if (canvas && _ui.link && canvas.dataset.url !== _ui.link.url) {
-    canvas.dataset.url = _ui.link.url;
-    QRCode.toCanvas(canvas, _ui.link.url, { width: 180, margin: 2 }).catch(err => console.warn('[Devices] QR code:', err.message));
+  if (canvas && _ui.link && canvas.dataset.url !== _ui.link.phoneUrl) {
+    canvas.dataset.url = _ui.link.phoneUrl;
+    // The phone's own link: it does not carry the key of what is synced.
+    QRCode.toCanvas(canvas, _ui.link.phoneUrl, { width: 180, margin: 2 }).catch(err => console.warn('[Devices] QR code:', err.message));
   }
 }
 
@@ -260,12 +270,14 @@ const ACTIONS = {
   own: () => { _ui.own = true; _ui.pasting = false; _ui.error = null; draw(); document.getElementById('dv-address')?.focus(); },
   paste: () => { _ui.pasting = true; _ui.error = null; draw(); document.getElementById('dv-link')?.focus(); },
   hosted: async () => signedIn(await run('sign-in', () => api().cloud.signIn())),
+  unlock: () => run('unlock', () => api().cloud.signIn(), { toast: true }),
   // Not through run(): the sign-in it ends is what is running.
   cancel: () => api().cloud.cancelSignIn(),
   billing: () => run('billing', () => api().cloud.manageBilling(), { toast: true }),
   add: async () => { const link = await run('add', () => api().cloud.createDeviceLink()); if (link) { _ui.link = link; draw(); } },
   'hide-link': () => { _ui.link = null; draw(); },
   'copy-link': () => copy(_ui.link.url),
+  'copy-phone-link': () => copy(_ui.link.phoneUrl),
   'show-key': async () => { const key = await run('key', () => api().cloud.getRecoveryKey()); if (typeof key === 'string') { _ui.recoveryKey = key; _ui.justCreated = false; draw(); } },
   'copy-key': () => copy(_ui.recoveryKey),
   'hide-key': () => { _ui.recoveryKey = null; _ui.justCreated = false; draw(); },
@@ -298,8 +310,8 @@ function buildHtml(settings) {
   return `<div class="dv-screen">
     <div class="dv-column">
       ${SLOTS.map(slot => `<div id="dv-${slot}"></div>`).join('')}
-      <details class="dv-more" id="dv-wifi"><summary>${e(t('devices.wifi'))}</summary>${RemotePanel.buildHtml(settings)}</details>
-      <details class="dv-more" id="dv-claude"><summary>${e(t('devices.claude'))}</summary>${ClaudeRemotePanel.buildHtml(settings)}</details>
+      <details class="dv-more" id="dv-wifi"><summary data-i18n="devices.wifi">${e(t('devices.wifi'))}</summary>${RemotePanel.buildHtml(settings)}</details>
+      <details class="dv-more" id="dv-claude"><summary data-i18n="devices.claude">${e(t('devices.claude'))}</summary>${ClaudeRemotePanel.buildHtml(settings)}</details>
     </div>
   </div>`;
 }

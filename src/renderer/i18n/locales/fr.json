@@ -6185,6 +6185,7 @@
     "linkOnce": "Marche une fois, pendant {minutes} min. Il donne un accès complet à votre compte : ne le partagez pas.",
     "qrLabel": "Code à scanner avec un téléphone",
     "copyLink": "Copier le lien",
+    "copyPhoneLink": "Copier le lien du téléphone",
     "phone": "Téléphone",
     "computer": "Ordinateur",
     "thisComputer": "cet ordinateur",
@@ -6228,7 +6229,7 @@
       "removed": "Cet ordinateur a été déconnecté du compte. Reconnectez-vous pour continuer à synchroniser.",
       "plan": "L’abonnement est terminé : vos appareils ne se synchronisent plus. Rien n’est perdu.",
       "upgraded": "La synchronisation a été refaite : elle est maintenant chiffrée, avec un seul compte pour tous vos appareils. Mettez votre serveur à jour, puis connectez-vous une fois sur chacun.",
-      "keychain": "Le trousseau de mots de passe de cet ordinateur est verrouillé. Déverrouillez-le, puis relancez l’application.",
+      "keychain": "Le trousseau de mots de passe de cet ordinateur est verrouillé ou ne répond pas. Déverrouillez-le, puis réessayez.",
       "deleted": "Le compte a été supprimé. Ce qui est sur cet ordinateur y est resté."
     },
     "errors": {
@@ -6241,6 +6242,7 @@
       "expired": "Ce lien ou cette page a expiré. Recommencez.",
       "signed-in": "Cet ordinateur est déjà connecté.",
       "link": "Ce n’est pas un lien d’appareil. Il ressemble à https://…/#pair=…",
+      "keychain": "Le trousseau de mots de passe de cet ordinateur est verrouillé ou ne répond pas. Déverrouillez-le, puis réessayez.",
       "wrong-key": "Ce n’est pas la clé de récupération de ce compte.",
       "signed-out": "Cet ordinateur n’est plus connecté.",
       "plan": "L’abonnement est terminé.",

@@ -848,7 +848,7 @@ async function _handleClientMessage(ws, token, raw) {
           // NOTE: nothing currently WRITES trigger.webhookSecret — neither
           // serializeToWorkflow() nor any UI field nor WorkflowStorage — so this
           // check is inert and webhook:trigger is protected only by the session
-          // token gate in EXTERNAL_PRIVILEGED_TYPES. Wiring a real secret needs
+          // token of the Wi-Fi server, or the secret address the account gives. Wiring a real secret needs
           // a UI field plus agreement with the account server on how it is
           // forwarded; until then, say so out loud rather than looking secured.
           const expectedSecret = wf.trigger.webhookSecret;
