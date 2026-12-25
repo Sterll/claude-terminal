@@ -174,7 +174,13 @@ function createCloudAccount({ file, secrets, hostedServer, device, openBrowser, 
     state, request,
     /** An id for this installation, kept across sign-outs so its hours are never counted twice. */
     machine: () => stored?.machine || 'unknown',
-    legacyServer(server) { return ready().then(() => { if (!stored.server && !stored.lastServer) { stored.lastServer = server; notice = 'upgraded'; return save(); } }); },
+    /** The address version 1 synced with, offered again on the sign-in form. */
+    async legacyServer(server) {
+      await ready();
+      if (stored.server || stored.lastServer) return;
+      stored.lastServer = server; notice = 'upgraded';
+      await save(); changed();
+    },
 
     /** At launch: pick up where the last session left off, asking nothing. */
     async resume() {

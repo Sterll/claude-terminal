@@ -35,7 +35,7 @@
  *   - settings.json is seeded with `setupCompleted: true`, because a genuinely
  *     first-launch profile opens the setup wizard instead of the main window.
  *     Networked and background features are seeded off: this test is about the
- *     UI booting, not about reaching a relay.
+ *     UI booting, not about reaching a server.
  *
  * Run with `npm run test:e2e`. Kept out of `npm test` on purpose: it needs a
  * display (`xvfb-run` on Linux CI) and a built renderer bundle.
@@ -103,14 +103,12 @@ function makeProfile() {
       navigationMode: 'sidebar',
       // Everything that would reach the network, spawn a server or ask the user
       // a question stays off. A smoke test should fail because a panel threw,
-      // not because a relay was unreachable.
+      // not because a server was unreachable.
       telemetryEnabled: false,
       telemetryConsentShown: true,
       hooksEnabled: false,
       hooksConsentShown: true,
       remoteEnabled: false,
-      cloudAutoConnect: false,
-      cloudAutoSync: false,
       claudeRemoteControlEnabled: false,
       chromeBridgeEnabled: false,
       discordRpcEnabled: false,

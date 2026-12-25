@@ -94,6 +94,15 @@ test('one link adds a phone or a computer; without https the code is hidden', as
   await click('add'); expect($('#dv-qr').className).toContain('hidden');
 });
 
+test('a device that just came online is listed at once, and its code put away', async () => {
+  await open(inside());
+  cloud.createDeviceLink.mockResolvedValue(ok({ url: 'https://cloud.me/#pair=a.b', expiresIn: 600 }));
+  await click('add'); cloud.refresh.mockClear();
+  const joined = inside({ link: { online: true, devices: [{ id: 'd2' }, { id: 'd3' }] } });
+  push(joined); push(joined); await flush();
+  expect(cloud.refresh).toHaveBeenCalledTimes(1); expect($('.dv-add')).toBeNull();
+});
+
 test('deletions held back wait for an answer', async () => {
   await open(inside({ sync: { lastSync: 1, problems: [{ item: 'skill/x', message: '<i>big</i>' }], held: [{ type: 'skill', count: 12 }] } }));
   expect(text()).toContain('12'); expect($('.dv-problems i')).toBeNull();

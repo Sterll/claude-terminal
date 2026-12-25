@@ -33,6 +33,7 @@ let _ctx = null;
 let _state = null;
 let _unsubscribe = null;
 let _drawn = {};
+let _greeted = null; // the last device that made the list be read again
 // What this screen itself has open. None of it is worth keeping once left.
 let _ui = {};
 const freshUi = () => ({ busy: null, error: null, own: false, pasting: false, link: null, recoveryKey: null, justCreated: false, elsewhere: [], history: null, deleting: false });
@@ -226,6 +227,15 @@ async function run(name, call, { toast = false } = {}) {
   return answer.ok ? answer.result ?? {} : null;
 }
 
+/** The device being added just came online: list it, and put its used-up code away. */
+function greetNewDevice() {
+  const listed = _state.details?.devices;
+  const fresh = listed && (_state.link.devices || []).find(device => !listed.some(known => known.id === device.id));
+  if (!fresh || fresh.id === _greeted) return;
+  _greeted = fresh.id; _ui.link = null;
+  api().cloud.refresh();
+}
+
 async function loadElsewhere() {
   const answer = await api().cloud.getProjectsElsewhere();
   if (answer.ok) { _ui.elsewhere = answer.result; draw(); }
@@ -324,7 +334,11 @@ function setupHandlers(context) {
 async function onActivate() {
   RemotePanel.onActivate();
   if (!_unsubscribe) {
-    const offState = api().cloud.onChanged(state => { _state = state; if (state.phase !== 'ready') { _ui.link = null; _ui.history = null; _ui.elsewhere = []; } draw(); });
+    const offState = api().cloud.onChanged(state => {
+      _state = state;
+      if (state.phase !== 'ready') { _ui.link = null; _ui.history = null; _ui.elsewhere = []; } else greetNewDevice();
+      draw();
+    });
     const offApplied = api().cloud.onApplied(types => { if (types.includes('project')) loadElsewhere(); });
     _unsubscribe = () => { offState?.(); offApplied?.(); };
   }
