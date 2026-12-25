@@ -22,7 +22,17 @@ const LOOK = { question: 'Which look?', options: [{ label: 'Flat' }, { label: 'G
 const SIZE = { question: 'Which size?', options: [{ label: 'Small' }, { label: 'Large' }] };
 const png = (name = 'shot.png', body = 'ABC') => new File([body], name, { type: 'image/png' });
 const b64 = (body) => Buffer.from(body).toString('base64');
-const settle = () => new Promise((r) => setTimeout(r, 40));
+// A fixed delay alone was too short for a file read on a busy CI machine.
+let reading = 0;
+const readAsDataURL = FileReader.prototype.readAsDataURL;
+FileReader.prototype.readAsDataURL = function (file) {
+  reading++;
+  this.addEventListener('loadend', () => { reading--; });
+  return readAsDataURL.call(this, file);
+};
+const settle = async () => {
+  do { await new Promise((r) => setTimeout(r, 40)); } while (reading);
+};
 
 let view, wrapper, listeners, calls;
 
