@@ -4370,20 +4370,6 @@ hr.chat-plan-separator {
   50% { opacity: 0.3; }
 }
 
-.chat-status-cloud-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  background: rgba(59, 130, 246, 0.15);
-  color: #3b82f6;
-  font-size: var(--font-2xs);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-right: 4px;
-}
-
 /* The footer carries the model, the context gauge and the running cost — the
    things you check before spending a turn. It stays on the AA text ramp: no
    opacity multiplier on top of the tokens, hierarchy comes from the ramp step. */

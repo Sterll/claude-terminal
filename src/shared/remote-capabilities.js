@@ -80,10 +80,6 @@ const CAPABILITIES = Object.freeze({
   // nothing there.
   accountBinding: row('ssh.disabled.accountBinding',
     'A remote project uses the Claude login of its host and cannot be bound to a local account'),
-  // Cloud upload zips a local folder. Its git variant is refused too (see
-  // design/remote-ssh.md section 8 for why).
-  cloudUpload: row('ssh.disabled.cloudUpload',
-    'Cloud upload zips a local folder, so remote projects cannot be uploaded'),
   // A session is re-filed by moving its transcript between two local
   // directories; a remote transcript lives on its host. (Terminals and chat
   // run over ssh and have no row.)

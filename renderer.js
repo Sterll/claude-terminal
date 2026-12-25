@@ -50,6 +50,7 @@ const {
   getProject,
   getProjectIndex,
   loadProjects,
+  loadOtherDevicesTime,
   saveProjects,
   loadSettings,
   saveSettings,
@@ -127,10 +128,7 @@ const { ticketForNewTab } = require('./src/renderer/features/mcpTabTicket');
 const { messageForTab: sessionMessageFor } = require('./src/renderer/ui/components/chat/sessionMessages');
 const { topicForSpawn, ledByForSpawn, ledByAfterMessage } = require('./src/renderer/ui/components/terminal/topics');
 const Discovery = require('./src/renderer/services/discovery');
-const { MemoryEditor, GitChangesPanel, ShortcutsManager, SettingsPanel, SkillsAgentsPanel, PluginsPanel, MarketplacePanel, McpPanel, CloudPanel, ConnectivityPanel, WorkspacePanel, ErrorLogPanel, FilesPanel, ArtifactsPanel, CostPanel } = require('./src/renderer/ui/panels');
-// Not re-exported by the panels index: ConnectivityPanel embeds it as a sub-tab,
-// but its polling lifecycle is driven from the tab registry below.
-const RemotePanel = require('./src/renderer/ui/panels/RemotePanel');
+const { MemoryEditor, GitChangesPanel, ShortcutsManager, SettingsPanel, SkillsAgentsPanel, PluginsPanel, MarketplacePanel, McpPanel, DevicesPanel, WorkspacePanel, ErrorLogPanel, FilesPanel, ArtifactsPanel, CostPanel } = require('./src/renderer/ui/panels');
 // SSH remote projects (design/remote-ssh.md). Not the PWA "remote" above.
 const RemoteProjectModal = require('./src/renderer/ui/components/RemoteProjectModal');
 const { refuseForRemote } = require('./src/renderer/ui/components/RemoteHostBadge');
@@ -942,8 +940,12 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
   // Initial git status check for all projects
   checkAllProjectsGitStatus();
 
-  // ── Cloud auto-connect on startup ──
-  _tryCloudAutoConnect();
+  // The user's account: main picks it up now that settings can be applied
+  api.cloud.ready(settingsState.get().cloudServerUrl || null).then(() => {
+    if (settingsState.get().cloudServerUrl === undefined) return;
+    settingsState.setProp('cloudServerUrl', undefined); // main has it now
+    saveSettings();
+  }).catch(e => console.warn('[Cloud]', e.message));
 
   // Initialize keyboard shortcuts (needs settingsState loaded)
   ShortcutsManager.registerAllShortcuts();
@@ -959,25 +961,41 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
   });
 })();
 
-// ========== CLOUD AUTO-CONNECT ==========
-async function _tryCloudAutoConnect() {
-  try {
-    const settings = settingsState.get();
-    if (settings.cloudAutoConnect === false) return;
-    if (!settings.cloudServerUrl || !settings.cloudApiKey) return;
-
-    // Check if already connected
-    const status = await api.cloud.status();
-    if (status.connected) return;
-
-    await api.cloud.connect({
-      serverUrl: settings.cloudServerUrl,
-      apiKey: settings.cloudApiKey,
-    });
-  } catch (e) {
-    console.warn('[CloudAutoConnect] Failed:', e.message);
+// ========== ACCOUNT SYNC ==========
+/** Settings from another computer. Main waits for the answer, so it comes last. */
+api.cloud.onApplySettings(async ({ id, values }) => {
+  settingsState.set(values);
+  await saveSettingsImmediate();
+  if (values.accentColor) {
+    applyAccentColor(values.accentColor);
+    api.tray.updateAccentColor(values.accentColor);
   }
-}
+  // The settings screen saves what it shows, so what it shows has to be current.
+  if (document.querySelector('.nav-tab[data-tab="settings"]')?.classList.contains('active')) SettingsPanel.renderSettingsTab('general');
+  api.cloud.settingsApplied(id);
+});
+
+/** Files another computer changed, already written here: read them again. */
+api.cloud.onApplied(async (types) => {
+  const has = (...names) => names.some(name => types.includes(name));
+  try {
+    if (has('project', 'folder')) {
+      await loadProjects();
+      await checkMissingPaths();
+      ProjectList.render();
+    }
+    if (has('time')) await loadOtherDevicesTime();
+    if (has('workspace')) await require('./src/renderer/state/workspace.state').reloadWorkspaces();
+    if (has('pack', 'prompt')) {
+      const contextPrompts = require('./src/renderer/services/ContextPromptService');
+      await Promise.all([contextPrompts.loadContextPacks(), contextPrompts.loadPromptTemplates()]);
+    }
+    if (has('skill', 'agent')) await Promise.all([SkillsAgentsPanel.loadSkills(), SkillsAgentsPanel.loadAgents()]);
+    if (has('mcp')) await McpPanel.loadMcps();
+  } catch (e) {
+    console.warn('[Cloud] Could not reload what was synced:', e.message);
+  }
+});
 
 // ========== NOTIFICATIONS ==========
 /** The theme's colours for the desktop notification window, which has no stylesheet of ours. */
@@ -2302,13 +2320,13 @@ async function deleteProjectUI(projectId) {
   if (!project) return;
   const projectIndex = getProjectIndex(projectId);
 
-  // Capture cloud state before deletion
-  const wasCloudSynced = cloudConnected && cloudUploadStatus.get(projectId)?.synced;
-  const projectName = project.name || path.basename(project.path);
+  // Signed in, a deletion follows the user to every computer. Say so first.
+  const account = await api.cloud.getState().catch(() => null);
+  const everywhere = account?.ok && account.result.phase === 'ready' && !account.result.paused;
 
   const confirmed = await ModalComponent.showConfirm({
     title: t('projects.deleteProject') || 'Delete project',
-    message: t('projects.confirmDelete', { name: project.name }) || `Delete "${project.name}"?`,
+    message: t('projects.confirmDelete', { name: project.name }) + (everywhere ? ` ${t('devices.deleteProjectEverywhere')}` : ''),
     confirmLabel: t('common.delete'),
     danger: true
   });
@@ -2356,25 +2374,6 @@ async function deleteProjectUI(projectId) {
   ProjectList.render();
   TerminalManager.filterByProject(projectsState.get().selectedProjectFilter);
 
-  // Propose to delete cloud copy if project was synced
-  if (wasCloudSynced) {
-    const cloudConfirmed = await ModalComponent.showConfirm({
-      title: t('cloud.deleteCloudCopyTitle'),
-      message: t('cloud.deleteCloudCopyMessage', { name: projectName }),
-      confirmLabel: t('cloud.deleteCloudCopyConfirm'),
-      cancelLabel: t('cloud.deleteCloudCopyKeep'),
-      danger: true,
-    });
-    if (cloudConfirmed) {
-      try {
-        await api.cloud.deleteProject({ projectId, projectName });
-        showToast({ type: 'success', title: t('cloud.deleteSuccess'), message: projectName });
-      } catch (err) {
-        showToast({ type: 'error', title: t('cloud.deleteError'), message: err.message });
-      }
-    }
-  }
-  cloudUploadStatus.delete(projectId);
 }
 
 // ========== TERMINAL CREATION WRAPPER ==========
@@ -2941,7 +2940,7 @@ async function showSessionsModal(project) {
           </button>
           <button class="sessions-source-tab sessions-source-tab--cloud${activeSource === 'cloud' ? ' active' : ''}" role="tab" data-source="cloud" aria-selected="${activeSource === 'cloud'}">
             <svg width="13" height="13"><use href="#sm-cloud"/></svg>
-            <span>${escapeHtml(t('connectivity.claudeTab'))}</span>
+            <span>claude.ai</span>
             <span class="sessions-source-count" data-cloud-count></span>
           </button>
         </div>` : '';
@@ -3107,7 +3106,7 @@ async function showSessionsModal(project) {
         },
         onShowAll: () => {
           closeModal();
-          ConnectivityPanel.openClaudeSessions();
+          DevicesPanel.openClaudeSessions();
         },
         onDrawn: (res, mine) => {
           if (countEl) countEl.textContent = res.ok ? String(mine.length) : '';
@@ -3127,505 +3126,12 @@ window.closeModal = closeModal;
 window.createTerminalForProject = createTerminalForProject;
 window.projectsState = projectsState;
 
-// ========== CLOUD STATE PERSISTENCE ==========
-const _cloudStateFile = path.join(window.electron_nodeModules.os.homedir(), '.claude-terminal', 'cloud-state.json');
-
-async function _loadCloudState() {
-  try {
-    if (await fileExists(_cloudStateFile)) {
-      const raw = await fsp.readFile(_cloudStateFile, 'utf8');
-      return JSON.parse(raw);
-    }
-  } catch {}
-  return {};
-}
-
-async function _saveCloudState(partial) {
-  try {
-    const current = await _loadCloudState();
-    const merged = { ...current, ...partial };
-    await fsp.writeFile(_cloudStateFile, JSON.stringify(merged, null, 2), 'utf8');
-  } catch (err) {
-    console.warn('[Cloud] Failed to save cloud state:', err.message);
-  }
-}
-
-// ========== CLOUD UPLOAD ==========
-// cloudUploadStatus: projectId -> { uploading?: boolean, synced?: boolean }
-const cloudUploadStatus = new Map();
-let cloudConnected = false;
-let _activeUploadToast = null;
-
-async function refreshCloudProjects() {
-  try {
-    const status = await api.cloud.status();
-    if (!status.connected) return;
-    const { projects: cloudProjects } = await api.cloud.getProjects();
-    if (!cloudProjects || !Array.isArray(cloudProjects)) return;
-    const cloudIds = new Set(cloudProjects.map(p => p.name)); // cloud name = project UUID
-    const localProjects = projectsState.get().projects || [];
-
-    // Persist cloud project IDs for deletion detection
-    await _saveCloudState({ lastKnownCloudProjectIds: [...cloudIds] });
-
-    for (const p of localProjects) {
-      const cur = cloudUploadStatus.get(p.id) || {};
-      if (cloudIds.has(p.id)) {
-        cloudUploadStatus.set(p.id, {
-          ...cur,
-          synced: true,
-          lastSync: cur.lastSync || null,
-        });
-      } else if (cur.synced) {
-        cloudUploadStatus.delete(p.id);
-      }
-    }
-    ProjectList.render();
-  } catch (err) {
-    if (err?.message?.includes('timed out') || err?.message?.includes('ECONNREFUSED') || err?.message?.includes('fetch')) {
-      showToast({ type: 'warning', title: t('cloud.networkErrorTitle'), message: t('cloud.networkErrorMessage'), duration: 5000 });
-    }
-  }
-}
-
-async function cloudUploadProject(projectId) {
-  const project = projectsState.get().projects.find(p => p.id === projectId);
-  if (!project) return;
-
-  // A remote project has no local folder to zip: say so, before any sync
-  // existsSync on its URI.
-  if (refuseForRemote(project, 'cloudUpload')) return;
-
-  // Skip if project directory doesn't exist (e.g. synced from another machine)
-  if (project.path && !fs.existsSync(project.path)) return;
-
-  // Check cloud connection
-  try {
-    const status = await api.cloud.status();
-    if (!status.connected) {
-      showToast({ type: 'warning', title: t('cloud.uploadTitle'), message: t('cloud.disconnected') });
-      return;
-    }
-  } catch {
-    showToast({ type: 'warning', title: t('cloud.uploadTitle'), message: t('cloud.disconnected') });
-    return;
-  }
-
-  // Prevent double upload on same project
-  if (cloudUploadStatus.get(projectId)?.uploading) return;
-
-  cloudUploadStatus.set(projectId, { ...cloudUploadStatus.get(projectId), uploading: true });
-  ProjectList.render();
-
-  const projectName = project.name || path.basename(project.path);
-
-  // Check if project has a GitHub remote — use git clone if available (faster)
-  let useGitClone = false;
-  if (api.cloud.checkGitRemote) {
-    try {
-      const { hasGitHub } = await api.cloud.checkGitRemote({ projectPath: project.path });
-      useGitClone = hasGitHub;
-    } catch (_) {}
-  }
-
-  _activeUploadToast = showToast({ type: 'info', title: t('cloud.uploadTitle'), message: useGitClone ? t('cloud.uploadPhaseCloning') || 'Cloning from GitHub...' : t('cloud.uploadPhaseScanning'), duration: 0 });
-
-  // Safety net: auto-close toast after 5m30s if upload hangs
-  const _uploadSafetyTimer = setTimeout(() => {
-    if (_activeUploadToast) { _activeUploadToast.querySelector('.toast-close')?.click(); _activeUploadToast = null; }
-  }, 330_000);
-
-  try {
-    if (useGitClone) {
-      await api.cloud.uploadProjectGit({ projectId: project.id, projectName, projectPath: project.path });
-    } else {
-      await api.cloud.uploadProject({ projectId: project.id, projectName, projectPath: project.path });
-    }
-    cloudUploadStatus.set(projectId, { synced: true, lastSync: Date.now() });
-    ProjectList.render();
-    clearTimeout(_uploadSafetyTimer);
-    if (_activeUploadToast) { _activeUploadToast.querySelector('.toast-close')?.click(); _activeUploadToast = null; }
-    showToast({ type: 'success', title: t('cloud.uploadSuccess'), message: projectName });
-  } catch (err) {
-    // Keep synced state if it was previously synced
-    const wasSynced = cloudUploadStatus.get(projectId)?.synced;
-    cloudUploadStatus.set(projectId, wasSynced ? { synced: true } : {});
-    if (!wasSynced) cloudUploadStatus.delete(projectId);
-    ProjectList.render();
-    clearTimeout(_uploadSafetyTimer);
-    if (_activeUploadToast) { _activeUploadToast.querySelector('.toast-close')?.click(); _activeUploadToast = null; }
-    showToast({ type: 'error', title: t('cloud.uploadError'), message: err.message || projectName });
-  }
-}
-
-async function cloudDeleteProject(projectId) {
-  const project = projectsState.get().projects.find(p => p.id === projectId);
-  if (!project) return;
-  const projectName = project.name || path.basename(project.path);
-
-  const confirmed = await ModalComponent.showConfirm({
-    title: t('cloud.deleteTitle'),
-    message: t('cloud.confirmCloudDelete', { name: projectName }),
-    confirmLabel: t('cloud.deleteTitle'),
-    danger: true,
-  });
-  if (!confirmed) return;
-
-  try {
-    await api.cloud.deleteProject({ projectId, projectName });
-    cloudUploadStatus.delete(projectId);
-    ProjectList.render();
-    showToast({ type: 'success', title: t('cloud.deleteSuccess'), message: projectName });
-  } catch (err) {
-    showToast({ type: 'error', title: t('cloud.deleteError'), message: err.message || projectName });
-  }
-}
-
-let _uploadSpeedStart = null;
-let _uploadSpeedLastMB = 0;
-if (api.cloud?.onUploadProgress) {
-  api.cloud.onUploadProgress((progress) => {
-    // Update cloudUploadStatus for project list badge (SVG ring)
-    if (progress.projectId) {
-      const current = cloudUploadStatus.get(progress.projectId) || {};
-      if (progress.phase === 'done') {
-        cloudUploadStatus.set(progress.projectId, { ...current, uploadProgress: null });
-      } else {
-        cloudUploadStatus.set(progress.projectId, { ...current, uploadProgress: progress });
-      }
-      ProjectList.render();
-    }
-
-    // Update toast message
-    if (!_activeUploadToast) { _uploadSpeedStart = null; return; }
-    const msgEl = _activeUploadToast.querySelector('.toast-message');
-    if (!msgEl) return;
-    const phases = {
-      scanning: t('cloud.uploadPhaseScanning'),
-      compressing: t('cloud.uploadPhaseCompressing'),
-      uploading: t('cloud.uploadPhaseUploading'),
-      done: t('cloud.uploadSuccess'),
-    };
-    if (phases[progress.phase]) {
-      if (progress.phase === 'uploading' && progress.uploadedMB != null && progress.totalMB != null) {
-        const now = Date.now();
-        if (!_uploadSpeedStart) _uploadSpeedStart = now;
-        const elapsed = (now - _uploadSpeedStart) / 1000;
-        const speed = elapsed > 1 ? (progress.uploadedMB / elapsed).toFixed(1) : null;
-        const speedStr = speed ? ` — ${speed} MB/s` : '';
-        msgEl.textContent = `${progress.uploadedMB} / ${progress.totalMB} MB (${progress.percent}%)${speedStr}`;
-      } else {
-        _uploadSpeedStart = null;
-        const pct = typeof progress.percent === 'number' ? ` (${progress.percent}%)` : '';
-        msgEl.textContent = phases[progress.phase] + pct;
-      }
-    }
-  });
-}
-
-// Cross-machine notification: another desktop uploaded a project
-if (api.cloud?.onProjectUpdated) {
-  api.cloud.onProjectUpdated((data) => {
-    const localProjects = projectsState.get().projects || [];
-    const project = localProjects.find(p => p.id === data.projectId);
-    const displayName = data.displayName || project?.name || data.projectId;
-
-    showToast({
-      type: 'info',
-      title: t('cloud.projectUpdatedRemotely'),
-      message: t('cloud.projectUpdatedRemotelyMessage', { name: displayName }),
-      duration: 8000,
-    });
-
-    // Refresh cloud projects list
-    if (project) {
-      refreshCloudProjects();
-    }
-  });
-}
-
-// Refresh cloud projects on status change and at startup
-function _updateCloudConnected(connected) {
-  cloudConnected = connected;
-  if (!connected) cloudUploadStatus.clear();
-  ProjectList.setExternalState({ cloudConnected });
-  ProjectList.render();
-}
-
-/**
- * Check for new cloud projects not present locally and show a notification.
- * Cloud project names already seen are persisted in cloud-state.json so the
- * toast only fires once per project instead of on every connect/reconnect.
- */
-async function _checkNewCloudProjects() {
-  try {
-    const { projects: cloudProjects } = await api.cloud.getProjects();
-    if (!cloudProjects || !Array.isArray(cloudProjects)) return;
-
-    const localProjects = projectsState.get().projects || [];
-    const localNames = new Set(localProjects.map(p => p.name));
-    const localBasenames = new Set(
-      localProjects.map(p => p.path?.replace(/\\/g, '/').split('/').pop()).filter(Boolean)
-    );
-
-    const cloudState = await _loadCloudState();
-    const alreadySeen = new Set(cloudState.seenCloudProjectIds || []);
-    const firstRun = !Array.isArray(cloudState.seenCloudProjectIds);
-
-    const newProjects = cloudProjects.filter(
-      p => !localNames.has(p.name) && !localBasenames.has(p.name) && !alreadySeen.has(p.name)
-    );
-
-    // Mark every cloud project as seen — including the ones we notify about now
-    await _saveCloudState({ seenCloudProjectIds: [...new Set(cloudProjects.map(p => p.name))] });
-
-    // First run: only record the baseline, don't dump the whole cloud in a toast
-    if (firstRun || newProjects.length === 0) return;
-
-    const names = newProjects.map(p => p.name);
-    const list = names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} (+${names.length - 3})`;
-
-    const toast = showToast({
-      type: 'info',
-      title: t('cloud.newCloudProjectsTitle'),
-      message: t('cloud.newCloudProjectsMessage', { list, count: names.length }),
-      duration: 12000,
-    });
-    // Make toast clickable → navigate to cloud panel
-    if (toast) {
-      toast.style.cursor = 'pointer';
-      toast.querySelector('.toast-content')?.addEventListener('click', () => {
-        const cloudTab = document.querySelector('[data-tab="connectivity"]');
-        if (cloudTab) cloudTab.click();
-        toast.querySelector('.toast-close')?.click();
-      });
-    }
-  } catch { /* ignore */ }
-}
-
-// The relay emits `connected` again on every WebSocket reconnect. Refreshing the
-// list each time is cheap, but the new/deleted-project checks are user-facing —
-// run them only once per app session, otherwise a flaky connection spams toasts.
-let _cloudProjectChecksDone = false;
-function _onCloudConnected() {
-  refreshCloudProjects();
-  if (_cloudProjectChecksDone) return;
-  _cloudProjectChecksDone = true;
-  _checkNewCloudProjects();
-  _checkCloudDeletedProjects();
-}
-
-if (api.cloud?.onStatusChanged) {
-  api.cloud.onStatusChanged((status) => {
-    _updateCloudConnected(status.connected);
-    if (status.connected) _onCloudConnected();
-  });
-}
-setTimeout(async () => {
-  try {
-    const s = await api.cloud.status();
-    if (s.connected) {
-      _updateCloudConnected(true);
-      _onCloudConnected();
-    }
-  } catch { /* ignore */ }
-}, 3000);
-
-// ── Auto-upload new projects to cloud ──
-// Initial snapshot is populated lazily: `null` means "not captured yet".
-// This prevents the startup-load from being interpreted as N brand new
-// projects, which used to fire N parallel uploads and spam the UI.
-let _knownProjectIds = null;
-let _skipAutoUploadIds = new Set(); // IDs imported from cloud — skip re-upload
-let _pendingAutoUploadIds = new Set();
-let _autoUploadPromptTimer = null;
-let _autoUploadPromptOpen = false;
-/** Mark a project ID to skip auto-upload (called from CloudPanel on import) */
-window._cloudSkipAutoUpload = (id) => _skipAutoUploadIds.add(id);
-window._cloudReset = resetCloudState;
-
-async function _promptAutoUploadPending() {
-  if (_autoUploadPromptOpen) return;
-  if (_pendingAutoUploadIds.size === 0) return;
-
-  const ids = [..._pendingAutoUploadIds];
-  _pendingAutoUploadIds.clear();
-
-  const projects = projectsState.get().projects;
-  const targets = ids
-    .map(id => projects.find(p => p.id === id))
-    .filter(p => p && !cloudUploadStatus.get(p.id)?.synced);
-  if (targets.length === 0) return;
-
-  _autoUploadPromptOpen = true;
-  try {
-    const name = targets[0].name || (targets[0].path || '').split(/[\\/]/).pop() || '?';
-    const message = targets.length === 1
-      ? t('cloud.autoUploadConfirmOne', { name })
-      : t('cloud.autoUploadConfirmMany', { count: targets.length });
-
-    const confirmed = await ModalComponent.showConfirm({
-      title: t('cloud.autoUploadConfirmTitle'),
-      message,
-      confirmLabel: t('cloud.autoUploadConfirmYes'),
-      cancelLabel: t('cloud.autoUploadConfirmNo'),
-    });
-    if (!confirmed) return;
-
-    for (const project of targets) {
-      try { await cloudUploadProject(project.id); } catch { /* ignore individual failures */ }
-    }
-  } finally {
-    _autoUploadPromptOpen = false;
-    if (_pendingAutoUploadIds.size > 0) _scheduleAutoUploadPrompt();
-  }
-}
-
-function _scheduleAutoUploadPrompt() {
-  if (_autoUploadPromptTimer) clearTimeout(_autoUploadPromptTimer);
-  _autoUploadPromptTimer = setTimeout(() => {
-    _autoUploadPromptTimer = null;
-    _promptAutoUploadPending();
-  }, 400); // coalesce bursts (bulk loads, rapid project additions)
-}
-
-projectsState.subscribe((state) => {
-  const currentIds = new Set(state.projects.map(p => p.id));
-
-  // First emission after startup: treat everything as already known so we
-  // don't prompt for every project that was already on disk.
-  if (_knownProjectIds === null) {
-    _knownProjectIds = currentIds;
-    return;
-  }
-
-  const newIds = [...currentIds].filter(id => !_knownProjectIds.has(id));
-  _knownProjectIds = currentIds;
-
-  if (newIds.length === 0) return;
-  if (!cloudConnected) return;
-  if (settingsState.get().cloudAutoUploadProjects !== true) return;
-
-  for (const id of newIds) {
-    if (_skipAutoUploadIds.has(id)) { _skipAutoUploadIds.delete(id); continue; }
-    if (cloudUploadStatus.get(id)?.synced) continue;
-    // Nothing to zip for a remote project; do not offer it.
-    if (isRemoteProject(getProject(id))) continue;
-    _pendingAutoUploadIds.add(id);
-  }
-  if (_pendingAutoUploadIds.size > 0) _scheduleAutoUploadPrompt();
-});
-
-
-/**
- * Detect projects deleted from cloud since last session.
- * Shows a single grouped notification instead of one modal per project.
- * Skips detection if cloud appears empty (likely server issue).
- */
-async function _checkCloudDeletedProjects() {
-  try {
-    const cloudState = await _loadCloudState();
-    const previousIds = new Set(cloudState.lastKnownCloudProjectIds || []);
-    if (previousIds.size === 0) return; // No previous data - first connection
-
-    const { projects: currentCloudProjects } = await api.cloud.getProjects();
-    if (!currentCloudProjects || !Array.isArray(currentCloudProjects)) return;
-    const currentIds = new Set(currentCloudProjects.map(p => p.name));
-
-    // If cloud is completely empty but we had many projects before, likely a server
-    // reset or connectivity issue - silently update state instead of spamming modals
-    if (currentIds.size === 0 && previousIds.size > 1) {
-      console.warn('[Cloud] Cloud is empty but had', previousIds.size, 'projects - skipping deletion check (likely server reset)');
-      await _saveCloudState({ lastKnownCloudProjectIds: [] });
-      // Clear synced status for all projects
-      for (const id of previousIds) cloudUploadStatus.delete(id);
-      ProjectList.render();
-      return;
-    }
-
-    const localProjects = projectsState.get().projects || [];
-    const removedProjects = localProjects.filter(p => previousIds.has(p.id) && !currentIds.has(p.id));
-
-    if (removedProjects.length === 0) {
-      await _saveCloudState({ lastKnownCloudProjectIds: [...currentIds] });
-      return;
-    }
-
-    // Show a single grouped confirmation for all removed projects
-    const names = removedProjects.map(p => p.name).join(', ');
-    const confirmed = await ModalComponent.showConfirm({
-      title: t('cloud.projectRemovedFromCloudTitle'),
-      message: t('cloud.projectRemovedFromCloudMessage', { name: names, count: removedProjects.length }),
-      confirmLabel: t('cloud.projectRemovedDelete'),
-      cancelLabel: t('cloud.projectRemovedKeep'),
-      danger: true,
-    });
-
-    if (confirmed) {
-      const removedIds = new Set(removedProjects.map(p => p.id));
-      // Close associated terminals
-      const terminals = terminalsState.get().terminals;
-      terminals.forEach((term, id) => {
-        const proj = localProjects.find(p => getProjectIndex(p.id) === term.projectIndex);
-        if (proj && removedIds.has(proj.id)) TerminalManager.closeTerminal(id, { closedBy: 'project-removed' });
-      });
-
-      const projects = projectsState.get().projects.filter(p => !removedIds.has(p.id));
-      let rootOrder = projectsState.get().rootOrder.filter(id => !removedIds.has(id));
-      projectsState.set({ projects, rootOrder });
-      saveProjects();
-      for (const p of removedProjects) {
-        clearProjectSessions(p.id);
-        cloudUploadStatus.delete(p.id);
-      }
-    } else {
-      // User chose to keep - clear cloud state so we don't ask again
-      for (const p of removedProjects) cloudUploadStatus.delete(p.id);
-    }
-
-    // Update stored state with current data
-    await _saveCloudState({ lastKnownCloudProjectIds: [...currentIds] });
-    ProjectList.render();
-  } catch (err) {
-    console.warn('[Cloud] Check cloud-deleted projects failed:', err.message);
-  }
-}
-
-/** Reset cloud state - clears sync metadata, upload status, and cloud-state.json */
-async function resetCloudState() {
-  const confirmed = await ModalComponent.showConfirm({
-    title: t('cloud.resetTitle'),
-    message: t('cloud.resetMessage'),
-    confirmLabel: t('cloud.resetConfirm'),
-    danger: true,
-  });
-  if (!confirmed) return;
-
-  // Clear cloud-state.json
-  try { await fsp.unlink(_cloudStateFile); } catch {}
-
-  // Clear all upload statuses
-  cloudUploadStatus.clear();
-
-  // Stop sync engine
-  try { await api.cloud.syncStop(); } catch {}
-
-  // Clear sync metadata
-  const syncMetaFile = path.join(window.electron_nodeModules.os.homedir(), '.claude-terminal', 'sync-meta.json');
-  try { await fsp.unlink(syncMetaFile); } catch {}
-
-  ProjectList.render();
-  showToast({ type: 'success', title: t('cloud.resetSuccess') });
-}
-
 // ========== SETUP COMPONENTS ==========
 // Setup ProjectList
 ProjectList.setExternalState({
   fivemServers: localState.fivemServers,
   gitOperations: localState.gitOperations,
-  gitRepoStatus: localState.gitRepoStatus,
-  cloudUploadStatus,
-  cloudConnected
+  gitRepoStatus: localState.gitRepoStatus
 });
 QuickActions.setGitRepoStatus(localState.gitRepoStatus);
 
@@ -3649,9 +3155,6 @@ ProjectList.setCallbacks({
   onGitPush: gitPush,
   onNewWorktree: openNewWorktreeModal,
   onOpenProjectFiles: openProjectFiles,
-  onCloudUpload: cloudUploadProject,
-  onCloudDelete: cloudDeleteProject,
-  onCloudReset: resetCloudState,
   onDeleteProject: deleteProjectUI,
   onRenameProject: renameProjectUI,
   onLocateProject: async (projectId) => {
@@ -4900,8 +4403,8 @@ const _TAB_LIFECYCLE = {
     activate: () => {
       const container = document.getElementById('tab-connectivity');
       if (container && !container.dataset.initialized) {
-        container.innerHTML = ConnectivityPanel.buildHtml(settingsState.get());
-        ConnectivityPanel.setupHandlers({
+        container.innerHTML = DevicesPanel.buildHtml(settingsState.get());
+        DevicesPanel.setupHandlers({
           settingsState,
           projectsState,
           saveSettings,
@@ -4910,13 +4413,9 @@ const _TAB_LIFECYCLE = {
         });
         container.dataset.initialized = 'true';
       }
-      // setupHandlers() runs once, so this is what resumes the polls.
-      RemotePanel.onActivate();
+      DevicesPanel.onActivate();
     },
-    deactivate: () => {
-      ConnectivityPanel.cleanup();   // forwards to CloudPanel only
-      RemotePanel.onDeactivate();    // 10s status + 5s PIN polls
-    }
+    deactivate: () => DevicesPanel.onDeactivate()
   }
 };
 
@@ -5705,13 +5204,6 @@ async function renameProjectUI(projectId) {
   if (name && name.trim()) {
     const newName = name.trim();
     renameProject(projectId, newName);
-
-    // Propagate displayName to cloud (fire-and-forget)
-    if (cloudConnected && cloudUploadStatus.get(project.id)?.synced) {
-      api.cloud.updateDisplayName({ projectId: project.id, displayName: newName }).catch(err => {
-        console.warn('[Cloud] Failed to update display name:', err.message);
-      });
-    }
 
     // Propagate rename to terminal tabs that still use the old project name
     const projectIndex = getProjectIndex(projectId);

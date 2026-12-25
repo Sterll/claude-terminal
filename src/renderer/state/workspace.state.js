@@ -3,7 +3,7 @@
  * Manages workspaces, knowledge base docs, and concept links
  */
 
-const { fs, path } = window.electron_nodeModules;
+const { path } = window.electron_nodeModules;
 const { fileExists, atomicWriteJSON, atomicWrite, safeReadJSON } = require('../utils/fs-async');
 const fsp = require('../utils/fs-async').fsp;
 const { State } = require('./State');
@@ -85,6 +85,30 @@ function getWorkspacesForProject(projectId) {
 
 // --- Persistence (debounced, atomic) ---
 
+/** What workspaces.json held when it was last read or written here, as `id -> JSON`. */
+let _onDisk = new Map();
+const _remember = (workspaces) => { _onDisk = new Map(workspaces.map(w => [w.id, JSON.stringify(w)])); };
+
+/**
+ * Sync and the MCP tools write this file too, so a save only carries over what
+ * changed here. A list held in memory would otherwise drop the workspaces that
+ * arrived since, and sync would then delete them from every computer.
+ */
+async function _mergeWithDisk(mine) {
+  if (!(await fileExists(workspacesFile))) return mine;
+  const data = JSON.parse(await fsp.readFile(workspacesFile, 'utf8'));
+  const theirs = new Map((Array.isArray(data?.workspaces) ? data.workspaces : []).map(w => [w.id, w]));
+  const ours = new Set(mine.map(w => w.id));
+  const merged = [];
+  for (const w of mine) {
+    const untouched = _onDisk.get(w.id) === JSON.stringify(w);
+    if (!untouched) merged.push(w);
+    else if (theirs.has(w.id)) merged.push(theirs.get(w.id)); // gone from the file: deleted elsewhere
+  }
+  for (const [id, w] of theirs) if (!ours.has(id) && !_onDisk.has(id)) merged.push(w);
+  return merged;
+}
+
 let saveDebounceTimer = null;
 const SAVE_DEBOUNCE_MS = 500;
 let saveInProgress = false;
@@ -104,9 +128,13 @@ async function saveWorkspacesImmediate() {
   if (saveInProgress) { pendingSave = true; return; }
   saveInProgress = true;
 
-  const { workspaces } = workspaceState.get();
+  const mine = workspaceState.get().workspaces;
   try {
+    const workspaces = await _mergeWithDisk(mine);
     await atomicWriteJSON(workspacesFile, { workspaces });
+    _remember(workspaces);
+    // Unless it changed again meanwhile, which has its own save coming.
+    if (workspaceState.get().workspaces === mine) workspaceState.set({ workspaces });
   } catch (error) {
     console.error('Failed to save workspaces:', error);
     saveInProgress = false;
@@ -144,6 +172,7 @@ async function loadWorkspaces() {
     if (await fileExists(workspacesFile)) {
       const data = await safeReadJSON(workspacesFile);
       if (data && Array.isArray(data.workspaces)) {
+        _remember(data.workspaces);
         workspaceState.set({ workspaces: data.workspaces });
       } else {
         workspaceState.set({ workspaces: [] });
@@ -153,6 +182,23 @@ async function loadWorkspaces() {
     console.error('Error loading workspaces:', e);
     workspaceState.set({ workspaces: [] });
   }
+}
+
+/** Another computer changed some, already written here. An edit not saved yet stays. */
+async function reloadWorkspaces() {
+  const before = workspaceState.get().workspaces;
+  const workspaces = await _mergeWithDisk(before);
+  if (workspaceState.get().workspaces !== before) return;
+  const edited = before.filter(w => _onDisk.get(w.id) !== JSON.stringify(w)).map(w => w.id);
+  const previous = _onDisk;
+  _remember(workspaces);
+  // Still unsaved: compared with what the file had, not with itself.
+  for (const id of edited) if (previous.has(id)) _onDisk.set(id, previous.get(id)); else _onDisk.delete(id);
+  workspaceState.set({ workspaces });
+  const { activeWorkspaceId: active } = workspaceState.get();
+  if (!active) return;
+  if (!workspaces.some(w => w.id === active)) workspaceState.set({ activeWorkspaceId: null, docs: [], links: [], editingDocId: null });
+  else await Promise.all([loadWorkspaceDocs(active), loadWorkspaceLinks(active)]);
 }
 
 // --- Workspace CRUD ---
@@ -429,6 +475,7 @@ module.exports = {
   getWorkspacesForProject,
   // Load / Save
   loadWorkspaces,
+  reloadWorkspaces,
   saveWorkspaces,
   saveWorkspacesImmediate,
   // Workspace CRUD

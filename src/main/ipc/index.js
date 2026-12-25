@@ -26,9 +26,7 @@ const { registerDiscordHandlers } = require('../../project-types/discord/main/di
 const { registerRemoteHandlers } = require('./remote.ipc');
 const { registerRemoteControlHandlers } = require('./remote-control.ipc');
 const { registerWorkflowHandlers } = require('./workflow.ipc');
-const { registerCloudRelayHandlers, setCloudRelayMainWindow } = require('./cloud-relay.ipc');
-const { registerCloudProjectsHandlers, setCloudProjectsMainWindow } = require('./cloud-projects.ipc');
-const { registerCloudSyncHandlers, setCloudSyncMainWindow } = require('./cloud-sync.ipc');
+const { registerCloudHandlers, setCloudMainWindow } = require('./cloud.ipc');
 const { registerDatabaseHandlers } = require('./database.ipc');
 const { registerTelemetryHandlers } = require('./telemetry.ipc');
 const { registerExplorerHandlers } = require('./explorer.ipc');
@@ -58,9 +56,7 @@ function registerAllHandlers(mainWindow) {
   // Set main window references where needed
   setDialogMainWindow(mainWindow);
   setUsageMainWindow(mainWindow);
-  setCloudRelayMainWindow(mainWindow);
-  setCloudProjectsMainWindow(mainWindow);
-  setCloudSyncMainWindow(mainWindow);
+  setCloudMainWindow(mainWindow);
   // Register all handlers
   registerTerminalHandlers();
   registerGitHandlers();
@@ -85,9 +81,7 @@ function registerAllHandlers(mainWindow) {
   registerRemoteHandlers();
   registerRemoteControlHandlers();
   registerWorkflowHandlers(mainWindow);
-  registerCloudRelayHandlers();
-  registerCloudProjectsHandlers();
-  registerCloudSyncHandlers();
+  registerCloudHandlers();
   registerDatabaseHandlers();
   registerTelemetryHandlers();
   registerExplorerHandlers(mainWindow);

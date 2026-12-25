@@ -11,8 +11,7 @@ const SkillsAgentsPanel = require('./SkillsAgentsPanel');
 const PluginsPanel = require('./PluginsPanel');
 const MarketplacePanel = require('./MarketplacePanel');
 const McpPanel = require('./McpPanel');
-const CloudPanel = require('./CloudPanel');
-const ConnectivityPanel = require('./ConnectivityPanel');
+const DevicesPanel = require('./DevicesPanel');
 const WorkspacePanel = require('./WorkspacePanel');
 const ErrorLogPanel = require('./ErrorLogPanel');
 const FilesPanel = require('./FilesPanel');
@@ -36,8 +35,7 @@ module.exports = {
   PluginsPanel,
   MarketplacePanel,
   McpPanel,
-  CloudPanel,
-  ConnectivityPanel,
+  DevicesPanel,
   WorkspacePanel,
   ErrorLogPanel,
   ArtifactsPanel,

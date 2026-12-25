@@ -71,7 +71,7 @@ const TAB_LABELS = {
   workspace: 'Workspace knowledge base',
   artifacts: 'Artifact library (HTML, SVG, diagrams, code)',
   errorlog: 'Error log',
-  connectivity: 'Connectivity (local Wi-Fi + cloud relay)',
+  connectivity: 'Devices (account, sync, phones)',
 };
 
 // Navigable but not pinnable: Settings is a standalone button, not a nav tab.

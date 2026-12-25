@@ -1,0 +1,380 @@
+/* ═══════════════════════════════════════════════════════════════
+   Devices - the account, its devices, sync, and phones
+   ═══════════════════════════════════════════════════════════════ */
+
+.dv-screen { height: 100%; overflow-y: auto; }
+
+.dv-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px 20px 40px;
+}
+
+.dv-column > div:empty { display: none; }
+#dv-main { display: flex; flex-direction: column; gap: 16px; }
+
+.dv-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.dv-card > p { margin: 0; padding: 12px 18px; font-size: var(--font-sm); line-height: 1.5; color: var(--text-secondary); }
+
+.dv-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 18px;
+}
+
+.dv-card-head h3 { margin: 0; font-size: var(--font-base); font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; }
+
+.dv-intro { padding: 24px 18px 8px; }
+.dv-intro h2 { margin: 0 0 8px; font-size: var(--font-lg); font-weight: 600; color: var(--text-primary); }
+.dv-intro p { margin: 0 0 8px; max-width: 60ch; font-size: var(--font-sm); line-height: 1.55; color: var(--text-secondary); }
+.dv-dim, .dv-intro .dv-dim, .dv-card > .dv-dim { font-size: var(--font-xs); line-height: 1.45; color: var(--text-muted); }
+.dv-pad { margin: 0; padding: 0 18px 12px; }
+
+.dv-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 18px;
+  border-top: 1px solid var(--border-color);
+}
+
+.dv-row-text { flex: 1; min-width: 0; font-size: var(--font-sm); color: var(--text-primary); }
+.dv-row-text > div { overflow: hidden; text-overflow: ellipsis; }
+.dv-ask { background: color-mix(in srgb, var(--warning) 8%, transparent); }
+
+.dv-dot { display: inline-block; flex-shrink: 0; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--text-muted); }
+.dv-row > .dv-dot { margin-right: 0; }
+.dv-dot.on { background: var(--success); }
+
+.dv-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 18px 18px; }
+.dv-others { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 4px 18px 18px; }
+.dv-others:empty { display: none; }
+
+.dv-btn {
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.dv-btn:hover { background: var(--bg-hover); }
+.dv-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--ct-bg, var(--bg-primary)); }
+.dv-btn.primary:hover { background: var(--accent-hover); }
+.dv-btn.danger { color: var(--danger); }
+.dv-btn.danger:hover { border-color: var(--danger); }
+.dv-btn:disabled { opacity: 0.5; cursor: default; }
+
+.dv-link { padding: 4px 0; border: none; background: none; color: var(--text-secondary); font: inherit; font-size: var(--font-xs); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.dv-link:hover { color: var(--text-primary); }
+.dv-btn:focus-visible, .dv-link:focus-visible, .dv-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.dv-form { padding: 8px 18px 14px; }
+.dv-form label { display: block; margin-bottom: 8px; font-size: var(--font-xs); line-height: 1.45; color: var(--text-secondary); }
+.dv-field { display: flex; gap: 8px; }
+
+.dv-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-sm);
+}
+
+.dv-field input:focus { outline: none; border-color: var(--accent); }
+.dv-field input.dv-mono { font-family: 'Cascadia Code', Consolas, monospace; text-transform: uppercase; }
+.dv-field input.dv-mono::placeholder { text-transform: none; }
+
+.dv-error, .dv-card > .dv-error { margin: 0; padding: 0 18px 12px; font-size: var(--font-xs); color: var(--danger); }
+
+.dv-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 18px;
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.dv-key {
+  display: block;
+  margin: 0 18px 10px;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: var(--font-base);
+  text-align: center;
+  user-select: all;
+}
+
+.dv-add { display: flex; gap: 20px; padding: 14px 18px; border-top: 1px solid var(--border-color); }
+.dv-add p { margin: 0 0 10px; font-size: var(--font-sm); line-height: 1.5; color: var(--text-secondary); }
+.dv-add strong { font-weight: 600; color: var(--text-primary); }
+.dv-add .dv-actions { padding: 0; }
+/* A camera needs the light border whatever the theme. */
+.dv-qr { flex-shrink: 0; width: 180px; height: 180px; border-radius: var(--radius-sm); }
+.dv-qr.hidden { display: none; }
+
+.dv-problems { padding: 10px 18px 14px; border-top: 1px solid var(--border-color); font-size: var(--font-xs); color: var(--text-secondary); }
+.dv-problems ul { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.dv-problems strong { font-weight: 500; color: var(--text-primary); }
+.dv-history { max-height: 420px; overflow-y: auto; border-top: 1px solid var(--border-color); }
+.dv-history > .dv-row:first-child { border-top: none; }
+
+.dv-more { padding-top: 4px; }
+.dv-more > summary { padding: 8px 4px; font-size: var(--font-sm); font-weight: 600; color: var(--text-secondary); cursor: pointer; }
+.dv-more > summary:hover { color: var(--text-primary); }
+
+@media (max-width: 720px) {
+  .dv-add { flex-direction: column; }
+  .dv-row { flex-wrap: wrap; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════
+   Devices → claude.ai — conversations currently shared
+   ═══════════════════════════════════════════════════════════════ */
+
+.crp-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px 0 4px;
+}
+
+.crp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.crp-title {
+  font-size: var(--font-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.crp-subtitle {
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+.crp-open-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+  text-decoration: none;
+  padding: 6px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.crp-open-link:hover {
+  color: var(--accent-color);
+  border-color: var(--accent-color);
+}
+
+.crp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.crp-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+}
+
+/* Same three states the service reports: idle, working, waiting on the user. */
+.crp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--text-muted);
+}
+
+.crp-dot.running { background: var(--success); }
+.crp-dot.action { background: var(--warning); }
+
+.crp-row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.crp-row-title {
+  font-size: var(--font-sm);
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crp-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-2xs);
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.crp-sep { opacity: 0.5; }
+
+.crp-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.crp-row-btn {
+  background: none;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--font-2xs);
+  padding: 5px 10px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.crp-row-btn:hover {
+  color: var(--accent-color);
+  border-color: var(--accent-color);
+}
+
+.crp-row-btn.danger:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.crp-row-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.crp-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius);
+}
+
+.crp-empty-hint {
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  margin-top: 6px;
+  line-height: 1.5;
+}
+
+/* ── Devices → claude.ai: sessions on claude.ai/code ──
+   Cards come from terminal/cloudSessions.js and share the resume dialog's
+   styling (projects.css); what is here is the grouping by repository. */
+.crp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-color);
+}
+
+.crp-cloud-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cloud-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+}
+
+.cloud-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 8px;
+}
+
+.cloud-group-repo {
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  font-family: 'Cascadia Code', monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloud-group-target {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.cloud-group-project {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--font-xs);
+  padding: 3px 6px;
+}
+
+.cloud-group-clone {
+  margin-left: auto;
+  flex-shrink: 0;
+}

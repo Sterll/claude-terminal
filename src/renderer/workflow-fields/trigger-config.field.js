@@ -371,31 +371,23 @@ function renderChatMessageSection(props, esc) {
 </div>`;
 }
 
-async function _getCloudSettings() {
+/** The account's own webhook address, or null when signed out. */
+async function _hookBase() {
   try {
-    const os = window.electron_nodeModules?.os;
-    const path = window.electron_nodeModules?.path;
-    if (!os || !path) return {};
-    const { fileExists, fsp } = require('../utils/fs-async');
-    const settingsPath = path.join(os.homedir(), '.claude-terminal', 'settings.json');
-    if (!(await fileExists(settingsPath))) return {};
-    return JSON.parse(await fsp.readFile(settingsPath, 'utf8'));
-  } catch { return {}; }
-}
-
-async function _buildWebhookUrl(workflowId) {
-  const settings = await _getCloudSettings();
-  const cloudUrl = (settings.cloudServerUrl || '').replace(/\/$/, '');
-  if (!cloudUrl || !workflowId) return '';
-  return `${cloudUrl}/api/webhook/${workflowId}`;
+    const cloud = window.electron_api?.cloud;
+    const state = await cloud.getState();
+    if (!state.ok || state.result.phase !== 'ready') return null;
+    if (state.result.details) return state.result.details.hookUrl;
+    const fresh = await cloud.refresh();
+    return fresh.ok ? fresh.result.hookUrl : null;
+  } catch { return null; }
 }
 
 async function _renderWebhookSection(workflowId, esc) {
-  const settings = await _getCloudSettings();
-  const cloudUrl = (settings.cloudServerUrl || '').replace(/\/$/, '');
-  const webhookUrl = await _buildWebhookUrl(workflowId);
+  const base = await _hookBase();
+  const webhookUrl = base && workflowId ? `${base}/${encodeURIComponent(workflowId)}` : '';
   let noCloudHtml = '';
-  if (!cloudUrl) {
+  if (!base) {
     noCloudHtml = `<span class="wf-field-hint wf-webhook-no-cloud">${t('workflow.webhook.noCloud')}</span>`;
   } else if (!workflowId) {
     noCloudHtml = `<span class="wf-field-hint wf-webhook-no-cloud">${t('workflow.webhook.saveForUrl')}</span>`;

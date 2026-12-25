@@ -2,7 +2,7 @@
 const { t } = require('../../i18n');
 const { escapeHtml } = require('../../utils');
 
-function collectIncidents(workflows, runs, triggers, conflicts) {
+function collectIncidents(workflows, runs, triggers) {
   const definitions = new Map(workflows.map(wf => [wf.id, wf]));
   const incidents = triggers.filter(item => item.status === 'error').map(item => ({ ...item, kind: 'trigger' }));
   const seen = new Set();
@@ -14,7 +14,6 @@ function collectIncidents(workflows, runs, triggers, conflicts) {
       incidents.push({ kind: 'run', workflowId: run.workflowId, runId: run.id, name: definitions.get(run.workflowId).name, error: run.error });
     }
   }
-  for (const conflict of conflicts) incidents.push({ kind: 'sync', name: conflict.entityType });
   return incidents;
 }
 function mount(host) {
@@ -26,25 +25,23 @@ function mount(host) {
     if (busy) { again = true; return; }
     busy = true;
     try {
-      const [definitions, history, triggers, conflicts] = await Promise.all([
-        api.workflow.list(), api.workflow.getRecentRuns(200), api.workflow.getTriggerStatuses(), api.cloud?.getConflicts?.() || [],
+      const [definitions, history, triggers] = await Promise.all([
+        api.workflow.list(), api.workflow.getRecentRuns(200), api.workflow.getTriggerStatuses(),
       ]);
       if (disposed) return;
       if (!definitions.success || !history.success) throw new Error(definitions.error || history.error);
-      const items = collectIncidents(definitions.workflows, history.runs, triggers, conflicts || []);
+      const items = collectIncidents(definitions.workflows, history.runs, triggers);
       host.hidden = items.length === 0;
       host.innerHTML = `<h3>${escapeHtml(t('controlTower.incidentsTitle', { count: items.length }))}</h3>` + items.map((item, index) => `
         <div class="ct-incident">
-          <div><strong>${escapeHtml(item.name || item.workflowId)}</strong><span>${escapeHtml(t({ trigger: 'controlTower.incident_trigger', run: 'controlTower.incident_run', sync: 'controlTower.incident_sync' }[item.kind]))}${item.projectId ? ' · ' + escapeHtml(item.projectId) : ''}</span>
+          <div><strong>${escapeHtml(item.name || item.workflowId)}</strong><span>${escapeHtml(t({ trigger: 'controlTower.incident_trigger', run: 'controlTower.incident_run' }[item.kind]))}${item.projectId ? ' · ' + escapeHtml(item.projectId) : ''}</span>
           ${item.error ? `<p>${escapeHtml(item.error)}</p>` : ''}</div>
           <div class="ct-incident-actions"><button data-open="${index}" class="ct-spawn-btn">${escapeHtml(t('controlTower.incidentOpen'))}</button>
           ${item.kind === 'trigger' ? `<button data-retry="${index}" class="ct-spawn-btn">${escapeHtml(t('controlTower.incidentRetry'))}</button>` : ''}</div>
         </div>`).join('');
       host.querySelectorAll('[data-open]').forEach(button => button.onclick = () => {
         const item = items[Number(button.dataset.open)];
-        if (item.kind === 'sync') {
-          require('../panels/ConnectivityPanel').openCloudConflicts();
-        } else require('../panels/WorkflowPanel').openIncident(item.workflowId, item.runId);
+        require('../panels/WorkflowPanel').openIncident(item.workflowId, item.runId);
       });
       host.querySelectorAll('[data-retry]').forEach(button => button.onclick = async () => {
         button.disabled = true;
@@ -63,7 +60,7 @@ function mount(host) {
       host.querySelector('button').onclick = refresh;
     } finally { busy = false; if (again) { again = false; refresh(); } }
   }
-  for (const subscribe of [api.workflow?.onTriggerStatus, api.workflow?.onRunEnd, api.workflow?.onRunStart, api.workflow?.onListUpdated, api.cloud?.onSyncConflict, api.cloud?.onSyncStatus]) {
+  for (const subscribe of [api.workflow?.onTriggerStatus, api.workflow?.onRunEnd, api.workflow?.onRunStart, api.workflow?.onListUpdated]) {
     if (subscribe) unsubs.push(subscribe(refresh));
   }
   refresh();

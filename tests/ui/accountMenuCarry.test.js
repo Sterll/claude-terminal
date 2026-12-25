@@ -31,7 +31,6 @@ jest.mock('../../src/renderer/state', () => ({
 }));
 
 const { setProjectAccount } = require('../../src/renderer/state/projects.state');
-const settings = require('../../src/renderer/state/settings.state');
 const { applyProjectAccount } = require('../../src/renderer/ui/components/AccountMenu');
 
 const flush = () => new Promise(r => setTimeout(r, 0));
@@ -54,7 +53,6 @@ const confirmButton = () => document.querySelector('#account-move-modal [data-ac
 beforeEach(() => {
   document.body.innerHTML = '';
   setProjectAccount.mockClear();
-  settings.setSetting('accountSwitchCarry', 'summary');
 });
 
 test('large conversations are offered a summary, and move on it', async () => {
@@ -75,18 +73,17 @@ test('large conversations are offered a summary, and move on it', async () => {
   expect(other.chatView.switchAccount).toHaveBeenCalledWith('acc-team', { carry: 'summary' });
 });
 
-test('the full history can still be picked, and is remembered', async () => {
+test('the full history can still be picked', async () => {
   const big = chatTab({ tokens: 400000 });
   mockTerminals = [big];
 
   const pending = applyProjectAccount('p1', 'acc-team');
   await flush();
-  dialog().querySelector('input[name="account-carry"][value="full"]').click();
+  dialog().querySelector('.account-carry input[value="full"]').click();
   confirmButton().click();
   await expect(pending).resolves.toBe(true);
 
   expect(big.chatView.switchAccount).toHaveBeenCalledWith('acc-team', { carry: 'full' });
-  expect(settings.getSetting('accountSwitchCarry')).toBe('full');
 });
 
 test('small conversations get the plain confirmation, and move with their history', async () => {

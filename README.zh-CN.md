@@ -405,17 +405,14 @@ npm install
 - **12 种触发器类型**：手动、cron、hook、webhook、工作流之上、聊天消息、文件变更、git 事件、打开项目、终端退出码、Claude 会话开始、Claude 会话结束
 - 提供 MCP 工具，可从 Claude Code 完整操控工作流
 
-### 连接性（远程与云端）
-- 统一的**连接性**标签页，把本地远程访问和云同步合并到一处
-- 自建的 Docker 中继服务器，用于远程访问项目
-- 项目上传与自动同步，带文件监视和冲突解决
-- **按实体的同步开关**：精确选择要同步的内容（项目、设置、技能、智能体、MCP 配置、快捷键、记忆、hooks、归档）
-- **从云端恢复会话**：从另一台机器接着做任意会话
-- **跨机器通知**：云端会话结束时在你的桌面收到提醒
-- 在云端运行的无界面 Claude 会话
-- diff 弹窗，用于比较本地与云端文件
-- 用户资料与会话管理
-- 自动化安装脚本，包含 Docker、反向代理和 SSL 配置
+### 设备（账户、同步、手机）
+- “设备”页面中的**一个账户**：每台电脑在浏览器中登录一次，之后用一个链接或二维码添加下一台电脑或手机
+- **自有服务器免费**：在 Linux 机器上运行一条安装命令，含 HTTPS，之后自动更新。参见 [`cloud/docs/README.md`](cloud/docs/README.md)
+- **端到端加密**：密钥只在您的设备上，服务器只保存和转发它无法读取的内容。设备全部丢失时，可用恢复密钥打开账户
+- **同步**项目、设置、技能、代理、`CLAUDE.md`、知识库、工作区、上下文包、提示词、MCP 服务器和时间记录，逐项进行，两台电脑上的修改互不冲突。同步替换或删除的内容 30 天内可还原
+- 属于某台机器的内容留在本机：文件夹路径、shell、端口、hooks、权限、Claude 账户、数据库密钥、MCP 变量和请求头。其他电脑上的项目会等您克隆或选择文件夹
+- **随时随地使用手机**：查看会话、回复、批准。移除的设备立即断开
+- **工作流 webhook**：每个账户都有自己的地址
 
 ### 远程 SSH 项目
 - 通过 SSH 打开位于另一台机器上的项目，类似 IntelliJ Gateway：应用仍是界面，而终端、Claude 聊天、git 和文件都在主机上运行
@@ -425,7 +422,7 @@ npm install
 - Claude Code 在主机上运行（需要在主机上安装，未安装时应用会提示），会话历史从主机读取
 - Git 面板、仪表板、文件浏览器、文件界面、文件标签页和差异对比都在主机上工作。VS Code、Cursor 和 Windsurf 通过其 Remote-SSH 扩展打开远程文件
 - 主机上不安装任何东西：没有代理，没有守护进程，每个连接只需一个 `sh` 会话
-- 仅在本地才有意义的功能（项目类型仪表板、并行任务、在本机运行的工作流节点、账户绑定、云端上传、在资源管理器中打开）会显示为禁用，并以提示说明原因
+- 仅在本地才有意义的功能（项目类型仪表板、并行任务、在本机运行的工作流节点、账户绑定、在资源管理器中打开）会显示为禁用，并以提示说明原因
 
 ### 数据库面板
 - 多驱动支持：SQLite、MySQL、MariaDB、PostgreSQL、MongoDB
@@ -483,7 +480,7 @@ npm install
 
 ### 远程控制（自建 PWA）
 - 移动端 PWA，可从手机或浏览器操控，由应用自身提供服务
-- 云中继，用于在本地网络之外访问（通过自建服务器）
+- 有账户可在任何地方使用，没有账户可在同一 Wi-Fi 下使用
 - 实时会话监控、聊天交互和项目切换
 - 6 位 PIN 码认证，配二维码
 - 已完整翻译，自带 content-security-policy，且对话记录能撑过不止一轮
@@ -636,7 +633,7 @@ claude-terminal/
 │   │   │   ├── github.ipc.js        #   OAuth device flow、PR、CI 运行
 │   │   │   └── ...                  #   terminal、dialog、workflow、remote、database、
 │   │   │                            #   accounts、knowledge、artifacts、workspace、
-│   │   │                            #   parallel、cloud-*、errorLog、voice、chrome……
+│   │   │                            #   parallel、cloud、errorLog、voice、chrome……
 │   │   ├── services/                # 35 个服务
 │   │   │   ├── ChatService.js       #   Claude Agent SDK 桥接
 │   │   │   ├── TerminalService.js   #   node-pty，自适应输出批处理
@@ -698,7 +695,7 @@ claude-terminal/
 └── website/                         # 官网首页、更新日志、法律声明
 ```
 
-> `cloud/`（中继）和 `hub-worker/`（一个 Cloudflare Worker）是独立的包，各自带
+> `cloud/`（账户服务器）和 `hub-worker/`（一个 Cloudflare Worker）是独立的包，各自带
 > `package.json`。两者都不会被打包进桌面应用。
 
 ### 边界

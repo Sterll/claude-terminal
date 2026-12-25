@@ -35,7 +35,7 @@ function registerRemoteHandlers() {
     }
   });
 
-  // Manually start the server (coexists with cloud relay)
+  // Manually start the server (phones of the account do not need it)
   ipcMain.handle('remote:start-server', async () => {
     try {
       sendFeaturePing('remote:connect');

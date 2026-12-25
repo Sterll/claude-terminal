@@ -25,7 +25,7 @@ const EXPORTS = [
   '_selectModel', '_selectEffort', '_currentModel', '_currentEffort',
   'escHtml', 'renderMarkdown', 'syntaxHighlight', 'gitPull', 'onGitResult',
   'renderProjectsList',
-  '_handleHeadlessEvent', '_cleanupHeadlessSession', '_findToolMessage',
+  '_findToolMessage', '_onComputers', '_start',
 ];
 
 // jsdom hands the whole test file one document and one window, so every load
@@ -51,7 +51,9 @@ function loadPwa({ token = null } = {}) {
   _recordListeners(document);
   _recordListeners(window);
 
-  // jsdom ships neither of these and the PWA calls both on startup.
+  // jsdom ships none of these and the PWA uses them on startup.
+  global.TextEncoder = global.TextEncoder || require('util').TextEncoder;
+  global.TextDecoder = global.TextDecoder || require('util').TextDecoder;
   window.matchMedia = window.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {} }));
   window.fetch = () => Promise.reject(new Error('offline in tests'));
   global.fetch = window.fetch;
@@ -70,6 +72,7 @@ function loadPwa({ token = null } = {}) {
 
   const sources = [
     fs.readFileSync(path.join(PWA_DIR, 'i18n.js'), 'utf8'),
+    fs.readFileSync(path.join(PWA_DIR, 'link.js'), 'utf8'),
     fs.readFileSync(path.join(PWA_DIR, 'app.js'), 'utf8'),
     `return { ${EXPORTS.join(', ')} };`,
   ].join('\n');

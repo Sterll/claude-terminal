@@ -3,12 +3,12 @@
  * PWA with network-first strategy for automatic cache-busting on deploy.
  */
 
-const CACHE_NAME = 'ct-remote-v12';
+const CACHE_NAME = 'ct-remote-v13';
 // '/' and '/index.html' are distinct cache entries and the fetch handler can be
 // asked for either, so both are precached. Without the icons a cold offline
 // start rendered the shell with broken images.
 const STATIC_ASSETS = [
-  '/', '/index.html', '/app.js', '/i18n.js', '/style.css', '/manifest.json',
+  '/', '/index.html', '/app.js', '/link.js', '/i18n.js', '/style.css', '/manifest.json',
   '/icon-192.png', '/icon.png',
 ];
 
@@ -34,7 +34,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
   // Don't cache WebSocket upgrades or API requests
-  if (url.pathname.startsWith('/ws') || url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/ws') || url.pathname.startsWith('/v2/') || url.pathname === '/health') return;
 
   // Network-first: always try fresh version, fall back to cache offline
   event.respondWith(
@@ -71,7 +71,7 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-// Future: handle push events from cloud relay
+// Future: handle push events from the account server
 self.addEventListener('push', (event) => {
   if (!event.data) return;
   try {

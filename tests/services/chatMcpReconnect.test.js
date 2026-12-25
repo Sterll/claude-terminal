@@ -121,8 +121,6 @@ describe('ChatService.reconnectMcpServers', () => {
 
   test('refuses without a live local session', async () => {
     await expect(chatService.reconnectMcpServers('chat-none')).rejects.toThrow('No live session');
-    startSession(fakeQueryStream({}), { isCloud: true });
-    await expect(chatService.reconnectMcpServers(SESSION)).rejects.toThrow('No live session');
   });
 });
 

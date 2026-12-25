@@ -431,6 +431,7 @@ function bootstrapApp() {
       try { require('./src/main/services/SshHostService').onResume(); } catch (e) {
         console.warn('[SSH] resume retry failed:', e.message);
       }
+      require('./src/main/ipc/cloud.ipc').resumeCloud();
     });
 
     initializeApp();

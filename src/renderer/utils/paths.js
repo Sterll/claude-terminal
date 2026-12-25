@@ -17,6 +17,7 @@ const settingsFile = path.join(dataDir, 'settings.json');
 const legacyMcpsFile = path.join(dataDir, 'mcps.json');
 const archivesDir = path.join(dataDir, 'archives'); // Legacy, kept for migration
 const timeTrackingFile = path.join(dataDir, 'timetracking.json');
+const timeDevicesFile = path.join(dataDir, 'time-devices.json');
 const timeTrackingDir = path.join(dataDir, 'timetracking');
 const sessionRecapsDir = path.join(dataDir, 'session-recaps');
 const contextPacksFile = path.join(dataDir, 'context-packs.json');
@@ -65,6 +66,7 @@ module.exports = {
   legacyMcpsFile,
   archivesDir,
   timeTrackingFile,
+  timeDevicesFile,
   timeTrackingDir,
   sessionRecapsDir,
   contextPacksFile,

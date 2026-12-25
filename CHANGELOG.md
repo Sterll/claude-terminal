@@ -2,6 +2,27 @@
 
 All notable changes to Claude Terminal are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Devices**: one account for all your computers and phones. Sign in once in your browser, add the next device with a single link or QR code, remove one and it is cut off at once
+- **Sync**: end-to-end encrypted. Your devices hold the key and the server cannot read anything. A recovery key opens the account if you lose them all
+- **Sync**: what a sync replaced or deleted can be restored for 30 days, and a large disappearance asks before it is deleted everywhere
+- **Projects**: a project of another computer waits until you clone it or choose its folder, instead of arriving with a path that does not exist
+- **Time tracking**: hours worked on your computers add up
+
+### Changed
+- **Devices** replaces Connectivity and its three tabs. A phone on the same Wi-Fi still works without an account
+- **Server**: rewritten as an account server, with one install command, HTTPS included. Existing servers update by themselves, but start with no account: run the install command again on the server, update the app, then sign in once on each device
+- **Workflows**: the webhook address shown in the trigger is now the one that works. Copy it again from the workflow
+
+### Removed
+- **Cloud**: Claude sessions running on the server, project uploads, API keys, the admin interface and the per-item sync checkboxes. Remote SSH projects and claude.ai/code cover working on another machine
+
+### Fixed
+- **Sync**: a deleted project no longer comes back, renaming twice no longer raises a conflict, and paths, hooks and ports of one computer no longer reach another
+- **Security**: cloning a project on the server left the GitHub token in its git configuration, and a persistent Wi-Fi PIN was sent to the relay
+
 ## [1.4.5] - 2026-12-22
 
 ### Added

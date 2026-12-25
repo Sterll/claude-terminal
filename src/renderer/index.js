@@ -37,11 +37,8 @@ state.skillsAgentsState.subscribe(() => {
   window._skillsAgentsState = state.skillsAgentsState.get();
 });
 
-// ── Register cloud listeners at module load ──
-// These wire up IPC listeners for cloud project updates.
-// Must run once when the module is first required.
+// ── Register IPC listeners at module load, once ──
 const _api = window.electron_api;
-_registerCloudListeners(_api);
 _registerMcpProjectListeners(_api);
 
 // Warm the model catalog once at startup. Every picker (chat footer, project
@@ -58,7 +55,7 @@ if (_api?.chat?.modelCatalog) {
 _registerBackgroundTaskListeners(_api);
 _registerOrphanReaperListener(_api);
 
-// ── Cloud event handlers ──────────────────────────────────────────────────
+// ── Event handlers ──────────────────────────────────────────────────
 
 function _registerBackgroundTaskListeners(api) {
   const store = require('./state/backgroundTasks.state');
@@ -98,30 +95,6 @@ function _registerOrphanReaperListener(api) {
     const key = count === 1 ? 'orphanReaper.toastOne' : 'orphanReaper.toastMany';
     Toast.show(i18n.t(key, params), 'warning', 8000);
   });
-}
-
-function _registerCloudListeners(api) {
-  if (!api?.cloud) return;
-
-  const Toast = require('./ui/components/Toast');
-
-  // Notify when a cloud project is updated (e.g. by a headless session)
-  if (api.cloud.onProjectUpdated) {
-    api.cloud.onProjectUpdated((msg) => {
-      if (msg?.projectName) {
-        Toast.show(`Cloud: ${msg.projectName} updated`, 'info', 3000);
-      }
-    });
-  }
-
-  // Reload projects from disk after cloud sync merges new data
-  if (api.cloud.onProjectsReloaded) {
-    api.cloud.onProjectsReloaded(async () => {
-      const { loadProjects, checkMissingPaths } = require('./state/projects.state');
-      await loadProjects();
-      await checkMissingPaths();
-    });
-  }
 }
 
 // ── MCP project event handlers ───────────────────────────────────────────────

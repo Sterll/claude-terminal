@@ -408,19 +408,14 @@ npm install
 - **12 tipos de gatilho**: manual, cron, hook, webhook, on-workflow, mensagem no chat, alteração de arquivo, evento git, projeto aberto, código de saída do terminal, início de sessão do Claude, fim de sessão do Claude
 - Ferramentas MCP para controle completo dos workflows a partir do Claude Code
 
-### Conectividade (remoto e nuvem)
-- Os segredos de bancos de dados ficam no chaveiro do sistema. Variáveis de ambiente e cabeçalhos de autorização do MCP permanecem locais em cada máquina durante a sincronização.
-- Importações e clones recusam projetos existentes, preparam o conteúdo em diretórios temporários e aplicam limites na extração de arquivos compactados.
-- **Aba Conectividade** unificada, reunindo acesso remoto local e sincronização em nuvem em um só lugar
-- Servidor relay Docker auto-hospedado para acesso remoto aos projetos
-- Upload de projetos e sincronização automática com monitor de arquivos e resolução de conflitos
-- **Sincronização por entidade**: escolha exatamente quais dados são sincronizados (projetos, configurações, skills, agentes, configurações MCP, atalhos, memória, hooks, arquivos)
-- **Retomada de sessão pela nuvem**: continue qualquer sessão a partir de outra máquina
-- **Notificações entre máquinas**: seja notificado no seu desktop quando uma sessão na nuvem terminar
-- Sessões headless do Claude rodando em uma instância de nuvem pessoal (um usuário por contêiner e volumes dedicados); desative `CLOUD_ENABLED` para um relay/sincronização multiusuário sem execução de agentes
-- Modal de diff para comparar arquivos locais com os da nuvem
-- Perfis de usuário e gerenciamento de sessões
-- Script de instalação automatizado com Docker, proxy reverso e configuração de SSL
+### Dispositivos (conta, sincronização, celular)
+- **Uma única conta** na tela Dispositivos: entre uma vez por computador, no navegador, e adicione o próximo ou um celular com um único link ou QR code
+- **Grátis no seu próprio servidor**: um comando de instalação em uma máquina Linux, com HTTPS incluído, e depois atualizações automáticas. Veja [`cloud/docs/README.md`](cloud/docs/README.md)
+- **Criptografia de ponta a ponta**: seus dispositivos têm a chave, o servidor guarda e repassa o que não consegue ler. Uma chave de recuperação abre a conta se você perder todos
+- **Sincronização** de projetos, configurações, skills, agentes, `CLAUDE.md`, conhecimento, workspaces, pacotes de contexto, prompts, servidores MCP e tempo, item por item: duas edições em dois computadores não se chocam. O que uma sincronização substituiu ou excluiu pode ser restaurado por 30 dias
+- O que pertence a uma máquina fica nela: caminhos de pastas, shell, portas, hooks, permissões, contas do Claude, segredos de bancos de dados, variáveis e cabeçalhos MCP. Um projeto de outro computador espera até você cloná-lo ou escolher a pasta
+- **Seu celular de qualquer lugar**: acompanhe suas sessões, responda e aprove. Um dispositivo removido é desconectado na hora
+- **Webhooks de workflow**: cada conta tem seu próprio endereço
 
 ### Projetos remotos SSH
 - Abra um projeto que fica em outra máquina via SSH, no estilo do IntelliJ Gateway: o aplicativo continua sendo a interface, enquanto terminais, chat do Claude, git e arquivos rodam no host
@@ -430,7 +425,7 @@ npm install
 - O Claude Code roda no host (precisa estar instalado lá, e o aplicativo avisa quando não está), e o histórico de sessões é lido do host
 - O painel Git, o dashboard, o explorador de arquivos, a tela Arquivos, as abas de arquivos e os diffs funcionam no host. VS Code, Cursor e Windsurf abrem os arquivos remotos pela extensão Remote-SSH
 - Nada é instalado no host: nenhum agente, nenhum daemon, apenas uma sessão `sh` por conexão
-- Recursos que só fazem sentido localmente (dashboards por tipo de projeto, tarefas paralelas, nós de workflow que rodam nesta máquina, vínculo de conta, envio para a nuvem, Abrir no Explorer) aparecem desativados, com o motivo como dica
+- Recursos que só fazem sentido localmente (dashboards por tipo de projeto, tarefas paralelas, nós de workflow que rodam nesta máquina, vínculo de conta, Abrir no Explorer) aparecem desativados, com o motivo como dica
 
 ### Painel de banco de dados
 - Suporte a vários drivers: SQLite, MySQL, MariaDB, PostgreSQL, MongoDB
@@ -488,7 +483,7 @@ Um `database-mcp-server.js` especializado também é distribuído para uso exclu
 
 ### Controle remoto (PWA auto-hospedado)
 - PWA móvel para controle remoto pelo celular ou navegador, servido pelo próprio app
-- Relay em nuvem para acesso fora da sua rede local (via servidor auto-hospedado)
+- De qualquer lugar com uma conta, ou no mesmo Wi-Fi sem conta
 - Monitoramento de sessões em tempo real, interação com o chat e troca de projeto
 - Autenticação por PIN de 6 dígitos com QR code
 - Totalmente traduzido, com sua própria content-security-policy, e a transcrição sobrevive a mais de um turno
@@ -642,7 +637,7 @@ claude-terminal/
 │   │   │   ├── github.ipc.js        #   OAuth device flow, PRs, CI runs
 │   │   │   └── ...                  #   terminal, dialog, workflow, remote, database,
 │   │   │                            #   accounts, knowledge, artifacts, workspace,
-│   │   │                            #   parallel, cloud-*, errorLog, voice, chrome...
+│   │   │                            #   parallel, cloud, errorLog, voice, chrome...
 │   │   ├── services/                # 35 services
 │   │   │   ├── ChatService.js       #   Claude Agent SDK bridge
 │   │   │   ├── TerminalService.js   #   node-pty, adaptive output batching
@@ -704,7 +699,7 @@ claude-terminal/
 └── website/                         # Landing page, changelog, legal
 ```
 
-> `cloud/` (o relay) e `hub-worker/` (um Cloudflare Worker) são pacotes separados,
+> `cloud/` (o servidor de conta) e `hub-worker/` (um Cloudflare Worker) são pacotes separados,
 > com seus próprios `package.json`. Nenhum dos dois é incluído no app desktop.
 
 ### Fronteiras

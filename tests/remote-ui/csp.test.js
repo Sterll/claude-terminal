@@ -38,10 +38,10 @@ describe('the document policy', () => {
   });
 
   test('it still permits what the app genuinely needs', () => {
-    // Attached images arrive as data: URLs; relay mode talks to a user-supplied
-    // cloud origin; the service worker and manifest are same-origin.
+    // Attached images arrive as data: URLs; the sockets are to the same host; the
+    // service worker and manifest are same-origin.
     expect(metaPolicy['img-src']).toContain('data:');
-    expect(metaPolicy['connect-src']).toEqual(expect.arrayContaining(['wss:', 'https:']));
+    expect(metaPolicy['connect-src']).toEqual(expect.arrayContaining(['ws:', 'wss:']));
     expect(metaPolicy['worker-src']).toEqual(["'self'"]);
   });
 });
