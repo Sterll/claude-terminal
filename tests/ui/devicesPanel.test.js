@@ -4,6 +4,10 @@ jest.mock('../../src/renderer/ui/components/Toast', () => ({ show: jest.fn() }))
 jest.mock('../../src/renderer/utils/clipboard', () => ({ copyText: jest.fn(async () => true) }));
 jest.mock('../../src/renderer/ui/panels/RemotePanel', () => ({ buildHtml: () => '', setupHandlers: jest.fn(), onActivate: jest.fn(), onDeactivate: jest.fn() }));
 jest.mock('../../src/renderer/ui/panels/ClaudeRemotePanel', () => ({ buildHtml: () => '<div id="crp-cloud-section"></div>', setupHandlers: jest.fn(), refresh: jest.fn(), refreshCloudSessions: jest.fn() }));
+let mockComputers = [], mockAsk;
+jest.mock('../../src/renderer/services/peers/peers', () => ({ list: () => mockComputers, subscribe: () => () => {}, isWaiting: tab => tab.column === 'you' && tab.reason !== 'result', request: (...args) => mockAsk(...args) }));
+jest.mock('../../src/renderer/ui/components/PeerConversation', () => ({ openPeerConversation: jest.fn(() => ({ close: jest.fn() })), errorText: err => err.code, stateText: tab => tab.column }));
+const { openPeerConversation } = require('../../src/renderer/ui/components/PeerConversation');
 const QRCode = require('qrcode');
 const { showConfirm } = require('../../src/renderer/ui/components/Modal');
 const Toast = require('../../src/renderer/ui/components/Toast');
@@ -28,7 +32,7 @@ async function open(state) {
     getState: jest.fn(async () => ok(state)), refresh: jest.fn(async () => ok({})), getProjectsElsewhere: jest.fn(async () => ok([])),
     onChanged: jest.fn(callback => { push = callback; return () => {}; }), onApplied: jest.fn(() => () => {}),
   };
-  for (const name of ['signIn', 'signInWithLink', 'enterRecoveryKey', 'cancelSignIn', 'getRecoveryKey', 'createDeviceLink', 'signOut', 'removeDevice', 'deleteAccount', 'manageBilling', 'setPaused', 'syncNow', 'settleDeletion', 'getHistory', 'restore', 'locateProject', 'cloneProject', 'hideProject']) cloud[name] = jest.fn(async () => ok());
+  for (const name of ['signIn', 'signInWithLink', 'enterRecoveryKey', 'cancelSignIn', 'getRecoveryKey', 'createDeviceLink', 'signOut', 'removeDevice', 'deleteAccount', 'manageBilling', 'setPaused', 'syncNow', 'settleDeletion', 'getHistory', 'restore', 'locateProject', 'cloneProject', 'hideProject', 'setDrivable']) cloud[name] = jest.fn(async () => ok());
   document.body.innerHTML = Panel.buildHtml({});
   Panel.setupHandlers({ api: { cloud, dialog: { openExternal: jest.fn() } }, settingsState: { get: () => ({}) } });
   await Panel.onActivate(); await flush();
@@ -161,4 +165,45 @@ test('the two folded sections, drawn once, follow a language that changes or loa
   await open(inside());
   const titles = [...document.querySelectorAll('summary')];
   expect(titles.map(title => title.dataset.i18n)).toEqual(['devices.wifi', 'devices.claude']);
+});
+
+describe('conversations of the other computers', () => {
+  const office = extra => ({ id: 'pc', name: 'Office', up: true, allowed: true, projects: [{ id: 'p1', name: 'Site' }], tabs: [{ tabId: 'a', name: '<i>Rest</i>', column: 'resting' }, { tabId: 'b', name: 'Result', column: 'you', reason: 'result' }, { tabId: 'c', name: 'Blocked', column: 'you', reason: 'permission' }], ...extra });
+  afterEach(() => { mockComputers = []; });
+
+  test('off until the user turns it on, and a refusal puts the switch back', async () => {
+    await open(inside());
+    const toggle = () => $('[data-dv-toggle="drive"]');
+    expect(toggle().checked).toBe(false);
+    cloud.setDrivable.mockResolvedValue({ ok: false, code: 'failed', error: 'x' });
+    toggle().click(); await flush();
+    expect(cloud.setDrivable).toHaveBeenCalledWith(true);
+    expect(toggle().checked).toBe(false);
+  });
+
+  test('those that wait on the user come first, and a click opens one', async () => {
+    mockComputers = [office()];
+    await open(inside());
+    const rows = [...document.querySelectorAll('.dv-conversation')];
+    expect(rows.map(row => row.dataset.tabId)).toEqual(['c', 'b', 'a']);
+    expect($('.dv-conversation i')).toBeNull();
+    rows[0].click();
+    expect(openPeerConversation).toHaveBeenCalledWith($('#dv-peer'), expect.objectContaining({ id: 'pc', tabId: 'c' }));
+    expect($('#dv-peer').hidden).toBe(false);
+  });
+
+  test('a new conversation asks for the project, then opens', async () => {
+    mockComputers = [office({ tabs: [] })]; mockAsk = jest.fn(async () => ({ tabId: 'new' }));
+    await open(inside());
+    await click('start');
+    $('[data-dv-form="start"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await flush();
+    expect(mockAsk).toHaveBeenCalledWith('pc', 'start', { projectId: 'p1', text: '' });
+    expect(openPeerConversation).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ tabId: 'new' }));
+  });
+
+  test('a computer that is off or closed offers nothing to click', async () => {
+    mockComputers = [office({ up: false }), office({ id: 'pc2', allowed: false, tabs: [] })];
+    await open(inside());
+    expect($('.dv-conversation')).toBeNull(); expect($('[data-dv="start"]')).toBeNull();
+  });
 });

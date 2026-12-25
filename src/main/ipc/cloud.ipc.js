@@ -14,6 +14,8 @@ const { createSources } = require('../utils/syncSources');
 const { createSyncService } = require('../services/SyncService');
 const { createCloudLink } = require('../services/CloudLink');
 const { createCloudAccount } = require('../services/CloudAccountService');
+const { createPeerLink } = require('../services/PeerLink');
+const { createPeerHost } = require('../services/PeerHost');
 const { sendFeaturePing } = require('../services/TelemetryService');
 
 // The server Claude Terminal runs for its users. Null until it is open: the
@@ -34,7 +36,10 @@ let account = null;
 let sources = null;
 let sync = null;
 let link = null;
+let peers = null; // this computer's side of the talk with the user's other computers
+let host = null; // what they may ask of it
 const applying = new Map(); // id -> { resolve, timer }
+const commands = new Map(); // id -> { resolve, reject, timer }
 
 function notify(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
@@ -53,6 +58,46 @@ function applySettings(values) {
     notify('cloud:apply-settings', { id, values });
   });
 }
+
+/** Something another computer asks of a tab. The renderer owns the tabs, so it does it and answers. */
+function commandTab(command) {
+  return new Promise((resolve, reject) => {
+    if (!mainWindow || mainWindow.isDestroyed()) { reject(Object.assign(new Error('The app has no window open there'), { code: 'no-window' })); return; }
+    const id = require('crypto').randomUUID();
+    const timer = setTimeout(() => { commands.delete(id); reject(Object.assign(new Error('The other computer is busy'), { code: 'timeout' })); }, APPLY_TIMEOUT_MS);
+    commands.set(id, { resolve, reject, timer });
+    notify('peer:command', { ...command, id });
+  });
+}
+
+function buildPeers() {
+  const chat = require('../services/ChatService');
+  // Lazily: claude.ipc is large, and most launches never need it from here.
+  const history = () => require('./claude.ipc');
+  host = createPeerHost({
+    chat,
+    readHistory: (...args) => history().loadSessionHistory(...args),
+    readToolOutput: (...args) => history().loadToolResultOutput(...args),
+    async projects() {
+      const stored = JSON.parse(await fs.promises.readFile(path.join(dataDir, 'projects.json'), 'utf8'));
+      return (stored.projects || []).map(({ id, name }) => ({ id, name }));
+    },
+    command: commandTab,
+    emit: (guest, ev, data) => peers.emit(guest, ev, data),
+    guests: () => peers.guests(),
+    isAllowed: () => account.state().phase === 'ready' && account.state().drivable,
+  });
+  peers = createPeerLink({
+    transmit: (to, payload) => link.sendPeer(to, payload),
+    onRequest: (guest, op, args) => host.request(guest, op, args),
+    onEvent: (deviceId, ev, data) => notify('peer:event', { deviceId, ev, data }),
+    onUp: deviceId => notify('peer:event', { deviceId, ev: 'up' }),
+    onDown: deviceId => notify('peer:event', { deviceId, ev: 'down' }),
+    onGone: guest => host.gone(guest),
+  });
+  host.start();
+}
+const computersOf = ({ online, devices }) => (online ? devices.filter(device => device.kind === 'desktop') : []);
 
 function build() {
   const knowledge = require('../services/KnowledgeService');
@@ -78,16 +123,19 @@ function build() {
     onPhone: (_phoneId, reply) => { Promise.resolve(remoteServer.greetPhone(reply)).catch(err => console.warn('[Cloud] Phone greeting failed:', err.message)); },
     onSync: () => sync.nudge(),
     onHook: (workflowId, payload) => { Promise.resolve(remoteServer.triggerWebhook(workflowId, payload)).catch(err => console.warn('[Cloud] Webhook failed:', err.message)); },
-    onState: ({ online }) => { remoteServer.setExternalTransport(online ? link : null); account.changed(); },
+    onPeer: (from, payload) => peers.receive(from, payload),
+    onState: ({ online, devices }) => { peers.present(computersOf({ online, devices })); remoteServer.setExternalTransport(online ? link : null); account.changed(); },
     onRefused: reason => { account.refused(reason).catch(err => console.warn('[Cloud]', err.message)); },
   });
+  buildPeers();
   account = createCloudAccount({
     file: path.join(dataDir, 'cloud-account.json'),
     secrets,
     hostedServer: HOSTED_SERVER,
     device: { name: os.hostname().replace(/\.local$/, ''), platform: process.platform },
     openBrowser: url => shell.openExternal(url),
-    sync, link,
+    sync,
+    link: { start: options => link.start(options), stop() { link.stop(); peers.present([]); }, state: () => link.state() },
     onChange: state => notify('cloud:changed', state),
   });
 }
@@ -160,6 +208,19 @@ function registerCloudHandlers() {
     await place(project.id, target);
     return { path: target };
   }));
+
+  ipcMain.handle('cloud:set-drivable', answer(async allowed => { await account.setDrivable(allowed === true); host.allowedChanged(); }));
+
+  // The user's other computers. Which one may do what is decided over there.
+  ipcMain.handle('peer:up', answer(() => computersOf(link.state()).map(device => device.id).filter(id => peers.up(id))));
+  ipcMain.handle('peer:request', answer(({ deviceId, op, args }) => peers.request(String(deviceId), String(op), args)));
+  ipcMain.on('peer:tabs', (_event, tabs) => host.setTabs(tabs));
+  ipcMain.on('peer:command-done', (_event, { id, ok, result, code, error } = {}) => {
+    const waiting = commands.get(id);
+    if (!waiting) return;
+    commands.delete(id); clearTimeout(waiting.timer);
+    if (ok) waiting.resolve(result); else waiting.reject(Object.assign(new Error(error || 'Refused'), { code: code || 'failed' }));
+  });
 
   ipcMain.on('cloud:settings-applied', (_event, id) => {
     const waiting = applying.get(id);

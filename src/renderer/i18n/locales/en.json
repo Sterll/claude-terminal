@@ -6276,6 +6276,38 @@
       "prompt": "prompts",
       "mcp": "MCP servers",
       "time": "time tracking"
+    },
+    "drive": {
+      "title": "Conversations on your other computers",
+      "allow": "Let my other computers drive this one",
+      "allowText": "They can read the chat conversations open here, answer in them and start new ones. Claude then acts on this computer as if you were in front of it.",
+      "off": "Off, or its app is closed or older",
+      "closed": "It does not let other computers drive it. Turn that on in Devices, on that computer.",
+      "empty": "No chat conversation open",
+      "new": "New conversation",
+      "inProject": "In which project?",
+      "open": "Open",
+      "opening": "Opening…",
+      "reconnecting": "This computer went away. The conversation comes back with it.",
+      "working": "Working",
+      "resting": "Idle",
+      "result": "Answer to read",
+      "failed": "Error",
+      "waiting": "Waiting for you",
+      "images": "[{count} image(s)]",
+      "notSent": "\"{name}\" cannot be sent to another computer.",
+      "waitingCount": "{count} conversation(s) waiting for you on another computer",
+      "errors": {
+        "offline": "This computer is not connected.",
+        "timeout": "This computer did not answer. Try again.",
+        "not-allowed": "This computer no longer lets others drive it.",
+        "no-tab": "This conversation was closed on that computer.",
+        "no-project": "This project is no longer on that computer.",
+        "no-window": "The app has no window open on that computer.",
+        "too-large": "Too large to be sent. Attach fewer or smaller files.",
+        "unknown": "That computer runs another version of the app. Update both."
+      },
+      "back": "Back"
     }
   }
 }

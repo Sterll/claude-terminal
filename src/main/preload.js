@@ -708,6 +708,17 @@ contextBridge.exposeInMainWorld('electron_api', {
     onChanged: createListener('cloud:changed'),
     onApplied: createListener('cloud:applied'),
     onApplySettings: createListener('cloud:apply-settings'),
+    setDrivable: (allowed) => ipcRenderer.invoke('cloud:set-drivable', allowed),
+  },
+
+  // ==================== OTHER COMPUTERS ====================
+  peer: {
+    up: () => ipcRenderer.invoke('peer:up'),
+    request: (deviceId, op, args) => ipcRenderer.invoke('peer:request', { deviceId, op, args }),
+    onEvent: createListener('peer:event'),
+    pushTabs: (tabs) => ipcRenderer.send('peer:tabs', tabs),
+    onCommand: createListener('peer:command'),
+    commandDone: (answer) => ipcRenderer.send('peer:command-done', answer),
   },
 
   // ==================== USAGE ====================

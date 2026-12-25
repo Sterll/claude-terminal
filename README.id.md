@@ -409,6 +409,7 @@ npm install
 ### Perangkat (akun, sinkronisasi, ponsel)
 - **Satu akun** di layar Perangkat: masuk sekali per komputer, lewat browser, lalu tambahkan komputer berikutnya atau ponsel dengan satu tautan atau kode QR
 - **Gratis di server Anda sendiri**: satu perintah pemasangan di mesin Linux, termasuk HTTPS, lalu pembaruan otomatis. Lihat [`cloud/docs/README.md`](cloud/docs/README.md)
+- **Kendalikan satu komputer dari komputer lain**: baca percakapan chat yang terbuka di sana, jawab Claude, setujui permintaannya, atau mulai yang baru. Nonaktif sampai Anda mengizinkannya di komputer tersebut
 - **Terenkripsi ujung ke ujung**: kunci ada di perangkat Anda, server menyimpan dan meneruskan apa yang tidak dapat dibacanya. Kunci pemulihan membuka akun jika semua perangkat hilang
 - **Sinkronisasi** proyek, pengaturan, skill, agen, `CLAUDE.md`, pengetahuan, workspace, paket konteks, prompt, server MCP, dan waktu, butir demi butir, sehingga dua perubahan di dua komputer tidak bertabrakan. Yang diganti atau dihapus oleh sinkronisasi dapat dipulihkan selama 30 hari
 - Yang milik satu mesin tetap di sana: jalur folder, shell, port, hook, izin, akun Claude, rahasia basis data, variabel dan header MCP. Proyek dari komputer lain menunggu sampai Anda mengklonnya atau memilih foldernya

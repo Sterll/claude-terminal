@@ -50,7 +50,7 @@ function normalizeServer(input) {
  * @param {(state: object) => void} deps.onChange
  */
 function createCloudAccount({ file, secrets, hostedServer, device, openBrowser, sync, link, onChange, fetch = globalThis.fetch, pollMs = POLL_MS }) {
-  let stored = null; // { server, account: { id, email, keyId }, deviceId, machine }
+  let stored = null; // { server, account: { id, email, keyId }, deviceId, machine, paused, drivable }
   let phase = 'signed-out'; // signed-out | waiting | locked | needs-key | ready
   let token = null, key = null;
   let notice = null; // why the user finds themselves signed out, or limited
@@ -80,6 +80,7 @@ function createCloudAccount({ file, secrets, hostedServer, device, openBrowser, 
       email: stored?.account?.email || null,
       deviceId: stored?.deviceId || null,
       paused: !!stored?.paused,
+      drivable: !!stored?.drivable,
       sync: sync.status(),
       link: link.state(),
       details,
@@ -311,6 +312,8 @@ function createCloudAccount({ file, secrets, hostedServer, device, openBrowser, 
     async deleteAccount(password) { await request('POST', '/v2/account/delete', { password }); await forget('deleted'); },
     async manageBilling() { signedIn(); const { url } = await request('POST', '/v2/billing', {}); if (!/^https:\/\//.test(url)) throw accountError('server', 'Invalid payment address'); await openBrowser(url); },
     async setPaused(paused) { signedIn(); stored.paused = !!paused; await save(); if (paused) await sync.stop(); else startSync(); changed(); },
+    /** Whether the user's other computers may drive this one. Decided here only, and forgotten with the account. */
+    async setDrivable(allowed) { signedIn(); stored.drivable = allowed === true; await save(); changed(); },
     refresh,
 
     /** From the link: the server refused this device. */

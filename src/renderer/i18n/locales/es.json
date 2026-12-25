@@ -6276,6 +6276,38 @@
       "prompt": "prompts",
       "mcp": "servidores MCP",
       "time": "tiempo de trabajo"
+    },
+    "drive": {
+      "title": "Conversaciones de tus otros ordenadores",
+      "allow": "Permitir que mis otros ordenadores controlen este",
+      "allowText": "Pueden leer las conversaciones de chat abiertas aquí, responder en ellas y empezar otras. Claude actúa entonces en este ordenador como si estuvieras delante.",
+      "off": "Apagado, o con la aplicación cerrada o antigua",
+      "closed": "No se deja controlar. Actívalo en Dispositivos, en ese ordenador.",
+      "empty": "Ninguna conversación de chat abierta",
+      "new": "Nueva conversación",
+      "inProject": "¿En qué proyecto?",
+      "open": "Abrir",
+      "opening": "Abriendo…",
+      "reconnecting": "Este ordenador ya no responde. La conversación volverá con él.",
+      "working": "Trabajando",
+      "resting": "En reposo",
+      "result": "Respuesta por leer",
+      "failed": "Error",
+      "waiting": "Te espera",
+      "images": "[{count} imagen(es)]",
+      "notSent": "«{name}» no se puede enviar a otro ordenador.",
+      "waitingCount": "{count} conversación(es) te esperan en otro ordenador",
+      "errors": {
+        "offline": "Este ordenador no está conectado.",
+        "timeout": "Este ordenador no ha respondido. Inténtalo de nuevo.",
+        "not-allowed": "Este ordenador ya no se deja controlar.",
+        "no-tab": "Esta conversación se cerró en el otro ordenador.",
+        "no-project": "Este proyecto ya no está en ese ordenador.",
+        "no-window": "La aplicación no tiene ninguna ventana abierta en ese ordenador.",
+        "too-large": "Demasiado grande para enviarlo. Adjunta menos archivos o más pequeños.",
+        "unknown": "Ese ordenador usa otra versión de la aplicación. Actualiza ambos."
+      },
+      "back": "Volver"
     }
   }
 }

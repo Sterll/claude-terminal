@@ -6276,6 +6276,38 @@
       "prompt": "prompts",
       "mcp": "servidores MCP",
       "time": "tempo de trabalho"
+    },
+    "drive": {
+      "title": "Conversas dos seus outros computadores",
+      "allow": "Permitir que meus outros computadores controlem este",
+      "allowText": "Eles podem ler as conversas de chat abertas aqui, responder nelas e iniciar outras. O Claude então age neste computador como se você estivesse na frente dele.",
+      "off": "Desligado, ou com o aplicativo fechado ou antigo",
+      "closed": "Ele não se deixa controlar. Ative isso em Dispositivos, naquele computador.",
+      "empty": "Nenhuma conversa de chat aberta",
+      "new": "Nova conversa",
+      "inProject": "Em qual projeto?",
+      "open": "Abrir",
+      "opening": "Abrindo…",
+      "reconnecting": "Este computador parou de responder. A conversa volta junto com ele.",
+      "working": "Trabalhando",
+      "resting": "Em repouso",
+      "result": "Resposta para ler",
+      "failed": "Erro",
+      "waiting": "Esperando você",
+      "images": "[{count} imagem(ns)]",
+      "notSent": "\"{name}\" não pode ser enviado para outro computador.",
+      "waitingCount": "{count} conversa(s) esperando você em outro computador",
+      "errors": {
+        "offline": "Este computador não está conectado.",
+        "timeout": "Este computador não respondeu. Tente de novo.",
+        "not-allowed": "Este computador não se deixa mais controlar.",
+        "no-tab": "Esta conversa foi fechada naquele computador.",
+        "no-project": "Este projeto não está mais naquele computador.",
+        "no-window": "O aplicativo não tem nenhuma janela aberta naquele computador.",
+        "too-large": "Grande demais para enviar. Anexe menos arquivos ou arquivos menores.",
+        "unknown": "Aquele computador usa outra versão do aplicativo. Atualize os dois."
+      },
+      "back": "Voltar"
     }
   }
 }

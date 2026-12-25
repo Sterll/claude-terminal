@@ -18,6 +18,8 @@ The server updates itself every night to the latest release. Run the same comman
 
 In **Devices**, choose **Add a device**. Scan the code with a phone, or copy the link and paste it in **Devices** on another computer. On an iPhone, the app you add to the home screen does not share the browser's sign-in: open it and paste a new phone link there.
 
+To follow and answer the conversations of a computer from another one, turn on **Let my other computers drive this one** in **Devices**, on the computer to be driven.
+
 Phones need HTTPS. Without a domain name, a private network such as Tailscale can provide it (`tailscale serve`).
 
 ## Already have a proxy?

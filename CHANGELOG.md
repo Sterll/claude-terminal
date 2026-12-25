@@ -4,6 +4,13 @@ All notable changes to Claude Terminal are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Devices**: drive one computer from another. Read the chat conversations open on it, answer Claude, approve what it asks, stop it, change the model or start a new conversation. Off until you allow it on that computer, and end-to-end encrypted like the rest
+- **Devices**: a count on the tab says how many conversations on your other computers are waiting for you
+
+### Fixed
+- **Chat**: stopping Claude from a phone no longer leaves an internal error code in the conversation
+
 ## [1.5.0] - 2026-12-25
 
 ### Added

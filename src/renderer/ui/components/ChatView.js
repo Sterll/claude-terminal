@@ -152,9 +152,13 @@ class ChatView extends BaseComponent {
   }
 
   createChatView(wrapperEl, project, options = {}) {
-    const api = this._api;
+    // A conversation of another computer (services/peers/peerApi.js): the same view
+    // over another `api`. What the tab over there takes care of (sleep,
+    // compaction, summaries, naming) and what reads this disk is left out here.
+    const peer = options.peer || null;
+    const api = peer ? peer.api : this._api;
   const { terminalId = null, resumeSessionId = null, forkSession = false, resumeSessionAt = null, resumeDropsTurn = null, skipPermissions = false, onTabRename = null, onStatusChange = null, onBackgroundChange = null, onModelChange = null, onSwitchTerminal = null, onSwitchProject = null, onForkSession = null, onRunInTerminal = null, initialPrompt = null, initialModel = null, initialEffort = null, initialImages = null, onSessionStart = null, onCliSessionId = null, systemPrompt = null, builtinSystemPrompt = null, draftPrompt = null, initialTickets = null, background: openedInBackground = false } = options;
-  let sessionId = null;
+  let sessionId = peer ? peer.sessionId : null;
   let destroyed = false;
   // Puts this tab's session to sleep once it has been idle long enough; see
   // chat/idleHibernation.js. Created further down, once what it reads exists.
@@ -198,7 +202,7 @@ class ChatView extends BaseComponent {
   // A tab resuming on an id it already used reads its own history back. A fork
   // deliberately does not: the parent's work is not this conversation's.
   const tasksStore = require('../../state/backgroundTasks.state');
-  let taskOwnerKey = (resumeSessionId && !forkSession)
+  let taskOwnerKey = (resumeSessionId && !forkSession && !peer)
     ? tasksStore.claimSession(tasksStore.resolveOwner(resumeSessionId) || resumeSessionId, resumeSessionId)
     : null;
   let isStreaming = false;
@@ -298,7 +302,7 @@ class ChatView extends BaseComponent {
   // Permission mode, per conversation like the model. The stored
   // `executionMode` is only the default a new tab starts from; skipPermissions
   // (quick actions, per-project override) forces bypass.
-  let selectedMode = skipPermissions ? 'bypassPermissions' : modeFromSetting(getSetting('executionMode'));
+  let selectedMode = peer?.mode ? peer.mode : skipPermissions ? 'bypassPermissions' : modeFromSetting(getSetting('executionMode'));
   // The notice above the composer for a premium model nobody chose in this
   // tab. It retires on the first prompt, on dismiss, and as soon as the model
   // stops being one the user would be surprised to pay extra for.
@@ -568,6 +572,7 @@ class ChatView extends BaseComponent {
   `;
 
   const chatView = wrapperEl.querySelector('.chat-view');
+  if (peer) chatView.classList.add('peer');
   const messagesEl = chatView.querySelector('.chat-messages');
   const tabbarEl = chatView.querySelector('.chat-tabbar');
   const changesPanelEl = chatView.querySelector('.chat-changes-panel');
@@ -646,7 +651,7 @@ class ChatView extends BaseComponent {
   });
   // Not read until the chat is first on screen: tabs restored in the
   // background do not each read a transcript, git and GitHub at startup.
-  gitTab.probeWhenOnScreen(chatView);
+  if (!peer) gitTab.probeWhenOnScreen(chatView);
 
   // The tickets this session works on (chat/ticketsTab.js). Shown while a
   // tracker is connected, following connects and disconnects. Keyed by the CLI session id; a new tab has none yet,
@@ -681,7 +686,7 @@ class ChatView extends BaseComponent {
     // The side column's Tickets show the same links and states.
     onChange: () => updateSideTickets(),
   });
-  ticketsTab.probe();
+  if (!peer) ticketsTab.probe();
   for (const ticket of Array.isArray(initialTickets) ? initialTickets : []) {
     ticketsTab.linkTicket(ticket, 'start');
   }
@@ -715,7 +720,7 @@ class ChatView extends BaseComponent {
   const sideOnScreen = () => chatBodyEl.offsetParent !== null;
   // Off in the settings: no brief and nothing read for it. The column stays
   // for the tasks, and only once there are some (`.brief-off` in chat.css).
-  const briefEnabled = () => getSetting('sessionBriefEnabled') !== false;
+  const briefEnabled = () => !peer && getSetting('sessionBriefEnabled') !== false;
   const sidePanel = createSidePanel({
     sideEl: chatView.querySelector('.chat-side'),
     railEl: chatView.querySelector('.chat-side-rail'),
@@ -972,6 +977,7 @@ class ChatView extends BaseComponent {
     onMentionChip: (type, data) => addMentionChip(type, data),
     countPdfAttachments: () => countPdfAttachments(),
     countTextAttachments: () => countTextAttachments(),
+    readsElsewhere: !!peer,
   });
 
   // ── Remote (SSH) project ──
@@ -2902,6 +2908,8 @@ class ChatView extends BaseComponent {
   // ── Mention dropdown logic ──
 
   function updateMentionDropdown() {
+    // What @ offers is on this computer; the conversation is not.
+    if (peer) return;
     const beforeCursor = getTextBeforeCaret();
     const text = getInputText();
 
@@ -3128,6 +3136,8 @@ class ChatView extends BaseComponent {
         // time, and inlining their bytes as text would be gibberish.
         case 'attachment': {
           const { kind, name, path: filePath, content, size } = mention.data || {};
+          // Already read, on the computer it was attached on (sendFromPeer)
+          if (kind === 'resolved') { resolved.push({ label: name, content }); continue; }
           if (kind === 'pdf') continue;
           if (kind === 'path') {
             resolved.push({
@@ -3514,12 +3524,12 @@ class ChatView extends BaseComponent {
   }
 
   sendBtn.addEventListener('click', handleSend);
-  stopBtn.addEventListener('click', () => {
-    if (sessionId) {
-      isAborting = true;
-      api.chat.interrupt({ sessionId });
-    }
-  });
+  function stopTurn() {
+    if (!sessionId) return;
+    isAborting = true;
+    api.chat.interrupt({ sessionId });
+  }
+  stopBtn.addEventListener('click', stopTurn);
 
   // Unlike stop, this does not end the turn: each blocking tool returns a
   // "running in the background" result, the conversation carries on, and the
@@ -3606,7 +3616,7 @@ class ChatView extends BaseComponent {
       if (taskId && sessionId) {
         stopTaskBtn.disabled = true;
         stopTaskBtn.classList.add('pending');
-        window.electron_api.chat.stopTask({ sessionId, taskId })
+        api.chat.stopTask({ sessionId, taskId })
           .then((res) => {
             if (!res?.success) {
               stopTaskBtn.disabled = false;
@@ -3795,6 +3805,9 @@ class ChatView extends BaseComponent {
   // agent's tab_send, a brief, a dated wait coming back): what the user types
   // is theirs, the rest is not. Set for the same span.
   let sendingFromOutside = false;
+  // The uuid a message typed on another computer already carries there, so that
+  // both screens know it is the same one. Set for the same span.
+  let outsideUuid = null;
 
   /**
    * A message is going out to the session: it puts it on hold, or it is the
@@ -3821,7 +3834,7 @@ class ChatView extends BaseComponent {
     if (destroyed) { lockedSends.length = 0; return; }
     if (sendLock || !lockedSends.length) return;
     const next = lockedSends.shift();
-    if (next.restoredAnswer) sendRestoredAnswer(next.text, next.images);
+    if (next.asTyped) sendAsTyped(next.text, next);
     else sendFromOutside(next.text, next.images, next.mentions, next.background, next.hold);
     // handleSend takes the lock before its first await. A message it answers
     // without taking it (a local command such as /mcp, an empty text) is
@@ -3859,7 +3872,7 @@ class ChatView extends BaseComponent {
   function restoreShutdownQuestion(msgs) {
     // A fork, from an earlier point or of the whole session (the question is
     // the parent's, still asked there), or a message that already went out
-    if (destroyed || forkSession || resumeSessionAt || sessionId) return;
+    if (destroyed || forkSession || resumeSessionAt || (sessionId && !peer) || peer?.running) return;
     const found = findShutdownQuestion(msgs);
     if (!found) return;
     const requestId = RESTORED_PREFIX + found.toolUseId;
@@ -3895,24 +3908,31 @@ class ChatView extends BaseComponent {
   }
 
   /**
-   * The user's answer, through handleSend like anything they type, without
+   * Something the user wrote elsewhere than in this composer (an answer on a
+   * restored card, a message from their other computer), through handleSend like anything they type, without
    * taking what they had started in the composer: the draft, its mention
    * chips and its images are set aside for the send and put back after it.
    * handleSend reads and clears the composer before its first await.
    */
-  function sendRestoredAnswer(text, images = []) {
+  function sendAsTyped(text, { images = [], mentions = [], uuid = null } = {}) {
     if (sendLock || lockedSends.length) {
-      lockedSends.push({ text, images, mentions: [], background: false, hold: null, restoredAnswer: true });
+      lockedSends.push({ text, images, mentions, uuid, asTyped: true });
       return;
     }
     const draftNodes = Array.from(inputEl.childNodes);
     const draftMentions = pendingMentions.splice(0);
     const draftImages = attachments.take();
     for (const img of images) attachments.push(img);
+    for (const m of mentions) pendingMentions.push(m);
+    outsideUuid = uuid;
+    // The user may be typing elsewhere on this computer.
+    keepUserSelection = !!uuid;
     try {
       setInputText(text);
       handleSend();
     } finally {
+      outsideUuid = null;
+      keepUserSelection = false;
       inputEl.replaceChildren(...draftNodes);
       for (const m of draftMentions) pendingMentions.push(m);
       for (const img of draftImages) attachments.push(img);
@@ -4066,7 +4086,9 @@ class ChatView extends BaseComponent {
     // subcommand for its own REPL — so typing it in this app used to reach the
     // CLI and come back "not available in this environment". It is handled here
     // instead, doing exactly what the footer button does.
-    if (text === '/remote-control' || text.startsWith('/remote-control ')) {
+    // From another computer, every command goes as typed: the tab over there
+    // takes the ones it knows.
+    if (!peer && (text === '/remote-control' || text.startsWith('/remote-control '))) {
       const arg = text.replace(/^\/remote-control\s*/, '').trim().toLowerCase();
       setInputText('');
       const wantOn = arg === 'on' ? true : arg === 'off' ? false : !remoteMirrored;
@@ -4082,7 +4104,7 @@ class ChatView extends BaseComponent {
     // retries a server on its own. A connector re-authorized mid-conversation
     // therefore stayed down until the tab was closed and reopened. The CLI's
     // `reconnect` verb is accepted too, since that is the syntax it suggests.
-    if (text === '/mcp' || text.startsWith('/mcp ')) {
+    if (!peer && (text === '/mcp' || text.startsWith('/mcp '))) {
       setInputText('');
       await reconnectMcp(text.replace(/^\/mcp\s*/, '').replace(/^reconnect\b\s*/i, ''));
       return;
@@ -4111,7 +4133,7 @@ class ChatView extends BaseComponent {
     }
 
     // /parallel-task interception: strip prefix, set force flag
-    if (text === '/parallel-task' || text.startsWith('/parallel-task ')) {
+    if (!peer && (text === '/parallel-task' || text.startsWith('/parallel-task '))) {
       const taskDesc = text.replace(/^\/parallel-task\s*/, '').trim();
       if (!taskDesc) {
         appendSystemNotice(t('parallel.chatWidget.noTaskDescription') || 'Please provide a task description: /parallel-task <description>');
@@ -4168,7 +4190,7 @@ class ChatView extends BaseComponent {
     // another session sent goes as written, in the frame that says who it is from.
     let enhancedText = text;
     let wasEnhanced = false;
-    if (text && getSetting('enhancePrompts') && !text.startsWith('/') && !parseMessages(text) && !parseReports(text) && !parseAnswerText(text)) {
+    if (text && !peer && getSetting('enhancePrompts') && !text.startsWith('/') && !parseMessages(text) && !parseReports(text) && !parseAnswerText(text)) {
       try {
         const enhanceNotice = appendSystemNotice(t('settings.enhancingPrompt') || 'Enhancing prompt...', 'command');
         const res = await api.chat.enhancePrompt({ text });
@@ -4189,7 +4211,7 @@ class ChatView extends BaseComponent {
     // would wake a conversation whose prompt cache has expired.
     const idlePlan = idleSendPlan(text);
     const isQueued = isStreaming && sessionId;
-    const userMsgUuid = crypto.randomUUID();
+    const userMsgUuid = outsideUuid || crypto.randomUUID();
     appendUserMessage(enhancedText, images, mentions, isQueued, wasEnhanced ? text : null, userMsgUuid);
     if (enhancedText) conversationHistory.push({ role: 'user', content: enhancedText });
     inputEl.innerHTML = '';
@@ -4664,6 +4686,7 @@ class ChatView extends BaseComponent {
    * Find the real line number of a string in a file
    */
   async function getLineOffset(filePath, searchStr) {
+    if (peer) return 1;
     try {
       // A remote chat's tool paths are on its host: read them there.
       const remoteFile = projectFs.toProjectUri(filePath, project);
@@ -4702,7 +4725,7 @@ class ChatView extends BaseComponent {
   }
 
   function _openFileBtn(filePath) {
-    if (!filePath) return '';
+    if (!filePath || peer) return '';
     // A remote chat's path opens the file on its host.
     const escaped = escapeHtml(projectFs.toProjectUri(filePath, project)).replace(/"/g, '&quot;');
     return `<button class="chat-open-file-btn" data-file-path="${escaped}" title="${t('chat.openFile') || 'Open file'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></button>`;
@@ -4749,6 +4772,8 @@ class ChatView extends BaseComponent {
       const BINARY_EXTS = new Set(['pdf', 'zip', 'gz', 'tar', 'rar', '7z', 'exe', 'dll', 'so', 'dylib', 'bin', 'dat', 'db', 'sqlite', 'wasm', 'mp3', 'mp4', 'mov', 'avi', 'mkv', 'wav', 'ogg', 'ttf', 'otf', 'woff', 'woff2']);
 
       const remoteReadPath = projectFs.toProjectUri(path, project);
+      // The other computer's path may well exist here too, as another file.
+      if (peer && (IMAGE_EXTS.has(ext) || !output)) return `<div class="chat-tool-content-path">${escapeHtml(path)}</div>`;
       if (IMAGE_EXTS.has(ext) && path && projectFs.isRemote(remoteReadPath)) {
         // Never a file:// URL of a host path, which would name a local file:
         // the image is downloaded into the remote-cache first.
@@ -4962,7 +4987,7 @@ class ChatView extends BaseComponent {
     if (isRestoredRequest(requestId)) {
       card.remove();
       settleRestoredQuestion();
-      sendRestoredAnswer(interruptedAnswerText(answers), images);
+      sendAsTyped(interruptedAnswerText(answers), { images });
       return;
     }
 
@@ -5172,6 +5197,14 @@ class ChatView extends BaseComponent {
     appendSystemNotice(t('chat.sessionStarted', { details: parts.join(' · ') }), 'model');
   }
 
+  function appendInterruptedMarker() {
+    const marker = document.createElement('div');
+    marker.className = 'chat-interrupted-marker';
+    marker.innerHTML = `<span class="chat-interrupted-label">[${escapeHtml(t('chat.interrupted'))}]</span>`;
+    messagesEl.appendChild(marker);
+    scrollToBottom();
+  }
+
   /** The notice element, built but not placed — replay inserts it into a fragment. */
   function buildSystemNotice(text, icon = 'info') {
     const icons = {
@@ -5273,6 +5306,7 @@ class ChatView extends BaseComponent {
   const IMG_PATH_RE = /([A-Za-z]:[\\\/][^\s"'<>|?*\x00-\x1f\n\r]+|\/[^\s"'<>|?*\x00-\x1f\n\r]+)\.([a-zA-Z]{2,5})(?=[\s,;:!?)"'\]]|$)/g;
 
   function injectInlineImages(container) {
+    if (peer) return;
     const text = container.textContent;
     const paths = [];
     const seen = new Set();
@@ -5483,6 +5517,7 @@ class ChatView extends BaseComponent {
    * off disk here.
    */
   async function capturePublishedArtifact(input, url) {
+    if (peer) return;
     const { fsp } = require('../../utils/fs-async');
     let source;
     try {
@@ -7649,7 +7684,7 @@ class ChatView extends BaseComponent {
    * default may move as the conversation grows.
    */
   function refreshCompactionFromSession() {
-    const getContextUsage = window.electron_api?.chat?.getContextUsage;
+    const getContextUsage = api?.chat?.getContextUsage;
     if (!sessionId || compactionFetchBusy || typeof getContextUsage !== 'function') return;
     compactionFetchBusy = true;
     const askedFor = sessionId;
@@ -7715,7 +7750,7 @@ class ChatView extends BaseComponent {
     contextPopover.hidden = false;
     if (!sessionId || contextUsageBusy) return;
     contextUsageBusy = true;
-    window.electron_api.chat.getContextUsage({ sessionId })
+    api.chat.getContextUsage({ sessionId })
       .then(result => {
         // The pointer may have left while this was in flight.
         if (!contextPopover.hidden && result?.success && result.usage) {
@@ -7735,7 +7770,7 @@ class ChatView extends BaseComponent {
   function refreshContextGaugeFromSession() {
     if (!sessionId) return;
     const before = inputTokens;
-    window.electron_api.chat.getContextUsage({ sessionId })
+    api.chat.getContextUsage({ sessionId })
       .then(result => {
         const total = Number(result?.usage?.totalTokens);
         if (!result?.success || !(total > 0) || inputTokens !== before) return;
@@ -7761,7 +7796,7 @@ class ChatView extends BaseComponent {
   // on it (chat/contextHandoff.js). The old session is left whole on disk; the
   // tab keeps it on screen above a divider.
   function handoffThreshold() {
-    if (!getSetting('contextHandoffEnabled')) return 0;
+    if (peer || !getSetting('contextHandoffEnabled')) return 0;
     return normalizeHandoffThreshold(getSetting('contextHandoffThreshold'));
   }
 
@@ -7956,7 +7991,7 @@ class ChatView extends BaseComponent {
   // and after.
 
   function idleCompactEnabled() {
-    return getSetting('idleCompactEnabled') !== false;
+    return !peer && getSetting('idleCompactEnabled') !== false;
   }
 
   function hasRunningTasks() {
@@ -8564,7 +8599,11 @@ class ChatView extends BaseComponent {
             errorMsg = t('chat.errorMaxBudget', { cost: message.total_cost_usd?.toFixed(2) || '?' });
           } else if (message.subtype === 'error_during_execution') {
             const errors = message.errors || [];
-            errorMsg = errors.length ? errors.join('\n') : t('chat.errorExecution');
+            // Stopped from another screen (a phone, another computer): the
+            // CLI only leaves a line for its own developers.
+            const internal = errors.length > 0 && errors.every(err => String(err).startsWith('[ede_diagnostic]'));
+            if (internal) { if (!messagesEl.lastElementChild?.querySelector('.chat-msg-aborted')) appendInterruptedMarker(); }
+            else errorMsg = errors.length ? errors.join('\n') : t('chat.errorExecution');
           } else {
             const errors = message.errors || [];
             if (errors.length) {
@@ -9715,7 +9754,7 @@ class ChatView extends BaseComponent {
    * @returns {{label: string, onClick: Function}|null}
    */
   function reconnectErrorAction() {
-    if (remoteChat.isRemote) return null;
+    if (remoteChat.isRemote || peer) return null;
     return {
       label: t('chat.reconnectAccount'),
       onClick: async () => {
@@ -9834,13 +9873,7 @@ class ChatView extends BaseComponent {
     resolveAllPendingCards();
 
     // Fix #4: Show interrupted marker if stream was interrupted
-    if (wasInterrupted) {
-      const marker = document.createElement('div');
-      marker.className = 'chat-interrupted-marker';
-      marker.innerHTML = `<span class="chat-interrupted-label">[${escapeHtml(t('chat.interrupted'))}]</span>`;
-      messagesEl.appendChild(marker);
-      scrollToBottom();
-    }
+    if (wasInterrupted) appendInterruptedMarker();
 
     setStreaming(false);
     // Complete all tool cards
@@ -10476,6 +10509,14 @@ class ChatView extends BaseComponent {
     }
 
     function appendHistoryDivider() {
+      // Nothing was resumed: the conversation goes on over there.
+      if (peer) {
+        userHasScrolled = false;
+        if (peer.running) { setStreaming(true); appendThinkingIndicator(); }
+        peer.onReady();
+        scrollToBottom();
+        return;
+      }
       const dividerText = pendingForkSession
         ? (t('chat.forkedFrom') || 'Forked conversation')
         : (t('chat.conversationResumed') || 'Conversation resumed');
@@ -10644,7 +10685,8 @@ class ChatView extends BaseComponent {
           requestAnimationFrame(() => requestAnimationFrame(maybeLoadEarlier));
         }
       });
-    }).catch(() => {
+    }).catch((err) => {
+      if (peer) { peer.onFailed(err); return; }
       if (welcomeEl) {
         welcomeEl.querySelector('.chat-welcome-text').textContent = t('chat.conversationResumed') || 'Conversation resumed — type a message to continue.';
         welcomeEl.querySelector('.chat-welcome-logo').classList.remove('loading-pulse');
@@ -11085,7 +11127,7 @@ class ChatView extends BaseComponent {
       for (const [id] of _permTimers) _clearPermTimers(id);
       if (_initSecondaryTimer) { clearTimeout(_initSecondaryTimer); _initSecondaryTimer = null; }
       // Trigger CLAUDE.md analysis if enabled and session had exchanges
-      if (getSetting('autoClaudeMdUpdate') !== false && conversationHistory.length >= 2 && project?.path) {
+      if (!peer && getSetting('autoClaudeMdUpdate') !== false && conversationHistory.length >= 2 && project?.path) {
         const { showClaudeMdSuggestionModal } = require('./ClaudeMdSuggestionModal');
         api.chat.analyzeSession({ messages: conversationHistory, projectPath: project.path })
           .then(({ suggestions, claudeMdExists }) => {
@@ -11252,6 +11294,35 @@ class ChatView extends BaseComponent {
         return;
       }
       sendFromOutside(text, images, mentions, inBackground, hold);
+    },
+    /** What the user wrote on another of their computers (services/peers/peerHost.js). */
+    sendFromPeer(text, { images = [], mentions = [], uuid = null } = {}) {
+      if (activeChatTab !== 'conversation') switchChatTab('conversation');
+      sendAsTyped(text, { images: images.map(img => ({ name: 'image', dataUrl: `data:${img.mediaType};base64,${img.base64}`, ...img })), mentions: mentions.map(m => ({ icon: ATTACHMENT_ICON, ...m })), uuid });
+    },
+    /** The composer's stop button. */
+    interrupt: stopTurn,
+    /** This conversation's own model, effort and permission mode. */
+    getChoices() {
+      return { model: selectedModel, effort: selectedEffort, mode: selectedMode };
+    },
+    /** Pick one, as from the footer. */
+    choose(kind, value) {
+      return { model: selectModel, effort: selectEffort, mode: selectMode }[kind]?.(value);
+    },
+    /** They changed over there: show it, ask nothing. */
+    showChoices({ model: nextModel, effort, mode }) {
+      const row = nextModel && matchModel(allCatalogModels(), nextModel);
+      if (row) { selectedModel = row.value; modelIsExplicit = true; modelSource = 'pick'; modelLabel.textContent = row.displayName; }
+      const level = EFFORT_OPTIONS.find(o => o.id === effort);
+      if (level) { selectedEffort = level.id; effortLabel.textContent = level.label; }
+      if (PERMISSION_MODES.some(m => m.id === mode)) { selectedMode = mode; modeLabel.textContent = modeInfo(mode).label; syncModeState(); }
+      syncEffortVisibility();
+      syncModelTier();
+    },
+    /** The text not sent yet, for a view that has to be drawn again. */
+    getDraft() {
+      return getInputText();
     },
     addMentionChip(type, data) {
       // From outside (a file added from the explorer): it lands in the composer,

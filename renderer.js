@@ -637,6 +637,11 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
   // What a topic's sessions report to its pilot, and main's questions about who reports to whom.
   require('./src/renderer/services/PilotReports').init();
 
+  // The user's other computers: what they may do here, and what they are doing.
+  require('./src/renderer/services/peers/peerHost').init().catch(e => console.warn('[Peers]', e.message));
+  require('./src/renderer/services/peers/peers').init().catch(e => console.warn('[Peers]', e.message));
+  DevicesPanel.startBadge();
+
   // The sessions board's count on the Dashboard tab and the dock, from boot.
   require('./src/renderer/ui/components/MoveBoard').startMoveBadges();
   // How long sessions wait on the user: the dashboard's "agents waited on you".

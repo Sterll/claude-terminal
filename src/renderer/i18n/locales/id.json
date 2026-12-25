@@ -6276,6 +6276,38 @@
       "prompt": "prompt",
       "mcp": "server MCP",
       "time": "pelacakan waktu"
+    },
+    "drive": {
+      "title": "Percakapan di komputer Anda yang lain",
+      "allow": "Izinkan komputer saya yang lain mengendalikan komputer ini",
+      "allowText": "Komputer lain dapat membaca percakapan chat yang terbuka di sini, menjawabnya, dan memulai yang baru. Claude lalu bekerja di komputer ini seolah Anda berada di depannya.",
+      "off": "Mati, atau aplikasinya tertutup atau versi lama",
+      "closed": "Komputer ini tidak mengizinkan dikendalikan. Aktifkan di Perangkat, di komputer tersebut.",
+      "empty": "Tidak ada percakapan chat yang terbuka",
+      "new": "Percakapan baru",
+      "inProject": "Di proyek mana?",
+      "open": "Buka",
+      "opening": "Membuka…",
+      "reconnecting": "Komputer ini tidak merespons lagi. Percakapan kembali saat komputernya kembali.",
+      "working": "Bekerja",
+      "resting": "Diam",
+      "result": "Jawaban belum dibaca",
+      "failed": "Kesalahan",
+      "waiting": "Menunggu Anda",
+      "images": "[{count} gambar]",
+      "notSent": "\"{name}\" tidak dapat dikirim ke komputer lain.",
+      "waitingCount": "{count} percakapan menunggu Anda di komputer lain",
+      "errors": {
+        "offline": "Komputer ini tidak terhubung.",
+        "timeout": "Komputer ini tidak menjawab. Coba lagi.",
+        "not-allowed": "Komputer ini tidak lagi mengizinkan dikendalikan.",
+        "no-tab": "Percakapan ini ditutup di komputer tersebut.",
+        "no-project": "Proyek ini tidak ada lagi di komputer tersebut.",
+        "no-window": "Aplikasi tidak memiliki jendela yang terbuka di komputer tersebut.",
+        "too-large": "Terlalu besar untuk dikirim. Lampirkan lebih sedikit file atau yang lebih kecil.",
+        "unknown": "Komputer tersebut memakai versi aplikasi yang berbeda. Perbarui keduanya."
+      },
+      "back": "Kembali"
     }
   }
 }

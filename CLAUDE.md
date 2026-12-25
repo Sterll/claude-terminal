@@ -22,7 +22,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 446 test files)
+npm test                 # Run Jest tests (jsdom, 448 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -86,8 +86,8 @@ Electron Main Process (Node.js)
 ├── main.js                          # Bootstrap, lifecycle, single-instance lock, global shortcuts
 ├── src/main/preload.js              # IPC bridge (window.electron_api)
 ├── src/main/preload-quickpicker.js  # Preload for Quick Picker window
-├── src/main/ipc/                    # 38 IPC files, 414 handlers total
-├── src/main/services/               # 55 services
+├── src/main/ipc/                    # 38 IPC files, 419 handlers total
+├── src/main/services/               # 57 services
 ├── src/main/windows/                # 5 window managers
 ├── src/main/utils/                  # 37 utilities
 ├── src/main/issue-trackers/         # Ticket provider adapters (*.tracker.js) + contract
@@ -101,14 +101,14 @@ Electron Renderer Process (Browser)
 ├── src/renderer/services/           # 32 services + modular markdown renderer + mention sources
 ├── src/renderer/ui/companion/       # Claude companion desk pet: ClaudeCompanion (behaviour), sprite (pixel art, colours, accessories, props), sound (Web Audio), prompt (the first-launch question)
 ├── src/renderer/ambience/           # App themes: ThemeEngine, animated scenes (canvas), palette derivation, procedural ambient sound
-├── src/renderer/ui/components/      # 35 UI components
+├── src/renderer/ui/components/      # 36 UI components
 ├── src/renderer/ui/panels/          # 27 UI panels
 ├── src/renderer/features/           # Keyboard shortcuts, quick picker, drag-drop
 ├── src/renderer/events/             # Claude event bus (hook + scraping providers)
 ├── src/renderer/workflow-fields/    # 14 custom UI fields for workflow nodes
 ├── src/renderer/workflow-triggers/  # 12 trigger types (definition + configurator)
 ├── src/renderer/viewers/            # PDF viewer + 3D (three.js) viewer
-├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5429 keys each)
+├── src/renderer/i18n/               # EN/FR/ES/ID/zh-CN/pt-BR locales (5457 keys each)
 └── src/renderer/utils/              # DOM, color, format, paths, icons, syntax highlighting, editor launch, projectFs (local/remote fs facade), nestedRepos (sub-folder repositories of a folder project and the one picked), focusGuard (keeps the user's focus and caret across a tab update an agent made)
 
 Project Types (Plugin System)
@@ -149,7 +149,7 @@ Remote UI (PWA for mobile)
 | `knowledge.ipc.js` | 9 | Global knowledge CRUD, pin, enable, search, CLAUDE.md block preview/sync |
 | `accounts.ipc.js` | 13 | Multiple Claude accounts: connect (`claude auth login`, URL + code), capture, list, switch, rename, delete (refused while a project or an automation still uses the account), per-project binding |
 | `plugin.ipc.js` | 8 | Installed plugins, catalog, marketplaces, install/uninstall via Claude CLI PTY |
-| `cloud.ipc.js` | 22 | The user's Claude Terminal account: sign-in, devices, phones, sync, history, projects of the other computers. Builds and wires `CloudAccountService`, `SyncService` and `CloudLink`. Every handler answers `{ ok, result }` or `{ ok: false, code, error }`, since Electron keeps an error's message and drops its code. `cloud:ready` is the renderer saying it can apply settings; `HOSTED_SERVER` is null until a hosted server opens |
+| `cloud.ipc.js` | 27 | The user's Claude Terminal account: sign-in, devices, phones, sync, history, projects of the other computers. Builds and wires `CloudAccountService`, `SyncService` and `CloudLink`. Every handler answers `{ ok, result }` or `{ ok: false, code, error }`, since Electron keeps an error's message and drops its code. `cloud:ready` is the renderer saying it can apply settings; `HOSTED_SERVER` is null until a hosted server opens. `peer:*` is the user's other computers (`PeerLink`, `PeerHost`): a request to one, the tabs this window has open, and what another computer asks of a tab, done by the renderer (`peer:command` / `peer:command-done`) |
 | `artifacts.ipc.js` | 8 | Artifact library: list, get, versions, search, stats, delete |
 | `workspace.ipc.js` | 7 | Workspace list/overview/search/read/write docs/concept links |
 | `marketplace.ipc.js` | 7 | Skills search/featured/readme/install/uninstall from `skills.sh` |
@@ -176,7 +176,7 @@ Remote UI (PWA for mobile)
 | `fivem.ipc.js` | - | Delegated to `src/project-types/fivem/` |
 | `index.js` | - | Orchestrator - registers all handlers |
 
-**Total: 414 IPC handlers across 38 files.**
+**Total: 419 IPC handlers across 38 files.**
 
 ### Services (`src/main/services/`)
 
@@ -230,6 +230,8 @@ Remote UI (PWA for mobile)
 | `KnowledgeService.js` | Global knowledge base shared by every project; syncs a marked block into `~/.claude/CLAUDE.md` |
 | `CloudAccountService.js` | The account on this computer (not a Claude account, that is `AccountManager`): browser sign-in, device links, recovery key, sign-out, and starting sync and the link once both the token and the key are there. A phone's link carries the key of the live link only, never the account's. The first key is stored as a draft before the server names it. `cloud-account.json` names the server and the account; the token and the key are in the OS credential store. Refuses a plain http address that is not nearby, checked on a real IP (`10.evil.com` is a name) |
 | `CloudLink.js` | The WebSocket to the account's server: phones, the word that something synced, webhooks. Messages are sealed with the account key and carry a session and a rising number, so the server can neither read nor replay one |
+| `PeerLink.js` | What two computers of the account say to each other over `CloudLink`'s socket, so one can show and drive the conversations of the other. Sealed with a key of its own (`peer`) that a phone, which only holds the `link` key, cannot derive. A session and a rising number both ways, against a server that would send a frame again. Requests, answers and events; a computer is "up" once it answered |
+| `PeerHost.js` | The driven side. Off until the user allows it on this very computer (`drivable` in `cloud-account.json`, never synced). A fixed list of operations, about a chat tab open here or a project registered here, addressed by `tabId`: no path is taken from the other side nor given to it. A message, a stop, a model and a new conversation go through the renderer, so the tab's own sleep, compaction and queue apply. Opening a conversation being written gives its transcript plus the events it does not hold yet, matched by uuid |
 | `SyncService.js` | Encrypted sync, item by item, with revisions: pull, then push what changed; a refused write is settled by the later edit and the other goes to the history. The server is not believed: name, content and revision are sealed together, deletions included. An unreadable store or item is a problem to show, never a deletion, a write that failed halfway is never sent as an edit (`tried`), a server restored from a backup gets back what it lost (`recheck`), and a mass disappearance is held until the user answers (`settleDeletion`). How each kind is read and written is in `utils/syncSources.js` |
 | `TelemetryService.js` | Anonymous telemetry, **opt-out**. `telemetryEnabled` is true for a fresh install, so the flag alone is not the gate: nothing is sent until `telemetryConsentShown` is set, which only the first-launch notice (or the setup wizard) writes once it is on screen with its own Disable button. A default is not a notice. Error reports are a third gate, `telemetryCategories.errors`, false by default, since a stack trace is the one payload that can carry something of the user's even with home paths stripped. Nothing here writes `telemetryEnabled`: a user who turns it off stays off, with no re-prompt and no re-enable |
 | `CostService.js` | Prices what Claude Code consumed on this machine at API list rates (`src/shared/model-pricing.js`), from the transcripts under `~/.claude/projects`. The transcripts do not record the account, so attribution is rebuilt, most specific first: the account a chat session started on (`ChatService` reports it at `init`), the project's binding, then whichever account held the machine-wide login at that moment, from a timeline `AccountManager.onLiveChange` feeds. That timeline only starts when this service first runs; older work goes to the account live at that point and is reported as `estimatedCost`. Claude Code writes one message several times while it streams, the early copies with a partial `output_tokens`, so every counter keeps its maximum rather than its first value. First scan reads in 4 MB chunks and yields between them; later ones read only the bytes appended since. `getQuotaEstimate` answers who is using a shared account: the weekly percentage counts every person on it and this machine sees only its own spend, but over any stretch the percentage rose by at least that spend divided by the price of 1%. Each pair of recorded readings (`cost/usage-samples.json`, one per `UsageService` fetch) therefore gives a floor on that price, widened by one point for whole-percent rounding; the best floor bounds this machine's share from above and everyone else's from below. It is exact over any stretch where only this machine worked, and is never a guess: with a single reading it says it cannot separate the shares yet. **Automations are priced separately.** A workflow Claude step runs in a throwaway session whose transcript `ChatService.runSinglePrompt` deletes as soon as the step ends, so the scan never holds it; `recordAutomationRun` reads that transcript (and its subagents') just before the deletion and appends one line to `cost/automation-runs.jsonl`, tagged with the workflow, the run and the account the step ran on. Only turns newer than the step count, because a step that resumes a conversation runs in a fork carrying copies of that conversation's turns. The file is append-only JSON Lines, so a torn last line loses that step and nothing else, and nothing ever rewrites it. `getAutomationReport` aggregates it per automation; those steps also feed `spendSeries`, since they are this machine's spend |
@@ -383,6 +385,7 @@ Base class `State.js`: observable, `subscribe()`, batched notifications via `req
 | `PilotReports.js` | What a topic's sessions send up to its pilot (`PilotGuard` in main holds the call, this side knows the topics). `done`, `ready` and `question` go straight to the pilot as a `<pilot-report>` message (`chat/relayedReports.js`), short by rule: a done report's details are cut at 600 characters, its links and proof line apart. A question also holds the reporting tab (`onHold` of kind `question`, `terminal/sessionHold.js`). Found work lands as a card on the pilot (`termData.pilotReports`, `chat/pilotReports.js`) for the user to turn into a ticket and a session of its own, hand to Claude, or ignore. The ticket (`openSession`) goes in the reporting session's tracker and its ticket's team (`ticketRef`), else the only connected tracker that can create one and its only team, else a team the user picks on the card's button, never the first of several; where it goes is asked as the card lands (`resolveTarget`), the button is drawn only where it can succeed, and the card shows each step (ticket, worktree, session) while it runs, a second click making nothing. Nothing goes into a pilot's conversation while it waits on the user (`pendingPermission`): the report is held on its card, saved with the tab, and every held report goes as one message once the prompt is settled (`releaseHeld`). A pilot with cards to act on reads as waiting on the user on its chip, its row, the board and "Your turn" (`topics.js openReports`). It also keeps whether a session owes its pilot a word (`owesPilotSince`, for the app's run: set by a message framed as the pilot's, noted in `ChatView`'s send, or by a ticket handed out with its brief sent; cleared by a report on its own work, by the user typing in the session, by its pilot stopping or by the tab changing topic, each clearing told to main) and answers it to `PilotGuard.owesReport`, with whether something will wake the session (a prompt, a background task, a dated wait, a cron job, a hold, or a session it opened with `terminal_create` or last wrote to with `tab_send`, recorded as `openedBy` / `briefedBy`, still at work) |
 | `SessionWaits.js` | Dated waits, renderer side. Puts each wait on the chat tabs of its conversation (`termData.wait`, not saved with the tab: a restored tab gets it back from main), which is what the tab's clock and the chat's banner (`chat/waitBanner`) read. A due wait brings its conversation back: reopened in a background chat tab if closed, then its prompt sent (`auto`, the user's choice per wait) or a notification and a Resume in the banner. Settled once the conversation works again after being seen idle, or when the user closes its tab. Waits due at launch wait for `ready()`, after the restore, so a tab is never opened twice |
 | `TicketSessions.js` | A ticket's session in a worktree of its own, started from the Tickets screen, from a session's Tickets tab (one ticket, or every linked one without a session, in that tab's topic, which it pilots, or a new topic first: `forTab`), or from a pilot's found-work card: a git worktree beside the project (the "New worktree" modal's `<project>-<branch>` rule) on the tracker's branch name or `key-slug`, reused when one already has the branch, an existing local or remote branch checked out rather than recreated. The chat opens there named after the ticket (name locked), the ticket linked, and an English brief (worktree, branch, open a pull request, then the ticket; in a topic with a pilot, what goes to the pilot and that found work is reported rather than filed) left in the composer from the Tickets screen, sent at once from a Tickets tab or a card. The tab records its ticket (`ticketRef`, `ticketConnectionId`, saved with it; also set by `terminal_create` with a `ticket`), which is how a Tickets tab finds the session already on a ticket. A worktree git refuses is an error toast and no session, never a fallback to the project's folder. Goes through the existing `git-worktree-*` handlers only |
+| `peers/` | The user's other computers. `peers.js`: which are on, whether they allow it, their conversations. `peerApi.js`: the `api` a `ChatView` gets for a conversation over there (option `peer`), where anything not written in it answers "no" rather than act on this computer, and events wait until the transcript is drawn. `peerHost.js`: this computer driven from another, pushing its chat tabs to main and doing what is asked of one |
 | `ProjectTypeExtensionLoader.js` | Renderer side of third-party project types. Returns before the IPC call when `projectTypeExtensionsEnabled` is false, so a machine that has never opted in never looks at the directory, and folds every load failure into one Toast rather than a stack of them. Written not to reject: it runs on the boot path |
 | `TerminalSessionService.js` | Session naming, pins, history |
 | `BuiltinSystemPrompts.js` | Built-in system prompts |
@@ -391,7 +394,9 @@ Base class `State.js`: observable, `subscribe()`, batched notifications via `req
 
 ### UI Components (`src/renderer/ui/components/`)
 
-`ProjectList`, `ProjectBar`, `TerminalManager`, `ChatView`, `FileExplorer`, `FileViewer`, `Modal`, `CustomizePicker`, `QuickActions`, `ContextMenu`, `Tab`, `Toast`, `ClaudeMdSuggestionModal`, `AccountMenu`, `AccountSwitchModal`, `accountSwitchCarry`, `AccountLoginModal`, `TranscriptPruner`, `WhatsNew`, `ControlTowerIncidents`, `usageChip`, `accountUsage`, `RemoteProjectModal`, `RemoteHostBadge`, `ticketsSettings`, `AmbiencePopover`, `NewProjectModal`, `EmptyState`, `ProjectImportModal`, `GitHubConnectModal`, `terminalShellSettings`, `settingsSearchMatching`, `MoveBoard`, `voiceHud`, `voiceSettings`.
+`ProjectList`, `ProjectBar`, `TerminalManager`, `ChatView`, `FileExplorer`, `FileViewer`, `Modal`, `CustomizePicker`, `QuickActions`, `ContextMenu`, `Tab`, `Toast`, `ClaudeMdSuggestionModal`, `AccountMenu`, `AccountSwitchModal`, `accountSwitchCarry`, `AccountLoginModal`, `TranscriptPruner`, `WhatsNew`, `ControlTowerIncidents`, `usageChip`, `accountUsage`, `RemoteProjectModal`, `RemoteHostBadge`, `ticketsSettings`, `AmbiencePopover`, `NewProjectModal`, `EmptyState`, `ProjectImportModal`, `GitHubConnectModal`, `terminalShellSettings`, `settingsSearchMatching`, `MoveBoard`, `voiceHud`, `voiceSettings`, `PeerConversation`.
+
+`PeerConversation` is a conversation of another computer over the Devices screen: `ChatView` with the `peer` option, its project given no id and no path so nothing takes it for a local one. A cut link freezes it and brings it back with what was being written.
 
 `voiceSettings` is Settings → Voice: the engine (local or Groq), the local models with download progress, the GPU check, the Groq key (typed once, then only masked), the language and the push-to-talk shortcut. `voiceHud` is the floating pill every dictation shows (listening with the level, or transcribing, and for which tab), which is the only feedback a terminal tab or a take started from another app gets; Escape cancels.
 
@@ -435,7 +440,7 @@ The tests are the point, not the line count. Everything listed above was unreach
 | `WorkspacePanel` | Workspace KB + advisor chat + concept links |
 | `DatabasePanel` | Multi-driver data browser, SQL editor, Redis tree-view |
 | `KanbanPanel` | Kanban board (tasks by column) |
-| `DevicesPanel` | The Devices screen (tab id still `connectivity`): sign in, add a device with one link or QR code, devices, sync state, held deletions, earlier versions, projects of the other computers. Draws the state main pushes and never sees the token or the key. Under it, a phone on the same Wi-Fi without an account (`RemotePanel`) and claude.ai (`ClaudeRemotePanel`) |
+| `DevicesPanel` | The Devices screen (tab id still `connectivity`): sign in, add a device with one link or QR code, devices, sync state, held deletions, earlier versions, projects of the other computers, and their conversations (`PeerConversation`), with the switch that lets them drive this one. Its nav tab counts those blocked on the user. Draws the state main pushes and never sees the token or the key. Under it, a phone on the same Wi-Fi without an account (`RemotePanel`) and claude.ai (`ClaudeRemotePanel`) |
 | `ClaudeRemotePanel` | Devices → claude.ai: the conversations currently shared, with a way back to each tab. Its settings live in Settings → Claude → Remote Control |
 | `FilesPanel` | The file explorer as a screen of its own: project tree on the left, selected file on the right, per-session diffs rendered like GitHub via `DiffRenderer`. Reuses `FileExplorer` rather than rewriting its 60 KB of behaviour, so it binds to the same fixed ids. The right pane is `FileViewer`, which reads a file up to three ways: rendered, source (markdown only, since every other text file is already its own source) and the session's diff. Its markdown borrows the chat's typography by carrying `chat-msg-content`, because that is the only class the app's markdown rules are scoped to. Nothing is cached, so its reload button is a repaint |
 | `ArtifactsPanel` | Gallery of **published** artifacts for the current project - the local equivalent of Claude Desktop's artifact list. These come from the SDK's `Artifact` tool, so each has a real title, subtitle, emoji and shareable URL. Deliberately not the extracts the store also holds |
@@ -482,7 +487,7 @@ A project dashboard has four sub-views, switched by `viewOf`/`setView` and rende
 ### Internationalization (`src/renderer/i18n/locales/`)
 
 - **Languages:** French (default), English (fallback), Spanish, Indonesian, Simplified Chinese, Brazilian Portuguese (`fr.json`, `en.json`, `es.json`, `id.json`, `zh-CN.json`, `pt-BR.json`)
-- **Keys:** 5429 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
+- **Keys:** 5457 per locale, all six in exact sync (enforced by `tests/i18n/i18n-coherence.test.js`)
 - **Loading:** only `en.json` is bundled eagerly, as the guaranteed-loaded fallback for `t()`; the others are fetched by `initI18n()`
 - **Detection:** auto-detect from `navigator.language`, `DEFAULT_LANGUAGE` is `fr`
 - **Usage:** `t('projects.openFolder')`, `t('key', { count: 5 })`, `data-i18n="..."` for static HTML
@@ -530,6 +535,7 @@ Design: `design/account.md`. One account, one server, one screen (Devices).
 - **`cloud/`** - The account server (TypeScript, Express, `ws`, `node:sqlite`): accounts, devices, sealed items with history, the live link, webhooks, optional Stripe billing. The hosted one and a user's own run the same code. `npm test` there runs the app's real sync, sign-in, link and phone code against it.
 - **`remote-ui/`** - The phone page (`app.js`, `link.js`, `index.html`, `style.css`, `sw.js`, `manifest.json`, `i18n.js`, icons), bundled as `extraResources` and served by both the app and the account server. `link.js` is the phone's end of `CloudLink`, shaped like a WebSocket so `app.js` drives both paths the same way.
 - **`RemoteServer.js`** - The same Wi-Fi without an account: dynamic-port WebSocket server, 6-digit PIN, QR code. Also what an account phone's message ends up in, through the `ACCOUNT_PHONE_TYPES` allowlist.
+- **One computer drives another** - `PeerLink` / `PeerHost` in main, `services/peers/` and `PeerConversation` in the renderer. Allowed computer by computer, on the driven one. Chat tabs only: a terminal tab is not listed. What is new in `ChatView` and reads this disk, a local session or a local service must be left out when `peer` is set.
 - **What travels** - `src/shared/synced-settings.js` lists every setting as synced or local, and a test fails until a new one is in a list. Paths, shells, ports, hooks, permissions, accounts and secrets stay on their machine.
 - **Nothing runs Claude on the server**, and no Claude credential reaches it.
 
@@ -646,7 +652,7 @@ mixes into the translucent pane tokens.
 | `layout.css` | 1503 | Sidebar, grid, the titlebar command-palette pill |
 | `time-tracking.css` | 1436 | Time tracking charts |
 | `memory.css` | 1147 | CLAUDE.md editor + global knowledge |
-| `devices.css` | 380 | Devices screen, and claude.ai under it |
+| `devices.css` | 437 | Devices screen, the conversations of other computers, and claude.ai under it |
 | `tickets.css` | 951 | Tickets screen: toolbar, filter menus, grouped rows, detail pane |
 | `empty-state.css` | 201 | The shared empty-state block (`EmptyState.js`): icon, purpose line, primary action, example chips, links, remote refusal reason |
 | `voice.css` | 246 | Voice dictation: the composer's mic button and its level ring, the floating pill, Settings → Voice |
@@ -685,7 +691,7 @@ mixes into the translucent pane tokens.
 
 Exposes API namespaces on `window.electron_api`:
 
-`terminal` | `git` (72 methods) | `github` | `chat` | `claude` | `accounts` | `mcp` | `mcpRegistry` | `mcpTerminal` | `mcpTab` | `marketplace` | `plugins` | `dialog` | `explorer` | `window` | `app` | `notification` | `usage` | `project` | `hooks` | `updates` | `setupWizard` | `lifecycle` | `quickPicker` | `tray` | `fivem` | `webapp` | `api` | `python` | `minecraft` | `discord` | `discordRpc` | `remote` | `remoteControl` | `workspace` | `workflow` | `parallel` | `database` | `time` | `telemetry` | `cloud` | `knowledge` | `artifacts` | `chrome` | `errorLog` | `voice` | `preview` | `controlTower` | `projectTypes` | `cost` | `ssh` | `issueTrackers` | `issueLinks` | `vault` | `sessionWait`
+`terminal` | `git` (72 methods) | `github` | `chat` | `claude` | `accounts` | `mcp` | `mcpRegistry` | `mcpTerminal` | `mcpTab` | `marketplace` | `plugins` | `dialog` | `explorer` | `window` | `app` | `notification` | `usage` | `project` | `hooks` | `updates` | `setupWizard` | `lifecycle` | `quickPicker` | `tray` | `fivem` | `webapp` | `api` | `python` | `minecraft` | `discord` | `discordRpc` | `remote` | `remoteControl` | `workspace` | `workflow` | `parallel` | `database` | `time` | `telemetry` | `cloud` | `knowledge` | `artifacts` | `chrome` | `errorLog` | `voice` | `preview` | `controlTower` | `projectTypes` | `cost` | `ssh` | `issueTrackers` | `issueLinks` | `vault` | `sessionWait` | `peer`
 
 Also exposes `window.electron_nodeModules`: `path`, `fs` (sync + promises, guarded by a system-path blocklist in `preload.js`), `os.homedir()`, a small allowlist of `process.env` vars, and `__dirname`.
 
@@ -856,7 +862,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 446 unit test files (jsdom environment)
+npm test                    # Run all 448 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -865,7 +871,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 446 test files
+- **Framework:** Jest with jsdom, 448 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**

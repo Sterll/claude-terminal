@@ -38,11 +38,12 @@ const { can: remoteCan } = require('../../../../shared/remote-capabilities');
  * @param {Function} deps.onMentionChip     dropped paths become file mentions
  * @param {() => number} deps.countPdfAttachments
  * @param {() => number} deps.countTextAttachments
+ * @param {boolean} [deps.readsElsewhere]   the conversation runs on another computer: a path from here means nothing there
  */
 function createAttachmentTray({
   chatView, inputEl, imagePreview, getProject,
   onAttachmentChip, onMentionChip,
-  countPdfAttachments, countTextAttachments,
+  countPdfAttachments, countTextAttachments, readsElsewhere = false,
 }) {
   const pendingImages = []; // Array of { base64, mediaType, name, dataUrl }
   const MAX_IMAGE_SIZE = MAX_IMAGE_BYTES;
@@ -201,6 +202,7 @@ function createAttachmentTray({
    * Answers false for a local project, which goes on exactly as before.
    */
   function refusePathForRemote(name) {
+    if (readsElsewhere) { attachmentToast(t('devices.drive.notSent', { name })); return true; }
     const cap = remoteCan(getProject(), 'pathAttachment');
     if (cap.ok) return false;
     attachmentToast(t('ssh.chat.pathAttachmentRefused', { name }));

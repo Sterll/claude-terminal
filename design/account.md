@@ -114,6 +114,33 @@ frame, "allow" included, both ways carry a session and a rising number:
 
 `ACCOUNT_PHONE_TYPES` in `RemoteServer.js` lists what a phone may ask.
 
+## One computer drives another
+
+Same socket, same relay: the server already passes a sealed frame from one
+device to another, so it needed no change. The rest differs from a phone:
+
+- A key of its own, `peer`, derived from the account key. A phone holds the
+  `link` key only, so it can neither read this nor pass for a computer.
+- `PeerLink.js` is both ends at once, since each computer may drive the other.
+  A guest says hi with a nonce, the host names the session, and both ways carry
+  that name and a rising number.
+- The driven computer decides. `drivable` is off by default, set on that
+  computer only, never synced, and forgotten with the account. Allowing it
+  means Claude can be told to do anything there, and the screen says so.
+- It is the authority: the other one shows. A message goes through the tab over
+  there as if typed in it, which keeps one owner for the queue, the sleep, the
+  compaction and the account.
+- Conversations are named by tab, never by path or session id. `PeerHost.js`
+  lists what may be asked.
+- The view is the ordinary `ChatView` over another `api`, which refuses what it
+  was not taught. A second, simpler chat would have been wrong within a month.
+- Opening in the middle of an answer needs what the transcript does not hold
+  yet. The host keeps the events of the last messages and leaves out, by uuid,
+  those already written.
+
+Terminal tabs are not covered: driving them would be a remote shell, which
+remote SSH projects already are.
+
 ## Payment
 
 In the server (`cloud/src/billing.ts`), off until the three `STRIPE_*` variables

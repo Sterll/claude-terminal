@@ -59,7 +59,7 @@ function fromRecoveryKey(text) {
  */
 function linkSecret(key) { return derive(key, 'link'); }
 
-/** @param {'sync'|'link'} use */
+/** @param {'sync'|'link'|'peer'} use `peer` is between computers: a phone cannot derive it */
 function createBox(key, use) {
   const secret = derive(key, use);
   return {

@@ -8,6 +8,9 @@
  * the same Wi-Fi (RemotePanel) and the conversations on claude.ai
  * (ClaudeRemotePanel).
  *
+ * The conversations of the user's other computers are here too, each opened
+ * over this screen (components/PeerConversation.js).
+ *
  * The account lives in main (CloudAccountService). This screen draws the state
  * it pushes and never sees the token or the encryption key, apart from the
  * recovery key when the user asks to read it. A section is only redrawn when
@@ -24,6 +27,8 @@ const { showConfirm } = require('../components/Modal');
 const Toast = require('../components/Toast');
 const RemotePanel = require('./RemotePanel');
 const ClaudeRemotePanel = require('./ClaudeRemotePanel');
+const peers = require('../../services/peers/peers');
+const { openPeerConversation, errorText: driveErrorText, stateText } = require('../components/PeerConversation');
 
 const GUIDE_URL = 'https://github.com/Sterll/claude-terminal/blob/main/cloud/docs/README.md';
 const KNOWN_ERRORS = new Set(['address', 'insecure', 'offline', 'not-a-server', 'outdated', 'app-outdated', 'expired', 'signed-in', 'link', 'wrong-key',
@@ -33,10 +38,11 @@ let _ctx = null;
 let _state = null;
 let _unsubscribe = null;
 let _drawn = {};
+let _conversation = null; // the one open from another computer
 let _greeted = null; // the last device that made the list be read again
 // What this screen itself has open. None of it is worth keeping once left.
 let _ui = {};
-const freshUi = () => ({ busy: null, error: null, own: false, pasting: false, link: null, recoveryKey: null, justCreated: false, elsewhere: [], history: null, deleting: false });
+const freshUi = () => ({ busy: null, error: null, own: false, pasting: false, link: null, recoveryKey: null, justCreated: false, elsewhere: [], history: null, deleting: false, starting: null });
 
 const api = () => _ctx?.api || window.electron_api;
 const e = value => escapeHtml(String(value ?? ''));
@@ -158,6 +164,43 @@ function devicesHtml() {
   return card(t('devices.yours'), linkHtml() + rows, _ui.link ? '' : button('add', t('devices.add'), { kind: 'primary' }));
 }
 
+// ── Conversations of the other computers ──
+
+const COLUMNS = ['you', 'working', 'resting'];
+const urgency = tab => (peers.isWaiting(tab) ? -1 : COLUMNS.indexOf(tab.column));
+
+function computerHtml(computer) {
+  const { id, name, up, allowed, projects, tabs } = computer;
+  const head = (text, action = '') => `<div class="dv-row dv-computer"><span class="dv-dot ${up ? 'on' : ''}"></span><div class="dv-row-text"><div>${e(name)}</div>${text ? `<div class="dv-dim">${e(text)}</div>` : ''}</div>${action}</div>`;
+  if (!up) return head(t('devices.drive.off'));
+  if (allowed === false) return head(t('devices.drive.closed'));
+  if (allowed === null) return head(t('devices.drive.opening'));
+  const picker = _ui.starting !== id ? '' : `<form class="dv-form" data-dv-form="start" data-id="${e(id)}">
+      <label for="dv-project">${e(t('devices.drive.inProject'))}</label>
+      <div class="dv-field"><select id="dv-project">${[...projects].sort((a, b) => a.name.localeCompare(b.name)).map(project => `<option value="${e(project.id)}">${e(project.name)}</option>`).join('')}</select>
+      <button type="submit" class="dv-btn primary"${_ui.busy ? ' disabled' : ''}>${e(t('devices.drive.open'))}</button>${button('start-cancel', t('common.cancel'))}</div>
+    </form>`;
+  const rows = [...tabs].sort((a, b) => urgency(a) - urgency(b)).map(tab => `
+    <button type="button" class="dv-row dv-conversation${peers.isWaiting(tab) ? ' waiting' : ''}" data-dv="open-conversation" data-id="${e(id)}" data-tab-id="${e(tab.tabId)}">
+      <span class="dv-row-text"><span>${e(tab.name || tab.projectName)}</span><span class="dv-dim">${e([tab.projectName, tab.topic].filter(Boolean).join(' · '))}</span></span>
+      <span class="dv-state ${e(tab.column)}">${e(stateText(tab))}</span>
+    </button>`).join('');
+  return head(tabs.length ? '' : t('devices.drive.empty'), projects.length && !picker ? button('start', t('devices.drive.new'), { data: { id } }) : '') + picker + rows;
+}
+
+const driveHtml = () => card(t('devices.drive.title'), `
+  <div class="dv-row"><div class="dv-row-text"><div>${e(t('devices.drive.allow'))}</div><div class="dv-dim">${e(t('devices.drive.allowText'))}</div></div>
+    <label class="settings-toggle"><input type="checkbox" data-dv-toggle="drive" aria-label="${e(t('devices.drive.allow'))}"${_state.drivable ? ' checked' : ''}><span class="settings-toggle-slider"></span></label></div>
+  ${peers.list().sort((a, b) => b.up - a.up || a.name.localeCompare(b.name)).map(computerHtml).join('')}`);
+
+function openConversation(id, tabId) {
+  const root = document.getElementById('dv-peer');
+  _conversation?.close();
+  root.hidden = false;
+  document.querySelector('.dv-column').inert = true;
+  _conversation = openPeerConversation(root, { id, tabId, onClose() { _conversation = null; root.hidden = true; document.querySelector('.dv-column').inert = false; } });
+}
+
 function syncHtml() {
   const { sync, paused } = _state;
   const status = paused ? t('devices.syncPaused')
@@ -195,10 +238,10 @@ function sections() {
   if (_state.phase === 'locked') return { notice: noticeHtml(), main: lockedHtml() };
   if (_state.phase === 'needs-key') return { notice: noticeHtml(), main: needsKeyHtml() };
   if (_state.phase !== 'ready') return { notice: noticeHtml(), main: signedOutHtml() };
-  return { notice: noticeHtml(), main: errorHtml() + recoveryHtml() + accountHtml(), devices: devicesHtml(), elsewhere: elsewhereHtml(), sync: syncHtml(), end: dangerHtml() };
+  return { notice: noticeHtml(), main: errorHtml() + recoveryHtml() + accountHtml(), drive: driveHtml(), devices: devicesHtml(), elsewhere: elsewhereHtml(), sync: syncHtml(), end: dangerHtml() };
 }
 
-const SLOTS = ['notice', 'main', 'devices', 'elsewhere', 'sync', 'end'];
+const SLOTS = ['notice', 'main', 'drive', 'devices', 'elsewhere', 'sync', 'end'];
 
 function draw() {
   const wanted = sections();
@@ -208,7 +251,7 @@ function draw() {
     const el = document.getElementById(`dv-${slot}`);
     if (!el) return;
     // A refusal redraws the form: what was typed in it stays, the cursor too.
-    const typed = [...el.querySelectorAll('input[id]')].filter(input => input.type === 'text').map(({ id, value }) => [id, value]);
+    const typed = [...el.querySelectorAll('input[id], select[id]')].filter(input => input.type !== 'password').map(({ id, value }) => [id, value]);
     const focused = el.contains(document.activeElement) ? document.activeElement.id : '';
     el.innerHTML = html;
     _drawn[slot] = html;
@@ -262,10 +305,24 @@ const FORMS = {
   own: async form => signedIn(await run('sign-in', () => api().cloud.signIn(form.querySelector('input').value))),
   link: async form => signedIn(await run('sign-in', () => api().cloud.signInWithLink(form.querySelector('input').value))),
   key: form => run('key', () => api().cloud.enterRecoveryKey(form.querySelector('input').value)),
+  start: async form => {
+    const { id } = form.dataset, projectId = form.querySelector('select').value;
+    if (_ui.busy) return;
+    _ui.busy = 'start'; draw();
+    try {
+      const { tabId } = await peers.request(id, 'start', { projectId, text: '' });
+      _ui.starting = null;
+      openConversation(id, tabId);
+    } catch (err) { Toast.show(driveErrorText(err), 'error'); }
+    _ui.busy = null; draw();
+  },
   delete: async form => { if (await run('delete', () => api().cloud.deleteAccount(form.querySelector('input').value))) { _ui = freshUi(); draw(); } },
 };
 
 const ACTIONS = {
+  'open-conversation': ({ id, tabId }) => openConversation(id, tabId),
+  start: ({ id }) => { _ui.starting = id; draw(); document.getElementById('dv-project')?.focus(); },
+  'start-cancel': () => { _ui.starting = null; draw(); },
   guide: () => api().dialog.openExternal(GUIDE_URL),
   own: () => { _ui.own = true; _ui.pasting = false; _ui.error = null; draw(); document.getElementById('dv-address')?.focus(); },
   paste: () => { _ui.pasting = true; _ui.error = null; draw(); document.getElementById('dv-link')?.focus(); },
@@ -313,6 +370,7 @@ function buildHtml(settings) {
       <details class="dv-more" id="dv-wifi"><summary data-i18n="devices.wifi">${e(t('devices.wifi'))}</summary>${RemotePanel.buildHtml(settings)}</details>
       <details class="dv-more" id="dv-claude"><summary data-i18n="devices.claude">${e(t('devices.claude'))}</summary>${ClaudeRemotePanel.buildHtml(settings)}</details>
     </div>
+    <div id="dv-peer" class="dv-peer" hidden></div>
   </div>`;
 }
 
@@ -330,7 +388,12 @@ function setupHandlers(context) {
     FORMS[form.dataset.dvForm](form);
   });
   root.addEventListener('change', async event => {
-    if (event.target.dataset.dvToggle !== 'sync') return;
+    const { dvToggle } = event.target.dataset;
+    if (dvToggle === 'drive') {
+      if (!await run('drive', () => api().cloud.setDrivable(event.target.checked), { toast: true })) { _drawn.drive = null; draw(); }
+      return;
+    }
+    if (dvToggle !== 'sync') return;
     // Refused, the switch has to go back to what is true.
     if (!await run('pause', () => api().cloud.setPaused(!event.target.checked), { toast: true })) { _drawn.sync = null; draw(); }
   });
@@ -352,7 +415,8 @@ async function onActivate() {
       draw();
     });
     const offApplied = api().cloud.onApplied(types => { if (types.includes('project')) loadElsewhere(); });
-    _unsubscribe = () => { offState?.(); offApplied?.(); };
+    const offPeers = peers.subscribe(draw);
+    _unsubscribe = () => { offState?.(); offApplied?.(); offPeers(); };
   }
   const answer = await api().cloud.getState();
   if (!answer.ok) return;
@@ -371,6 +435,22 @@ function onDeactivate() {
   if (_state) draw();
 }
 
+/** On the Devices tab, from boot: how many conversations elsewhere wait on the user. */
+function startBadge() {
+  let shown = 0;
+  peers.subscribe(() => {
+    const count = peers.waitingCount();
+    if (count === shown) return;
+    shown = count;
+    const tab = document.querySelector('.nav-tab[data-tab="connectivity"]');
+    let badge = tab?.querySelector('.nav-tab-badge');
+    if (!count) { badge?.remove(); return; }
+    if (!badge) { badge = document.createElement('span'); badge.className = 'nav-tab-badge'; tab?.appendChild(badge); }
+    badge.textContent = String(count);
+    badge.title = t('devices.drive.waitingCount', { count });
+  });
+}
+
 /** Devices, scrolled to the claude.ai/code sessions. */
 function openClaudeSessions() {
   document.querySelector('.nav-tab[data-tab="connectivity"]')?.click();
@@ -380,4 +460,4 @@ function openClaudeSessions() {
   document.getElementById('crp-cloud-section')?.scrollIntoView?.({ block: 'start' });
 }
 
-module.exports = { buildHtml, setupHandlers, onActivate, onDeactivate, openClaudeSessions };
+module.exports = { buildHtml, setupHandlers, onActivate, onDeactivate, openClaudeSessions, startBadge };

@@ -6276,6 +6276,38 @@
       "prompt": "prompts",
       "mcp": "serveurs MCP",
       "time": "temps de travail"
+    },
+    "drive": {
+      "title": "Conversations de vos autres ordinateurs",
+      "allow": "Laisser mes autres ordinateurs piloter celui-ci",
+      "allowText": "Ils peuvent lire les conversations de chat ouvertes ici, y répondre et en commencer. Claude agit alors sur cet ordinateur comme si vous étiez devant.",
+      "off": "Éteint, ou application fermée ou trop ancienne",
+      "closed": "Il ne se laisse pas piloter. Activez-le dans Appareils, sur cet ordinateur-là.",
+      "empty": "Aucune conversation de chat ouverte",
+      "new": "Nouvelle conversation",
+      "inProject": "Dans quel projet ?",
+      "open": "Ouvrir",
+      "opening": "Ouverture…",
+      "reconnecting": "Cet ordinateur ne répond plus. La conversation reviendra avec lui.",
+      "working": "Au travail",
+      "resting": "Au repos",
+      "result": "Réponse à lire",
+      "failed": "Erreur",
+      "waiting": "Vous attend",
+      "images": "[{count} image(s)]",
+      "notSent": "« {name} » ne peut pas être envoyé à un autre ordinateur.",
+      "waitingCount": "{count} conversation(s) vous attendent sur un autre ordinateur",
+      "errors": {
+        "offline": "Cet ordinateur n’est pas connecté.",
+        "timeout": "Cet ordinateur n’a pas répondu. Réessayez.",
+        "not-allowed": "Cet ordinateur ne se laisse plus piloter.",
+        "no-tab": "Cette conversation a été fermée sur l’autre ordinateur.",
+        "no-project": "Ce projet n’est plus sur cet ordinateur.",
+        "no-window": "L’application n’a pas de fenêtre ouverte sur cet ordinateur.",
+        "too-large": "Trop lourd pour être envoyé. Joignez moins de fichiers, ou des plus petits.",
+        "unknown": "Cet ordinateur utilise une autre version de l’application. Mettez les deux à jour."
+      },
+      "back": "Retour"
     }
   }
 }

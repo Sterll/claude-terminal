@@ -431,6 +431,7 @@ npm install
 ### Devices (account, sync, phone)
 - **One account** in the Devices screen: sign in once per computer, in your browser, then add the next one or a phone with a single link or QR code
 - **Free on your own server**: one install command on a Linux machine, HTTPS included, then automatic updates. See [`cloud/docs/README.md`](cloud/docs/README.md)
+- **Drive one computer from another**: read the chat conversations open on it, answer Claude, approve what it asks or start a new one. Off until you allow it on that computer
 - **End-to-end encrypted**: your devices hold the key, the server stores and passes along what it cannot read. A recovery key opens the account if you lose them all
 - **Sync** of projects, settings, skills, agents, `CLAUDE.md`, knowledge, workspaces, context packs, prompts, MCP servers and time, item by item, so two edits on two computers do not collide. What a sync replaced or deleted can be restored for 30 days
 - What belongs to one machine stays there: folder paths, shell, ports, hooks, permissions, Claude accounts, database secrets, MCP variables and headers. A project of another computer waits until you clone it or choose its folder

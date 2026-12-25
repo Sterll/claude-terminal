@@ -411,6 +411,7 @@ npm install
 ### Dispositivos (conta, sincronização, celular)
 - **Uma única conta** na tela Dispositivos: entre uma vez por computador, no navegador, e adicione o próximo ou um celular com um único link ou QR code
 - **Grátis no seu próprio servidor**: um comando de instalação em uma máquina Linux, com HTTPS incluído, e depois atualizações automáticas. Veja [`cloud/docs/README.md`](cloud/docs/README.md)
+- **Controle um computador a partir de outro**: leia as conversas de chat abertas nele, responda ao Claude, aprove o que ele pede ou inicie uma nova. Desativado até você permitir naquele computador
 - **Criptografia de ponta a ponta**: seus dispositivos têm a chave, o servidor guarda e repassa o que não consegue ler. Uma chave de recuperação abre a conta se você perder todos
 - **Sincronização** de projetos, configurações, skills, agentes, `CLAUDE.md`, conhecimento, workspaces, pacotes de contexto, prompts, servidores MCP e tempo, item por item: duas edições em dois computadores não se chocam. O que uma sincronização substituiu ou excluiu pode ser restaurado por 30 dias
 - O que pertence a uma máquina fica nela: caminhos de pastas, shell, portas, hooks, permissões, contas do Claude, segredos de bancos de dados, variáveis e cabeçalhos MCP. Um projeto de outro computador espera até você cloná-lo ou escolher a pasta

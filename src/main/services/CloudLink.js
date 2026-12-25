@@ -9,6 +9,9 @@
  * session (`hi`), every frame it sends names that session and a number that
  * only goes up, and a frame seen before is refused. The other direction has
  * the same protection through `epoch`, new at each connection.
+ *
+ * The user's other computers use the same socket with another key and other
+ * rules (`PeerLink.js`): this file only carries what they say.
  */
 const crypto = require('crypto');
 const WebSocket = require('ws');
@@ -17,6 +20,8 @@ const { createBox } = require('../../shared/cloud-crypto');
 const RETRY_MS = [1000, 2000, 5000, 15_000, 30_000, 60_000];
 const HEARTBEAT_MS = 30_000;
 const MAX_FRAME = 12 * 1024 * 1024;
+const MAX_PEER = MAX_FRAME - 64 * 1024; // the server closes the socket on a larger one
+const PEER = 'p:'; // what tells a computer's frame from a phone's
 
 /**
  * @param {object} handlers
@@ -26,9 +31,10 @@ const MAX_FRAME = 12 * 1024 * 1024;
  * @param {(workflowId: string, payload: any) => void} handlers.onHook
  * @param {(state: { online: boolean, devices: object[] }) => void} handlers.onState
  * @param {(reason: 'signed-out'|'plan') => void} handlers.onRefused
+ * @param {(from: string, payload: object) => void} [handlers.onPeer] opened with the key only computers have
  */
-function createCloudLink({ onMessage, onPhone, onSync, onHook, onState, onRefused }) {
-  let target = null; // { url, token, box }
+function createCloudLink({ onMessage, onPhone, onSync, onHook, onState, onRefused, onPeer = () => {} }) {
+  let target = null; // { url, token, box, peers }
   let ws = null, retry = null, heartbeat = null, attempts = 0, alive = false;
   let self = null, online = false, devices = [];
   let epoch = '', sent = 0;
@@ -50,6 +56,13 @@ function createCloudLink({ onMessage, onPhone, onSync, onHook, onState, onRefuse
 
   function receive(frame) {
     if (typeof frame.from !== 'string' || typeof frame.data !== 'string') return;
+    if (frame.data.startsWith(PEER)) {
+      let payload;
+      try { payload = target.peers.open(frame.data.slice(PEER.length), `${frame.from}>${self}`); }
+      catch { console.warn('[Link] Dropped a computer frame that does not open with the account key'); return; }
+      onPeer(frame.from, payload);
+      return;
+    }
     let inner;
     try { inner = target.box.open(frame.data, `${frame.from}>${self}`); }
     catch { console.warn('[Link] Dropped a frame that does not open with the account key'); return; }
@@ -114,7 +127,7 @@ function createCloudLink({ onMessage, onPhone, onSync, onHook, onState, onRefuse
   }
 
   return {
-    start({ url, token, key }) { this.stop(); target = { url, token, box: createBox(key, 'link') }; attempts = 0; open(); },
+    start({ url, token, key }) { this.stop(); target = { url, token, box: createBox(key, 'link'), peers: createBox(key, 'peer') }; attempts = 0; open(); },
     stop() {
       target = null;
       clearTimeout(retry); clearInterval(heartbeat);
@@ -124,6 +137,14 @@ function createCloudLink({ onMessage, onPhone, onSync, onHook, onState, onRefuse
     /** For RemoteServer: only worth calling when a phone is listening. */
     get connected() { return online && sessions.size > 0 && phones().length > 0; },
     send(text) { return transmit({ epoch, n: ++sent, m: JSON.parse(text) }); },
+    /** @returns {boolean} false when offline. Throws `too-large` rather than lose the connection over it. */
+    sendPeer(to, payload) {
+      if (!online || ws?.readyState !== WebSocket.OPEN) return false;
+      const data = PEER + target.peers.seal(payload, `${self}>${to}`);
+      if (data.length > MAX_PEER) throw Object.assign(new Error('Too large to send to the other computer'), { code: 'too-large' });
+      ws.send(JSON.stringify({ t: 'msg', to, data }));
+      return true;
+    },
     state: () => ({ online, devices }),
   };
 }
