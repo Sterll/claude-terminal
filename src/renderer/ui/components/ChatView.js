@@ -295,7 +295,7 @@ class ChatView extends BaseComponent {
   let selectedEffort = initialEffort || getSetting('effortLevel') || 'high';
   // Permission mode, per conversation like the model. The stored
   // `executionMode` is only the default a new tab starts from; skipPermissions
-  // (cloud tabs, quick actions, per-project override) forces bypass.
+  // (quick actions, per-project override) forces bypass.
   let selectedMode = skipPermissions ? 'bypassPermissions' : modeFromSetting(getSetting('executionMode'));
   // The notice above the composer for a premium model nobody chose in this
   // tab. It retires on the first prompt, on dismiss, and as soon as the model
@@ -525,7 +525,6 @@ class ChatView extends BaseComponent {
               <div class="chat-mode-dropdown" style="display:none"></div>
             </div>
             <span class="chat-status-dot"></span>
-            ${project.isCloud ? `<span class="chat-status-cloud-badge">${escapeHtml(t('chat.cloudBadge') || 'Cloud')}</span>` : ''}
             <span class="chat-status-text">${escapeHtml(t('chat.ready'))}</span>
             <span class="chat-status-elapsed" title="${escapeHtml(t('chat.elapsedTitle') || 'Time spent on this turn')}" hidden></span>
             <button class="chat-search-btn" title="${escapeHtml(t('chat.searchConversation') || 'Search in conversation')}">
@@ -588,7 +587,7 @@ class ChatView extends BaseComponent {
   const gitTabCiEl = gitTabBtn.querySelector('.chat-tab-ci');
   const gitTabAttentionEl = gitTabBtn.querySelector('.chat-tab-badge[data-badge="git"]');
   // Where the session's branch stands (chat/gitTab.js). The tab appears once
-  // the folder turns out to be a repository; a cloud project has no local one.
+  // the folder turns out to be a repository;
   // With the CLI's session id it reads the session's transcript and shows the
   // worktrees it actually used; a resumed tab has that id from the start.
   // Its pull requests' checks are the session's CI: a dot on the tab button
@@ -645,7 +644,7 @@ class ChatView extends BaseComponent {
   });
   // Not read until the chat is first on screen: tabs restored in the
   // background do not each read a transcript, git and GitHub at startup.
-  if (!project.isCloud) gitTab.probeWhenOnScreen(chatView);
+  gitTab.probeWhenOnScreen(chatView);
 
   // The tickets this session works on (chat/ticketsTab.js). Shown while a
   // tracker is connected, following connects and disconnects. Keyed by the CLI session id; a new tab has none yet,
@@ -755,8 +754,7 @@ class ChatView extends BaseComponent {
   const sessionBrief = createSessionBrief({
     api,
     bodyEl: chatView.querySelector('.chat-brief-body'),
-    // A cloud session's transcript is not on this machine to read.
-    getSessionId: () => (project.isCloud ? null : sdkSessionId || (resumeSessionId && !forkSession ? resumeSessionId : null)),
+    getSessionId: () => sdkSessionId || (resumeSessionId && !forkSession ? resumeSessionId : null),
     getProjectPath: () => project.path,
     getProjectName: () => project.name || '',
     // Read collapsed too: the strip's dot says when the brief is behind.
@@ -2927,15 +2925,12 @@ class ChatView extends BaseComponent {
     }
 
     const query = atMatch[1].toLowerCase();
-    const LOCAL_ONLY_MENTIONS = ['file', 'git', 'errors', 'selection', 'todos'];
     // The app's own errors and the editor selection are local, whatever the
     // project; a remote chat cannot use them (the `localMentions` row).
     const REMOTE_EXCLUDED_MENTIONS = ['errors', 'selection'];
     const localMentionsOk = !remoteChat.isRemote
       && require('../../../shared/remote-capabilities').can(project, 'localMentions').ok;
-    const availableMentions = project.isCloud
-      ? MENTION_TYPES.filter(m => !LOCAL_ONLY_MENTIONS.includes(m.type))
-      : !localMentionsOk ? MENTION_TYPES.filter(m => !REMOTE_EXCLUDED_MENTIONS.includes(m.type)) : MENTION_TYPES;
+    const availableMentions = !localMentionsOk ? MENTION_TYPES.filter(m => !REMOTE_EXCLUDED_MENTIONS.includes(m.type)) : MENTION_TYPES;
     // On the keyword as typed too: `@doc` is the workspaceDoc source, and the
     // query is lowercased while `ParallelTask` is not.
     const filtered = availableMentions.filter(m => m.type.toLowerCase().includes(query) || String(m.label || '').toLowerCase().startsWith('@' + query));
@@ -3862,7 +3857,7 @@ class ChatView extends BaseComponent {
   function restoreShutdownQuestion(msgs) {
     // A fork, from an earlier point or of the whole session (the question is
     // the parent's, still asked there), or a message that already went out
-    if (destroyed || forkSession || resumeSessionAt || sessionId || project.isCloud) return;
+    if (destroyed || forkSession || resumeSessionAt || sessionId) return;
     const found = findShutdownQuestion(msgs);
     if (!found) return;
     const requestId = RESTORED_PREFIX + found.toolUseId;
@@ -3961,7 +3956,7 @@ class ChatView extends BaseComponent {
         : (wakingFromHibernation ? conversationAccountId() : getProjectAccount(project.id)),
       prompt: msg.prompt || '',
       // Per conversation: the footer's mode picker owns it. skipPermissions
-      // (cloud tabs, quick actions, per-project override) seeded it with
+      // (quick actions, per-project override) seeded it with
       // bypass; the stored executionMode seeded everything else.
       permissionMode: selectedMode,
       sessionId,
@@ -3975,7 +3970,6 @@ class ChatView extends BaseComponent {
       autoCompactWindow: handoffCompactWindow(),
       persistSession: !getSetting('ephemeralChats'),
       userMessageUuid: msg.userMessageUuid || null,
-      ...(project.isCloud ? { cloud: true, cloudProjectName: project.cloudProjectName } : {}),
     };
     // Persona: optional name + custom instructions appended to claude_code preset
     const personaName = getSetting('personaName');
@@ -7736,7 +7730,7 @@ class ChatView extends BaseComponent {
    * no background task still working for it.
    */
   function canHandOff() {
-    if (destroyed || !sessionId || !sdkSessionId || project?.isCloud) return false;
+    if (destroyed || !sessionId || !sdkSessionId) return false;
     if (isStreaming || switchingAccount || pendingQueuedSends.length) return false;
     if (messagesEl.querySelector('.chat-msg-user.queued')) return false;
     const owned = taskOwnerKey ? tasksStore.listTasksForOwner(taskOwnerKey) : [];
@@ -7950,7 +7944,6 @@ class ChatView extends BaseComponent {
       liveTasks: live && hasRunningTasks(),
       // A forked resume reads the transcript on this machine
       canSummarize: !remoteChat.isRemote && lastStartOpts?.persistSession !== false,
-      cloud: !!project?.isCloud,
     });
     return { action, idleMs: idleFor(lastApiAt, now), tokens: inputTokens };
   }
@@ -8170,7 +8163,6 @@ class ChatView extends BaseComponent {
       handoff: contextHandoff.isSummarizing(),
       runningTasks: tasksStore.listTasksForOwner(taskOwnerKey).some(task => task.status === 'running'),
       shared: remoteMirrored,
-      cloud: !!project.isCloud,
     }),
     hibernate: hibernateSession,
   });
@@ -8189,7 +8181,6 @@ class ChatView extends BaseComponent {
       queued: !!(pendingModelPush || pendingEffortPush || pendingQueuedSends.length)
         || !!messagesEl.querySelector('.chat-msg-user.queued'),
       handoff: contextHandoff.isSummarizing() || contextHandoff.phase === 'ready',
-      cloud: !!project.isCloud,
     }),
     compact: ({ idleMs, tokens }) => runIdleCompaction({ kind: 'warm', idleMs, tokens }),
   });
@@ -9545,7 +9536,7 @@ class ChatView extends BaseComponent {
    * the full reload to cost something.
    */
   function canCarryOnSummary() {
-    if (destroyed || remoteChat.isRemote || project?.isCloud) return false;
+    if (destroyed || remoteChat.isRemote) return false;
     if (!(sdkSessionId || resumeSessionId) || lastStartOpts?.persistSession === false) return false;
     return carryWorthOffering(inputTokens);
   }
@@ -9891,7 +9882,6 @@ class ChatView extends BaseComponent {
   const unsubPerm = api.chat.onPermissionRequest((data) => {
     if (data.sessionId !== sessionId) return;
     noteActivity();
-    if (project.isCloud) return; // Cloud sessions bypass permissions
     removeThinkingIndicator();
     appendPermissionCard(data);
     const userAction = isUserActionTool(data.toolName);
@@ -10088,7 +10078,6 @@ class ChatView extends BaseComponent {
   const unsubElicit = api.chat.onElicitationRequest((data) => {
     if (data.sessionId !== sessionId) return;
     noteActivity();
-    if (project.isCloud) return;
     removeThinkingIndicator();
     appendElicitationCard(data);
     setStatus('waiting', t('chat.waitingForInput') || 'Waiting for input...');

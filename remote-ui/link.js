@@ -167,5 +167,3 @@ const AccountLink = (() => {
 
   return { supported, parse, claim, connect };
 })();
-
-if (typeof module !== 'undefined') module.exports = AccountLink;

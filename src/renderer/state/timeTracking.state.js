@@ -17,7 +17,7 @@ const { fileExists } = require('../utils/fs-async');
 const fsp = require('../utils/fs-async').fsp;
 const { State } = require('./State');
 const { t } = require('../i18n');
-const { timeTrackingFile, projectsFile } = require('../utils/paths');
+const { timeTrackingFile, timeDevicesFile, projectsFile } = require('../utils/paths');
 const ArchiveService = require('../services/ArchiveService');
 
 // ============================================================
@@ -66,6 +66,10 @@ let loadFailed = false;
 // holds the current month, but a week can start in the previous one: without
 // these, the week total dropped to the days of the new month on the 1st.
 let previousMonthGlobalSessions = [];
+// What the user's other computers tracked, written by the sync. Read here and
+// never put in dataState: it would be saved as this machine's own time, sent
+// back, and counted twice everywhere.
+let otherDevices = { global: [], projects: {} };
 
 // ============================================================
 // PERSISTENCE
@@ -118,6 +122,36 @@ async function loadData() {
       console.error('[TimeTracking] Could not notify user of corruption');
     }
   }
+}
+
+/** Read again what the other computers tracked. A file that cannot be read keeps the last answer. */
+async function loadOtherDevicesTime() {
+  let days;
+  try {
+    if (!await fileExists(timeDevicesFile)) { otherDevices = { global: [], projects: {} }; return; }
+    days = JSON.parse(await fsp.readFile(timeDevicesFile, 'utf8')).days || {};
+  } catch (e) { console.warn('[TimeTracking] Time of the other computers unreadable:', e.message); return; }
+  const next = { global: [], projects: {} };
+  const sessions = rows => (Array.isArray(rows) ? rows : [])
+    .filter(row => Array.isArray(row) && Number.isFinite(row[0]) && Number.isFinite(row[1]) && row[1] >= row[0])
+    .map(([start, end, duration]) => ({ startTime: new Date(start).toISOString(), endTime: new Date(end).toISOString(), duration: Number(duration) || 0 }));
+  for (const day of Object.values(days)) {
+    next.global.push(...sessions(day?.global));
+    for (const [id, rows] of Object.entries(day?.projects || {})) (next.projects[id] = next.projects[id] || []).push(...sessions(rows));
+  }
+  otherDevices = next;
+  dataState.set({ ...dataState.get() }); // whoever shows a total draws it again
+}
+
+/** @param {string|null} projectId null for the whole day @param {string} month "YYYY-MM" */
+function getOtherDevicesSessions(projectId, month) {
+  return (projectId ? otherDevices.projects[projectId] || [] : otherDevices.global).filter(session => localMonthOf(session.startTime) === month);
+}
+
+/** This machine's sessions of the month with the other computers' among them, in order. */
+function withOtherDevices(own, projectId) {
+  const others = getOtherDevicesSessions(projectId, getMonthString());
+  return others.length ? own.concat(others).sort((a, b) => new Date(a.startTime) - new Date(b.startTime)) : own;
 }
 
 /**
@@ -236,6 +270,8 @@ async function initTimeTracking(projectsState) {
 
   // 6. Load the previous month's sessions, for a week that straddles it
   await loadPreviousMonthSessions();
+
+  await loadOtherDevicesTime();
 
   // 7. Cleanup orphaned projects
   cleanupOrphans();
@@ -693,7 +729,7 @@ function getGlobalTimes() {
   // The previous month's archived sessions only ever reach the week (and the
   // odd session that crossed midnight into the 1st), but the clamping below
   // already keeps each one to its own period, so they need no special case.
-  const sessions = previousMonthGlobalSessions.concat(state.global?.sessions || []);
+  const sessions = previousMonthGlobalSessions.concat(state.global?.sessions || [], otherDevices.global);
   for (const session of sessions) {
     const start = new Date(session.startTime).getTime();
     const end = new Date(session.endTime).getTime();
@@ -720,8 +756,7 @@ function getProjectTimes(projectId) {
 
   const now = Date.now();
   const todayStart = startOfDay(now);
-  const state = dataState.get();
-  const sessions = state.projects?.[projectId]?.sessions || [];
+  const sessions = getProjectSessions(projectId);
 
   let today = 0, total = 0;
   for (const s of sessions) {
@@ -747,11 +782,12 @@ function getProjectTimes(projectId) {
 function getProjectSessions(projectId) {
   if (!projectId) return [];
   const state = dataState.get();
-  return state.projects?.[projectId]?.sessions || [];
+  return withOtherDevices(state.projects?.[projectId]?.sessions || [], projectId);
 }
 
 function getGlobalTrackingData() {
-  return dataState.get().global || { sessions: [] };
+  const own = dataState.get().global || { sessions: [] };
+  return { ...own, sessions: withOtherDevices(own.sessions || [], null) };
 }
 
 // ============================================================
@@ -873,6 +909,8 @@ module.exports = {
   getGlobalTimes,
   getProjectSessions,
   getGlobalTrackingData,
+  getOtherDevicesSessions,
+  loadOtherDevicesTime,
   isTracking,
   getActiveProjectCount
 };

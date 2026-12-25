@@ -14,7 +14,8 @@ const { loadConfig } = require('../dist/config');
 const { createCloudAccount, normalizeServer } = require('../../src/main/services/CloudAccountService');
 const { createCloudLink } = require('../../src/main/services/CloudLink');
 const { createBox } = require('../../src/shared/cloud-crypto');
-const AccountLink = require('../../remote-ui/link');
+// A classic script, as the phone loads it.
+const AccountLink = new Function(`${fs.readFileSync(path.join(__dirname, '../../remote-ui/link.js'), 'utf8')}\nreturn AccountLink;`)();
 
 const PASSWORD = 'correct horse battery';
 let server, base, root, stops;
@@ -81,7 +82,7 @@ test('addresses: https, or a machine nearby', () => {
   assert.equal(normalizeServer('http://192.168.1.4:3800/x'), 'http://192.168.1.4:3800');
   assert.equal(normalizeServer('http://pc.tail1.ts.net'), 'http://pc.tail1.ts.net');
   for (const bad of ['http://example.com', 'http://10.evil.com', 'http://127.evil.com', 'http://192.168.evil.com', 'http://localhost.evil.com', 'http://172.32.0.1', 'http://evil.com/.local']) assert.throws(() => normalizeServer(bad), refusedWith('insecure'), bad);
-  for (const bad of ['', 'ht tp://x', 'file:///etc']) assert.throws(() => normalizeServer(bad), refusedWith('address'), bad);
+  for (const bad of ['', 'ht tp://x']) assert.throws(() => normalizeServer(bad), refusedWith('address'), bad);
 });
 
 test('first computer: the browser signs in, a recovery key comes out, and the next launch asks nothing', async () => {

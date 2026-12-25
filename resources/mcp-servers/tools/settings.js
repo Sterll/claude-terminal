@@ -95,23 +95,6 @@ const KNOWN_SETTINGS = new Set([
   // Agent colors
   'agentColors',
 
-  // Cloud sync
-  'cloudServerUrl',
-  'cloudAutoConnect',
-  'cloudAutoSync',
-  'cloudSyncSettings',
-  'cloudSyncProjects',
-  'cloudSyncTimeTracking',
-  'cloudSyncConversations',
-  'cloudSyncSkills',
-  'cloudSyncMcpConfigs',
-  'cloudSyncKeybindings',
-  'cloudSyncMemory',
-  'cloudSyncHooksConfig',
-  'cloudSyncPlugins',
-  'cloudAutoUploadProjects',
-  'cloudExcludeSensitiveFiles',
-
   // GitHub Enterprise
   'githubApiUrl',
   'githubHostname',
@@ -136,7 +119,6 @@ const READONLY_SETTINGS = new Set([
   'externalTerminal',
   'externalTerminalProfile',
   'externalTerminalCustomCommand',
-  'cloudApiKey',            // Credentials
   'remotePersistentPinValue', // Auth PIN
   'telemetryEnabled',       // Privacy: user must opt-in via UI
   'telemetryUuid',          // Privacy: tracking ID

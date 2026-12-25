@@ -198,11 +198,6 @@ class TerminalManager extends BaseComponent {
     this._path = window.electron_nodeModules.path;
     this._fs = window.electron_nodeModules.fs;
 
-    // Global callback for opening cloud chat from CloudPanel
-    window._openCloudChat = (cloudProject) => {
-      this._createChatTerminal(cloudProject, { skipPermissions: true, tabTag: { label: 'Cloud', color: '#3b82f6' } });
-    };
-
     // ── Mutable state ──
     this._scrapingEventCallback = null;
     this._fivemConsoleIds = new Map();
@@ -6117,8 +6112,7 @@ class TerminalManager extends BaseComponent {
 
     const id = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     let _chatSessionId = null;
-    const isCloud = !!project.isCloud;
-    const projectIndex = isCloud ? -1 : getProjectIndex(parentProjectId || project.id);
+    const projectIndex = getProjectIndex(parentProjectId || project.id);
     const tabName = customName || project.name;
     const nowIsoChat = new Date().toISOString();
 
@@ -6134,7 +6128,7 @@ class TerminalManager extends BaseComponent {
       isBasic: false,
       mode: 'chat',
       chatView: null,
-      tabId: generateTabId(parentProjectId || project.id || 'cloud'),
+      tabId: generateTabId(parentProjectId || project.id),
       createdAt: nowIsoChat,
       lastActivityAt: nowIsoChat,
       ...(parentProjectId ? { parentProjectId } : {}),
@@ -6142,7 +6136,7 @@ class TerminalManager extends BaseComponent {
     };
 
     addTerminal(id, termData, { activate: !background });
-    if (!isCloud) heartbeat(parentProjectId || project.id, 'terminal');
+    heartbeat(parentProjectId || project.id, 'terminal');
 
     const tabsContainer = document.getElementById('terminals-tabs');
     const tab = document.createElement('div');
@@ -6159,9 +6153,9 @@ class TerminalManager extends BaseComponent {
     ${worktreeIconHtmlChat}
     <span class="tab-name">${escapeHtml(tabName)}</span>
     ${tabTagHtml}
-    ${isCloud ? '' : `<button class="tab-mode-toggle" title="${escapeHtml(t('chat.switchToTerminal'))}">
+    <button class="tab-mode-toggle" title="${escapeHtml(t('chat.switchToTerminal'))}">
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v12zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z"/></svg>
-    </button>`}
+    </button>
     <button class="tab-close" aria-label="${escapeHtml(t('common.close'))}"><svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.5" fill="none"/></svg></button>`;
     tabsContainer.appendChild(tab);
 
@@ -6175,12 +6169,12 @@ class TerminalManager extends BaseComponent {
     // its tab carries the same host badge and holds the host. There is no PTY
     // here: the record only ever paints the badge (a chat reports a lost
     // connection in its own transcript). Answers false for a local project.
-    if (!isCloud) this._remoteTabs.attach(id, { project, tabEl: tab, wrapperEl: wrapper, isClaude: true });
+    this._remoteTabs.attach(id, { project, tabEl: tab, wrapperEl: wrapper, isClaude: true });
 
     document.getElementById('empty-terminals').style.display = 'none';
 
-    const projSettings = isCloud ? {} : getProjectSettingsState(parentProjectId || project.id);
-    const effectiveSkipPermissions = isCloud || skipPermissions || (projSettings.skipPermissions === true);
+    const projSettings = getProjectSettingsState(parentProjectId || project.id);
+    const effectiveSkipPermissions = skipPermissions || (projSettings.skipPermissions === true);
     const effectiveModel = initialModel || projSettings.chatModel || null;
     const effectiveEffort = initialEffort || projSettings.effortLevel || null;
 

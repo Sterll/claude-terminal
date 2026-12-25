@@ -23,10 +23,29 @@ function getDataDir() {
   return process.env.CT_DATA_DIR || '';
 }
 
+/** Adds what the user's other computers tracked this month. Only in memory: this module never writes. */
+function withOtherDevices(data) {
+  let days;
+  try { days = JSON.parse(fs.readFileSync(path.join(getDataDir(), 'time-devices.json'), 'utf8')).days || {}; } catch { return data; }
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const sessions = rows => (Array.isArray(rows) ? rows : []).filter(row => Array.isArray(row) && row[1] >= row[0])
+    .map(([start, end, duration]) => ({ startTime: new Date(start).toISOString(), endTime: new Date(end).toISOString(), duration: Number(duration) || 0 }));
+  const add = (owner, rows) => { owner.sessions = [...(owner.sessions || []), ...sessions(rows)].sort((a, b) => new Date(a.startTime) - new Date(b.startTime)); };
+  data.global = data.global || { sessions: [] };
+  data.projects = data.projects || {};
+  for (const [id, day] of Object.entries(days)) {
+    if (!id.includes(`/${month}-`)) continue;
+    add(data.global, day?.global);
+    for (const [project, rows] of Object.entries(day?.projects || {})) add(data.projects[project] = data.projects[project] || { sessions: [] }, rows);
+  }
+  return data;
+}
+
 function loadTimeTracking() {
   const file = path.join(getDataDir(), 'timetracking.json');
   try {
-    if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (fs.existsSync(file)) return withOtherDevices(JSON.parse(fs.readFileSync(file, 'utf8')));
   } catch (e) {
     log('Error reading timetracking.json:', e.message);
   }

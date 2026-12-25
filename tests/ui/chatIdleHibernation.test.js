@@ -29,7 +29,6 @@ const idleTab = (over = {}) => ({
   handoff: false,
   runningTasks: false,
   shared: false,
-  cloud: false,
   ...over,
 });
 
@@ -69,7 +68,6 @@ describe('shouldHibernate', () => {
     ['the handoff is writing its summary', { handoff: true }],
     ['a background task is running', { runningTasks: true }],
     ['it is shared to claude.ai', { shared: true }],
-    ['it is a cloud project', { cloud: true }],
   ])('stays awake when %s', (_label, over) => {
     expect(shouldHibernate(idleTab(over))).toBe(false);
   });

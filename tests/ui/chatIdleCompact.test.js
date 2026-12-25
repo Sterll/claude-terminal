@@ -52,7 +52,6 @@ const coldSend = (over = {}) => ({
   midTurn: false,
   liveTasks: false,
   canSummarize: true,
-  cloud: false,
   ...over,
 });
 
@@ -67,7 +66,6 @@ const warmTab = (over = {}) => ({
   waitingOnUser: false,
   queued: false,
   handoff: false,
-  cloud: false,
   ...over,
 });
 
@@ -98,7 +96,6 @@ describe('idle compaction decisions', () => {
     ['re-reading costs less than a summary', { tokens: MIN_COMPACT_TOKENS - 1 }],
     ['a turn is running or something waits on the user', { midTurn: true }],
     ['there is no session to continue', { resumable: false }],
-    ['it is a cloud project', { cloud: true }],
   ])('the message goes out as before when %s', (_why, over) => {
     expect(planSend(coldSend(over))).toBe('send');
   });
@@ -141,7 +138,6 @@ describe('idle compaction decisions', () => {
     ['the conversation is small', { tokens: 99999 }],
     ['the setting is off', { enabled: false }],
     ['there is nothing to resume', { resumable: false }],
-    ['it is a cloud project', { cloud: true }],
   ])('never mid-turn nor needlessly: not when %s', (_why, over) => {
     expect(shouldCompactWarm(warmTab(over))).toBe(false);
   });

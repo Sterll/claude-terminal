@@ -3,7 +3,7 @@
  * Renders a detailed time tracking dashboard with charts, stats, and project breakdown
  */
 
-const { projectsState, getGlobalTimes, getProjectTimes, getProjectSessions, getGlobalTrackingData, getSetting, setSetting } = require('../state');
+const { projectsState, getGlobalTimes, getProjectTimes, getProjectSessions, getGlobalTrackingData, getOtherDevicesSessions, getSetting, setSetting } = require('../state');
 const { escapeHtml } = require('../utils');
 const { sanitizeColor } = require('../utils/color');
 const { formatDuration, formatDurationLarge } = require('../utils/format');
@@ -152,6 +152,16 @@ async function getSessionsForPeriod() {
           }
         }
       }
+      // The archive is this machine's; what the other computers did that month
+      const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
+      for (const project of projects) {
+        for (const session of getOtherDevicesSessions(project.id, monthKey)) {
+          const sessionDate = new Date(session.startTime);
+          if (sessionDate >= periodStart && sessionDate < periodEnd) {
+            allSessions.push({ ...session, projectId: project.id, projectName: project.name, projectColor: project.color || '#d97706' });
+          }
+        }
+      }
     }
   }
 
@@ -200,7 +210,7 @@ async function getGlobalSessionsForPeriod() {
       }
     } else {
       const archived = await ArchiveService.getArchivedGlobalSessions(year, month);
-      allSessions = allSessions.concat(archived);
+      allSessions = allSessions.concat(archived, getOtherDevicesSessions(null, `${year}-${String(month + 1).padStart(2, '0')}`));
     }
   }
 

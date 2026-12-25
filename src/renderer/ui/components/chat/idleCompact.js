@@ -119,11 +119,10 @@ function cacheExpired(lastApiAt, now) {
  * @param {boolean} s.midTurn - a turn running, or anything waiting on the user or in flight
  * @param {boolean} s.liveTasks - background tasks still running in the session's process
  * @param {boolean} s.canSummarize - its transcript is on this machine, for a forked resume to read
- * @param {boolean} [s.cloud] - a cloud project, whose session is not a local process
  * @returns {'send'|'compact'|'summary'}
  */
 function planSend(s) {
-  if (!s || !s.enabled || s.cloud || !s.resumable || s.midTurn) return 'send';
+  if (!s || !s.enabled || !s.resumable || s.midTurn) return 'send';
   if (!(s.tokens >= MIN_COMPACT_TOKENS) || !cacheExpired(s.lastApiAt, s.now)) return 'send';
   // A new session would orphan the tasks. Slash commands never get here
   // (bypassesGuard), so a summary seed never ends up as a command's arguments.
@@ -143,11 +142,10 @@ function planSend(s) {
  * @param {boolean} s.waitingOnUser - a question, permission or plan card unanswered
  * @param {boolean} s.queued - a message or a model/effort switch waiting to go out
  * @param {boolean} s.handoff - a handoff summary being written
- * @param {boolean} [s.cloud]
  * @returns {boolean}
  */
 function shouldCompactWarm(s) {
-  if (!s || !s.enabled || s.cloud || !s.resumable) return false;
+  if (!s || !s.enabled || !s.resumable) return false;
   if (!(s.tokens >= MIN_COMPACT_TOKENS)) return false;
   const idle = idleFor(s.lastApiAt, s.now);
   if (idle < WARM_COMPACT_AFTER_MS || idle >= WARM_COMPACT_LAST_START_MS) return false;

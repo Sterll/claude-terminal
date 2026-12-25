@@ -258,7 +258,8 @@ function createCloudAccount({ file, secrets, hostedServer, device, openBrowser, 
       await forget();
     },
     async removeDevice(id) { signedIn(); await request('DELETE', `/v2/devices/${encodeURIComponent(id)}`); return refresh(); },
-    async deleteAccount(password) { signedIn(); await request('POST', '/v2/account/delete', { password }); await forget('deleted'); },
+    /** Also without the key: it is the way out for someone who lost it. */
+    async deleteAccount(password) { await request('POST', '/v2/account/delete', { password }); await forget('deleted'); },
     async manageBilling() { signedIn(); const { url } = await request('POST', '/v2/billing', {}); if (!/^https:\/\//.test(url)) throw accountError('server', 'Invalid payment address'); await openBrowser(url); },
     async setPaused(paused) { signedIn(); stored.paused = !!paused; await save(); if (paused) await sync.stop(); else sync.start({ id: stored.account.id, key }); changed(); },
     refresh,

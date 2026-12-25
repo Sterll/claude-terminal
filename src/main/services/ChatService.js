@@ -957,13 +957,8 @@ class ChatService {
    * @param {string[]} [params.disallowedTools] - Tools to withhold from the session.
    * @returns {Promise<string>} Session ID
    */
-  async startSession({ cwd, projectId = null, accountId = null, prompt, permissionMode = 'default', resumeSessionId = null, sessionId = null, images = [], documents = [], mentions = [], model = null, enable1MContext = false, forkSession = false, resumeSessionAt = null, resumeDropsTurn = null, effort = null, outputFormat = null, skills = null, systemPrompt = null, settingSources = null, maxTurns = null, cloud = false, cloudProjectName = null, userMessageUuid = null, persistSession = true, allowedTools = null, disallowedTools = null, remote = null, autoCompactWindow = null, hibernated = false, tabId = null }) {
+  async startSession({ cwd, projectId = null, accountId = null, prompt, permissionMode = 'default', resumeSessionId = null, sessionId = null, images = [], documents = [], mentions = [], model = null, enable1MContext = false, forkSession = false, resumeSessionAt = null, resumeDropsTurn = null, effort = null, outputFormat = null, skills = null, systemPrompt = null, settingSources = null, maxTurns = null, userMessageUuid = null, persistSession = true, allowedTools = null, disallowedTools = null, remote = null, autoCompactWindow = null, hibernated = false, tabId = null }) {
     if (!sessionId) sessionId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-    // Cloud session: delegate to cloud server instead of local SDK
-    if (cloud && cloudProjectName) {
-      return this._startCloudSession({ sessionId, prompt, cloudProjectName, model, effort });
-    }
 
     // Register before any await so closing the tab also cancels its startup.
     // A retry under the same handle must release the previous query first.
@@ -1300,11 +1295,6 @@ class ChatService {
   sendMessage(sessionId, text, images = [], mentions = [], userMessageUuid = null, documents = []) {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error(`Session ${sessionId} not found`);
-
-    if (session.isCloud) {
-      this._sendCloudMessage(session, text);
-      return;
-    }
 
     try {
       // Held until the CLI says it has written this message down. The
@@ -1687,11 +1677,6 @@ class ChatService {
     const session = this.sessions.get(sessionId);
     if (!session) return;
 
-    if (session.isCloud) {
-      this._interruptCloudSession(session);
-      return;
-    }
-
     session.interrupting = true;
     if (session.queryStream?.interrupt) {
       session.queryStream.interrupt().catch(() => {});
@@ -1769,7 +1754,6 @@ class ChatService {
    */
   async backgroundTasks(sessionId, toolUseId) {
     const session = this.sessions.get(sessionId);
-    if (session?.isCloud) throw new Error('Backgrounding not supported for cloud sessions');
     if (!session?.queryStream?.backgroundTasks) {
       throw new Error('Session not found or backgrounding not available');
     }
@@ -1781,7 +1765,6 @@ class ChatService {
    */
   async setModel(sessionId, model) {
     const session = this.sessions.get(sessionId);
-    if (session?.isCloud) throw new Error('Model changes not supported for cloud sessions');
     if (!session?.queryStream?.setModel) {
       throw new Error('Session not found or setModel not available');
     }
@@ -1802,7 +1785,6 @@ class ChatService {
    */
   async setEffort(sessionId, effort) {
     const session = this.sessions.get(sessionId);
-    if (session?.isCloud) throw new Error('Effort changes not supported for cloud sessions');
 
     if (session?.queryStream?.applyFlagSettings) {
       await session.queryStream.applyFlagSettings({ effortLevel: effort || null });
@@ -1827,7 +1809,6 @@ class ChatService {
   async setPermissionMode(sessionId, mode) {
     if (!isPermissionMode(mode)) throw new Error(`Unknown permission mode: ${mode}`);
     const session = this.sessions.get(sessionId);
-    if (session?.isCloud) throw new Error('Permission mode changes not supported for cloud sessions');
     if (!session?.queryStream?.setPermissionMode) {
       throw new Error('Session not found or permission mode control not available');
     }
@@ -1842,7 +1823,7 @@ class ChatService {
    */
   async stopTask(sessionId, taskId) {
     const session = this.sessions.get(sessionId);
-    if (!session || session.isCloud) {
+    if (!session) {
       throw new Error('Session not found or cloud session');
     }
     if (!session.queryStream?.stopTask) {
@@ -1865,7 +1846,7 @@ class ChatService {
    */
   async getContextUsage(sessionId, { detail = null } = {}) {
     const session = this.sessions.get(sessionId);
-    if (!session || session.isCloud) return null;
+    if (!session) return null;
     if (!session.queryStream?.getContextUsage) return null;
     try {
       return detail === 'summary'
@@ -1890,7 +1871,6 @@ class ChatService {
   async rewindFiles(sessionId, userMessageId, { dryRun = false } = {}) {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error(`Session ${sessionId} not found`);
-    if (session.isCloud) throw new Error('File rewind not supported for cloud sessions');
     if (!session.queryStream?.rewindFiles) {
       throw new Error('File rewind not available');
     }
@@ -1904,7 +1884,7 @@ class ChatService {
    * @returns {Array<[string, Object]>}
    */
   _activeLocalSessions() {
-    return [...this.sessions.entries()].filter(([, s]) => s.queryStream && !s.isCloud);
+    return [...this.sessions.entries()].filter(([, s]) => s.queryStream);
   }
 
   /**
@@ -1921,7 +1901,7 @@ class ChatService {
     let reloaded = 0;
     let skills = [];
     for (const [, session] of targets) {
-      if (!session.queryStream?.reloadSkills || session.isCloud) continue;
+      if (!session.queryStream?.reloadSkills) continue;
       try {
         const res = await session.queryStream.reloadSkills();
         reloaded++;
@@ -1949,7 +1929,7 @@ class ChatService {
     let reloaded = 0;
     let plugins = 0;
     for (const [, session] of targets) {
-      if (!session.queryStream?.reloadPlugins || session.isCloud) continue;
+      if (!session.queryStream?.reloadPlugins) continue;
       try {
         const res = await session.queryStream.reloadPlugins();
         reloaded++;
@@ -1973,7 +1953,7 @@ class ChatService {
    * can list dozens.
    */
   _noteConnectedMcpServers(session) {
-    if (!session?.queryStream?.mcpServerStatus || session.isCloud) return;
+    if (!session?.queryStream?.mcpServerStatus) return;
     session.queryStream.mcpServerStatus().then((servers) => {
       if (!Array.isArray(servers)) return;
       if (!session.mcpSeenConnected) session.mcpSeenConnected = new Set();
@@ -1994,7 +1974,7 @@ class ChatService {
   async reconnectMcpServers(sessionId, filter = '') {
     const session = this.sessions.get(sessionId);
     const qs = session?.queryStream;
-    if (!qs?.reconnectMcpServer || session.isCloud) throw new Error('No live session to reconnect');
+    if (!qs?.reconnectMcpServer) throw new Error('No live session to reconnect');
 
     const needle = String(filter || '').trim().toLowerCase();
     const seen = session.mcpSeenConnected || new Set();
@@ -3143,11 +3123,6 @@ ${stderrLog || ''}`.toLowerCase();
     const session = this.sessions.get(sessionId);
     if (!session) return;
 
-    if (session.isCloud) {
-      this._closeCloudSession(sessionId, session);
-      return;
-    }
-
     if (session.queryStream && !session._streamEnded) {
       this._emitLifecycle('end', sessionId, { status: 'interrupted', ...(hibernate ? { hibernate: true } : {}) });
     }
@@ -3165,150 +3140,6 @@ ${stderrLog || ''}`.toLowerCase();
     if (!alreadyNotified) {
       this._emitEvent('session:closed', { sessionId });
     }
-  }
-
-  // ── Cloud session methods ──
-
-  async _startCloudSession({ sessionId, prompt, cloudProjectName, model, effort }) {
-    const { _getCloudConfig, _fetchCloud } = require('../ipc/cloud-shared');
-    const WebSocket = require('ws');
-
-    this._send('chat-initializing', { sessionId });
-
-    const { url, key } = _getCloudConfig();
-
-    // Create cloud session via REST
-    const resp = await _fetchCloud(`${url}/api/sessions`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        projectName: cloudProjectName,
-        prompt,
-        model: model || undefined,
-        effort: effort || undefined,
-      }),
-    }, 30000);
-
-    if (!resp.ok) {
-      const body = await resp.text();
-      throw new Error(`Cloud session failed: ${resp.status} ${body.slice(0, 200)}`);
-    }
-
-    const { sessionId: cloudSessionId } = await resp.json();
-
-    // Connect WebSocket for streaming
-    const wsUrl = url.replace(/^http/, 'ws');
-    const ws = new WebSocket(`${wsUrl}/api/sessions/${cloudSessionId}/stream?token=${key}`);
-
-    const session = {
-      isCloud: true,
-      cloudSessionId,
-      cloudProjectName,
-      ws,
-      alwaysAllow: true,
-      cwd: null,
-      _streamEnded: false,
-    };
-    this.sessions.set(sessionId, session);
-
-    ws.on('open', () => {
-      console.log(`[ChatService] Cloud WS connected for session ${sessionId}`);
-    });
-
-    ws.on('message', (raw) => {
-      try {
-        const data = JSON.parse(raw.toString());
-        this._handleCloudMessage(sessionId, data);
-      } catch (e) {
-        console.error('[ChatService] Cloud WS parse error:', e.message);
-      }
-    });
-
-    ws.on('close', (code) => {
-      if (!session._streamEnded) {
-        session._streamEnded = true;
-        if (code === 1000) {
-          this._send('chat-done', { sessionId });
-        } else {
-          this._send('chat-error', { sessionId, error: `Cloud connection closed (code ${code})` });
-        }
-      }
-    });
-
-    ws.on('error', (err) => {
-      console.error('[ChatService] Cloud WS error:', err.message);
-      if (!session._streamEnded) {
-        session._streamEnded = true;
-        this._send('chat-error', { sessionId, error: `Cloud connection error: ${err.message}` });
-      }
-    });
-
-    return sessionId;
-  }
-
-  _handleCloudMessage(sessionId, data) {
-    const session = this.sessions.get(sessionId);
-    switch (data.type) {
-      case 'event':
-        this._send('chat-message', { sessionId, message: data.event });
-        break;
-      case 'idle':
-        this._send('chat-idle', { sessionId });
-        break;
-      case 'done':
-        if (session) session._streamEnded = true;
-        this._send('chat-done', { sessionId });
-        break;
-      case 'error':
-        if (session) session._streamEnded = true;
-        this._send('chat-error', { sessionId, error: data.error || 'Cloud session error' });
-        break;
-    }
-  }
-
-  async _sendCloudMessage(session, text) {
-    const { _getCloudConfig, _fetchCloud } = require('../ipc/cloud-shared');
-    const { url, key } = _getCloudConfig();
-    const resp = await _fetchCloud(`${url}/api/sessions/${session.cloudSessionId}/send`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text }),
-    });
-    if (!resp.ok) {
-      const body = await resp.text();
-      throw new Error(`Failed to send cloud message: ${body.slice(0, 200)}`);
-    }
-  }
-
-  async _interruptCloudSession(session) {
-    try {
-      const { _getCloudConfig, _fetchCloud } = require('../ipc/cloud-shared');
-      const { url, key } = _getCloudConfig();
-      await _fetchCloud(`${url}/api/sessions/${session.cloudSessionId}/interrupt`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
-      });
-    } catch (err) {
-      console.error('[ChatService] Cloud interrupt error:', err.message);
-    }
-  }
-
-  _closeCloudSession(sessionId, session) {
-    // Close WebSocket
-    if (session.ws) {
-      session.ws.removeAllListeners();
-      session.ws.close(1000);
-    }
-    this.sessions.delete(sessionId);
-    // Delete cloud session in background
-    const { _getCloudConfig, _fetchCloud } = require('../ipc/cloud-shared');
-    try {
-      const { url, key } = _getCloudConfig();
-      _fetchCloud(`${url}/api/sessions/${session.cloudSessionId}`, {
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${key}` },
-      }).catch(err => console.warn('[ChatService] Cloud session cleanup error:', err.message));
-    } catch (_) {}
   }
 
   getActiveSessions() {

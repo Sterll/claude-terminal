@@ -360,7 +360,7 @@ function _onComputers(computers, current) {
   $('computer-bar-text').textContent = t(away ? 'account.noComputer' : 'account.computer');
   const select = $('computer-select');
   select.classList.toggle('hidden', computers.length < 2);
-  select.replaceChildren(...computers.map(({ id, name }) => new Option(name, id, false, id === current)));
+  select.replaceChildren(...computers.map(({ id, name }) => new window.Option(name, id, false, id === current)));
   if (away && !state.desktopOffline) _onDesktopOffline();
   state.desktopOffline = away;
 }

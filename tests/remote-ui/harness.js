@@ -51,7 +51,9 @@ function loadPwa({ token = null } = {}) {
   _recordListeners(document);
   _recordListeners(window);
 
-  // jsdom ships neither of these and the PWA calls both on startup.
+  // jsdom ships none of these and the PWA uses them on startup.
+  global.TextEncoder = global.TextEncoder || require('util').TextEncoder;
+  global.TextDecoder = global.TextDecoder || require('util').TextDecoder;
   window.matchMedia = window.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {} }));
   window.fetch = () => Promise.reject(new Error('offline in tests'));
   global.fetch = window.fetch;

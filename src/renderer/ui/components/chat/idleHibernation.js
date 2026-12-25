@@ -53,7 +53,6 @@ function hibernateDelayMs(minutes) {
  * @param {boolean} state.handoff - the context handoff is writing its summary
  * @param {boolean} state.runningTasks - a background task of this tab is still running
  * @param {boolean} state.shared - mirrored to claude.ai through Remote Control
- * @param {boolean} state.cloud - a cloud project, whose session is not a local process
  * @returns {boolean}
  */
 function shouldHibernate(state) {
@@ -66,8 +65,7 @@ function shouldHibernate(state) {
     && !state.queued
     && !state.handoff
     && !state.runningTasks
-    && !state.shared
-    && !state.cloud;
+    && !state.shared;
 }
 
 /**

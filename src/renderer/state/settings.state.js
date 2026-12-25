@@ -75,22 +75,6 @@ const defaultSettings = {
   confirmCloseTab: true, // Ask before a tab's × closes a running session (the dialog can turn this off)
   aiTabNaming: true, // Use AI (Haiku) to generate short tab names from messages
   sessionBriefEnabled: true, // Session brief at the top of the chat's side column (Haiku, written on request)
-  cloudServerUrl: '', // Cloud relay server URL (e.g. 'https://cloud.example.com')
-  cloudApiKey: '', // Cloud API key (e.g. 'ctc_abc123...')
-  cloudAutoConnect: true, // Auto-connect to cloud relay on startup
-  cloudAutoSync: true, // Auto-sync local changes to cloud
-  cloudSyncSettings: true, // Sync app settings
-  cloudSyncProjects: true, // Sync project list
-  cloudSyncTimeTracking: true, // Sync time tracking + archives
-  cloudSyncConversations: true, // Sync chat conversations
-  cloudSyncSkills: false, // Sync skills & agents directories (opt-in)
-  cloudSyncMcpConfigs: true, // Sync MCP server configs
-  cloudSyncKeybindings: true, // Sync keybindings
-  cloudSyncMemory: true, // Sync MEMORY.md
-  cloudSyncHooksConfig: true, // Sync hooks config
-  cloudSyncPlugins: true, // Sync installed plugins list
-  cloudAutoUploadProjects: false, // When true, prompt before uploading new projects to cloud (never fires silently)
-  cloudExcludeSensitiveFiles: true, // Exclude .env, keys, credentials from cloud sync (default: safe)
   globalShortcuts: {}, // Custom global shortcut overrides: { globalQuickPicker: 'Ctrl+Shift+X', ... }
   globalShortcutsEnabled: true, // Master toggle for OS-level global shortcuts
   terminalShortcuts: {}, // Terminal shortcut toggles (empty = all enabled by default)
@@ -258,6 +242,11 @@ const PINNED_TAB_BACKFILLS = [
  * @param {Object} saved - parsed settings object (mutated in place)
  */
 function _migrateSettings(saved) {
+  // The account replaced the relay: its key and its switches mean nothing now,
+  // and a key has no business in a file. The address stays, once, so that the
+  // Devices screen can offer it when signing in again.
+  for (const key of Object.keys(saved)) if (/^cloud[A-Z]/.test(key) && key !== 'cloudServerUrl') delete saved[key];
+
   // v1.3.0: Rename 'cloud-panel' tab → 'connectivity'
   if (Array.isArray(saved.pinnedTabs)) {
     const idx = saved.pinnedTabs.indexOf('cloud-panel');

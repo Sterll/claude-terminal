@@ -127,7 +127,7 @@ describe('remote-capabilities', () => {
   });
 
   test('the project-level actions refuse a remote project and leave a local one alone', () => {
-    for (const feature of ['openInExplorer', 'openInEditor', 'accountBinding', 'cloudUpload', 'sessionMove', 'pathAttachment']) {
+    for (const feature of ['openInExplorer', 'openInEditor', 'accountBinding', 'sessionMove', 'pathAttachment']) {
       expect(can(remote, feature).ok).toBe(false);
       expect(can(local, feature)).toEqual({ ok: true });
     }

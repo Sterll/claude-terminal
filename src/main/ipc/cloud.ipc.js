@@ -93,13 +93,13 @@ function build() {
 }
 
 /** Errors cross IPC as data: Electron would keep the message and lose the code. */
-const handle = (channel, run) => ipcMain.handle(channel, async (_event, ...args) => {
+const answer = run => async (_event, ...args) => {
   try { return { ok: true, result: await run(...args) }; }
   catch (err) {
-    if (!err.code) console.error(`[Cloud] ${channel}:`, err);
+    if (!err.code) console.error('[Cloud]', err);
     return { ok: false, code: err.code || 'failed', error: err.message };
   }
-});
+};
 
 async function chooseFolder(title) {
   const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow || BrowserWindow.getFocusedWindow(), { title, properties: ['openDirectory', 'createDirectory'] });
@@ -116,34 +116,34 @@ async function place(id, folder) {
 function registerCloudHandlers() {
   if (!account) build();
 
-  handle('cloud:state', () => account.state());
-  handle('cloud:sign-in', async address => { sendFeaturePing('cloud:connect'); return account.signIn(address); });
-  handle('cloud:cancel-sign-in', () => account.cancelSignIn());
-  handle('cloud:sign-in-with-link', text => account.signInWithLink(text));
-  handle('cloud:enter-recovery-key', text => account.enterRecoveryKey(text));
-  handle('cloud:recovery-key', () => account.recoveryKey());
-  handle('cloud:device-link', () => account.createDeviceLink());
-  handle('cloud:sign-out', () => account.signOut());
-  handle('cloud:remove-device', id => account.removeDevice(String(id)));
-  handle('cloud:delete-account', password => account.deleteAccount(String(password)));
-  handle('cloud:billing', () => account.manageBilling());
-  handle('cloud:refresh', () => account.refresh());
-  handle('cloud:set-paused', paused => account.setPaused(paused));
+  ipcMain.handle('cloud:state', answer(() => account.state()));
+  ipcMain.handle('cloud:sign-in', answer(async address => { sendFeaturePing('cloud:connect'); return account.signIn(address); }));
+  ipcMain.handle('cloud:cancel-sign-in', answer(() => account.cancelSignIn()));
+  ipcMain.handle('cloud:sign-in-with-link', answer(text => account.signInWithLink(text)));
+  ipcMain.handle('cloud:enter-recovery-key', answer(text => account.enterRecoveryKey(text)));
+  ipcMain.handle('cloud:recovery-key', answer(() => account.recoveryKey()));
+  ipcMain.handle('cloud:device-link', answer(() => account.createDeviceLink()));
+  ipcMain.handle('cloud:sign-out', answer(() => account.signOut()));
+  ipcMain.handle('cloud:remove-device', answer(id => account.removeDevice(String(id))));
+  ipcMain.handle('cloud:delete-account', answer(password => account.deleteAccount(String(password))));
+  ipcMain.handle('cloud:billing', answer(() => account.manageBilling()));
+  ipcMain.handle('cloud:refresh', answer(() => account.refresh()));
+  ipcMain.handle('cloud:set-paused', answer(paused => account.setPaused(paused)));
 
-  handle('cloud:sync-now', () => sync.sync());
-  handle('cloud:settle-deletion', ({ type, everywhere }) => sync.settleDeletion(String(type), everywhere === true));
-  handle('cloud:history', () => sync.history());
-  handle('cloud:restore', n => sync.restore(Number(n)));
+  ipcMain.handle('cloud:sync-now', answer(() => sync.sync()));
+  ipcMain.handle('cloud:settle-deletion', answer(({ type, everywhere }) => sync.settleDeletion(String(type), everywhere === true)));
+  ipcMain.handle('cloud:history', answer(() => sync.history()));
+  ipcMain.handle('cloud:restore', answer(n => sync.restore(Number(n))));
 
-  handle('cloud:projects-elsewhere', () => sources.listElsewhere());
-  handle('cloud:hide-project', id => sources.hideProject(String(id)));
-  handle('cloud:locate-project', async id => {
+  ipcMain.handle('cloud:projects-elsewhere', answer(() => sources.listElsewhere()));
+  ipcMain.handle('cloud:hide-project', answer(id => sources.hideProject(String(id))));
+  ipcMain.handle('cloud:locate-project', answer(async id => {
     const folder = await chooseFolder();
     if (!folder) return { cancelled: true };
     await place(String(id), folder);
     return { path: folder };
-  });
-  handle('cloud:clone-project', async id => {
+  }));
+  ipcMain.handle('cloud:clone-project', answer(async id => {
     const project = (await sources.listElsewhere()).find(entry => entry.id === id);
     // The address was written on another computer: only what the New project
     // dialog accepts, and the GitHub token for GitHub alone.
@@ -159,7 +159,7 @@ function registerCloudHandlers() {
     if (!result.success) throw new Error(result.error);
     await place(project.id, target);
     return { path: target };
-  });
+  }));
 
   ipcMain.on('cloud:settings-applied', (_event, id) => {
     const waiting = applying.get(id);
