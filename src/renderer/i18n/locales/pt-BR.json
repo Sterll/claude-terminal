@@ -2318,6 +2318,8 @@
     "questionAnswered": "Respondida",
     "answeredExternally": "respondida pela Control Tower",
     "otherPlaceholder": "Ou digite sua própria resposta...",
+    "questionAttachImage": "Anexar uma imagem (ou cole no campo)",
+    "questionImagesOnly": "{name} não é uma imagem: uma resposta só aceita PNG, JPEG, GIF ou WebP",
     "submit": "Enviar",
     "next": "Próximo",
     "waitingForInput": "Aguardando entrada...",

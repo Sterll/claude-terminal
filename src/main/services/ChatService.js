@@ -6,6 +6,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const { randomUUID } = require('crypto');
 const { app } = require('electron');
 const { execFileSync } = require('child_process');
 const ModelCatalogService = require('./ModelCatalogService');
@@ -24,6 +25,7 @@ const { isApiErrorMessage } = require('../../shared/api-error');
 const { isPermissionMode } = require('../../shared/permission-modes');
 const { normalizeSubagentEffort, withSubagentEffort } = require('../../shared/model-options');
 const { resolveAutoCompactWindow } = require('../../shared/auto-compact');
+const { questionImagesText, usableImages } = require('../../shared/question-images');
 const { settingsFile } = require('../utils/paths');
 
 /**
@@ -1470,7 +1472,7 @@ class ChatService {
         this._notifyPermissionResolved(sessionId, requestId, toolName, 'timeout');
       }, PERMISSION_TIMEOUT_MS) : null;
 
-      this.pendingPermissions.set(requestId, { resolve, reject, sessionId, toolName, timeoutId });
+      this.pendingPermissions.set(requestId, { resolve, reject, sessionId, toolName, toolUseId: options?.toolUseID || null, timeoutId });
 
       this._send('chat-permission-request', {
         sessionId,
@@ -1579,10 +1581,14 @@ class ChatService {
   /**
    * Resolve a pending permission request (called from IPC, the remote server
    * and the Control Tower).
+   * @param {string} requestId
+   * @param {Object} result
+   * @param {{ images?: Array<{ base64: string, mediaType: string }> }} [extra]
+   *   images attached to a question's answer (shared/question-images.js)
    * @returns {boolean} false when nothing was pending under that id — it timed
    *   out, was aborted, or another surface already answered it.
    */
-  resolvePermission(requestId, result) {
+  resolvePermission(requestId, result, { images } = {}) {
     const pending = this.pendingPermissions.get(requestId);
     if (!pending) return false;
     this.pendingPermissions.delete(requestId);
@@ -1602,6 +1608,19 @@ class ChatService {
     // that did would have to stay out of this: a ticket is the user's call.
     if (pending.toolName === 'AskUserQuestion' && result?.behavior === 'allow') {
       this._pilotGuard.userAnswered(session.tabId);
+      // Before the answer: the CLI hands the model what is queued when the
+      // tool ends along with its result. Part of the answer, so nothing here
+      // that sendMessage does for a prompt of the user's.
+      const attached = usableImages(images);
+      if (attached.length) {
+        session.messageQueue?.push({
+          type: 'user',
+          message: { role: 'user', content: this._buildContent(questionImagesText(pending.toolUseId, attached.length), attached) },
+          parent_tool_use_id: null,
+          session_id: pending.sessionId,
+          uuid: randomUUID(),
+        });
+      }
     }
     pending.resolve(result);
     this._notifyPermissionResolved(pending.sessionId, requestId, pending.toolName, 'answered', result);

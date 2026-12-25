@@ -31,6 +31,7 @@ function load(sdkPromise, accountEnv = async () => null, listAccounts = async ()
     '../../shared/permission-modes': { isPermissionMode: () => true },
     '../../shared/model-options': require('../../src/shared/model-options'),
     '../../shared/auto-compact': require('../../src/shared/auto-compact'),
+    '../../shared/question-images': require('../../src/shared/question-images'),
     './UserWaitGuard': require('../../src/main/services/UserWaitGuard'),
     './SessionWaitGuard': require('../../src/main/services/SessionWaitGuard'),
     './SessionCallerStamp': require('../../src/main/services/SessionCallerStamp'),

@@ -11,6 +11,7 @@ const readline = require('readline');
 const { contextTokensFromMessage } = require('../../shared/context-usage');
 const { isApiErrorMessage } = require('../../shared/api-error');
 const { supersededUuids } = require('../../shared/superseded-messages');
+const { parseQuestionImagesText } = require('../../shared/question-images');
 const {
   encodeProjectPath,
   getProjectSessionsDir,
@@ -592,6 +593,26 @@ function lastNonEmptyBlock(blocks) {
 }
 
 /**
+ * The images of a question's answer (shared/question-images.js), from the line
+ * that carries them: the attachment the CLI writes when it hands them over
+ * with the tool's result, or a plain user line had the turn ended first.
+ * @param {object} obj - A parsed transcript line
+ * @returns {{role: 'question_images', toolUseId: string, images: Array<object>}|null}
+ */
+function questionImagesOf(obj) {
+  const content = obj.type === 'attachment' && obj.attachment?.type === 'queued_command' ? obj.attachment.prompt
+    : obj.type === 'user' ? obj.message?.content
+      : null;
+  if (!Array.isArray(content)) return null;
+  const found = parseQuestionImagesText(content.find(b => b?.type === 'text')?.text);
+  if (!found) return null;
+  const images = content
+    .filter(b => b?.type === 'image' && b.source?.type === 'base64')
+    .map(b => ({ base64: b.source.data, mediaType: b.source.media_type || 'image/png' }));
+  return { role: 'question_images', toolUseId: found.toolUseId, images };
+}
+
+/**
  * The simplified chat messages one transcript line becomes, in order.
  *
  * Split out of the reader so the sequential and the tail-first paths below
@@ -607,6 +628,11 @@ function collectLineMessages(obj) {
 
   const isAssistantLine = obj.type === 'assistant'
     || (!obj.type && obj.message?.role === 'assistant');
+
+  // The images attached to a question's answer: under that question's card,
+  // never a prompt of their own.
+  const attached = questionImagesOf(obj);
+  if (attached) return [attached];
 
   // User message
   if (obj.type === 'user' && obj.message && !isTranscriptOnlyLine(obj)) {

@@ -2315,6 +2315,8 @@
     "questionAnswered": "Respondida",
     "answeredExternally": "respondida desde Control Tower",
     "otherPlaceholder": "O escribe tu propia respuesta...",
+    "questionAttachImage": "Adjuntar una imagen (o pégala en el campo)",
+    "questionImagesOnly": "{name} no es una imagen: una respuesta solo admite PNG, JPEG, GIF o WebP",
     "submit": "Enviar",
     "next": "Siguiente",
     "waitingForInput": "Esperando entrada...",

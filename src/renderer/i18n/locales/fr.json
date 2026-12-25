@@ -2318,6 +2318,8 @@
     "questionAnswered": "Répondu",
     "answeredExternally": "répondu depuis le Control Tower",
     "otherPlaceholder": "Ou tapez votre propre réponse...",
+    "questionAttachImage": "Joindre une image (ou collez-la dans le champ)",
+    "questionImagesOnly": "{name} n'est pas une image : une réponse n'accepte que PNG, JPEG, GIF ou WebP",
     "submit": "Envoyer",
     "next": "Suivant",
     "waitingForInput": "En attente de votre réponse...",

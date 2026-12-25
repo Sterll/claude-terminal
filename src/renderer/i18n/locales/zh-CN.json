@@ -2318,6 +2318,8 @@
     "questionAnswered": "已回答",
     "answeredExternally": "控制塔回答",
     "otherPlaceholder": "或者输入您自己的答案...",
+    "questionAttachImage": "附加图片（或直接粘贴到输入框）",
+    "questionImagesOnly": "{name} 不是图片：回答仅支持 PNG、JPEG、GIF 或 WebP",
     "submit": "提交",
     "next": "下一步",
     "waitingForInput": "等待输入...",

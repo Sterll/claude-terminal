@@ -3080,6 +3080,17 @@ hr.chat-plan-separator {
   min-height: 22px;
 }
 
+/* Images attached to the answer above them, on its side */
+.chat-qa-images {
+  justify-content: flex-end;
+  margin: 0;
+}
+
+.chat-qa-images .chat-msg-image {
+  max-width: 140px;
+  max-height: 110px;
+}
+
 .chat-qa-question {
   font-size: 12px;
   color: var(--text-secondary);
@@ -3311,6 +3322,60 @@ hr.chat-plan-separator {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid rgba(255,255,255,0.03);
+}
+
+.chat-question-field {
+  position: relative;
+}
+
+/* Clear of the button; the type is there to outrank base.css input[type="text"] */
+.chat-question-field > input[type="text"] {
+  padding-right: 38px;
+}
+
+.chat-question-attach {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  width: 26px;
+  height: 26px;
+  margin-top: -13px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.chat-question-attach:hover,
+.chat-question-attach:focus-visible {
+  color: var(--accent-color);
+  background: var(--bg-tertiary);
+}
+
+.chat-question-attach svg {
+  width: 15px;
+  height: 15px;
+}
+
+.chat-question-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.chat-question-thumbs[hidden] {
+  display: none;
+}
+
+.chat-question-thumbs .chat-image-remove:focus-visible {
+  opacity: 1;
 }
 
 .chat-question-custom-input {

@@ -33,6 +33,8 @@ const { formatDuration: formatIdle } = require('../../utils/format');
 const { heartbeat, skillsAgentsState, getProjectAccount } = require('../../state');
 const { createTranscriptPruner } = require('./TranscriptPruner');
 const { previewPanes, showSelectedPreview } = require('./chat/questionPreview');
+const { createQuestionImages, questionImageButton, answerParts } = require('./chat/questionImages');
+const { tagAnswer } = require('../../../shared/question-images');
 const { ensureBgTaskSubscription, ensureWakeupTicker } = require('./chat/liveCards');
 const { extractResultText, parseResultJson, parseCreatedTaskId } = require('./chat/resultParsing');
 const { parseCompactReport, buildCompactReport } = require('./chat/compactReport');
@@ -3824,7 +3826,7 @@ class ChatView extends BaseComponent {
     if (destroyed) { lockedSends.length = 0; return; }
     if (sendLock || !lockedSends.length) return;
     const next = lockedSends.shift();
-    if (next.restoredAnswer) sendRestoredAnswer(next.text);
+    if (next.restoredAnswer) sendRestoredAnswer(next.text, next.images);
     else sendFromOutside(next.text, next.images, next.mentions, next.background, next.hold);
     // handleSend takes the lock before its first await. A message it answers
     // without taking it (a local command such as /mcp, an empty text) is
@@ -3903,14 +3905,15 @@ class ChatView extends BaseComponent {
    * chips and its images are set aside for the send and put back after it.
    * handleSend reads and clears the composer before its first await.
    */
-  function sendRestoredAnswer(text) {
+  function sendRestoredAnswer(text, images = []) {
     if (sendLock || lockedSends.length) {
-      lockedSends.push({ text, images: [], mentions: [], background: false, hold: null, restoredAnswer: true });
+      lockedSends.push({ text, images, mentions: [], background: false, hold: null, restoredAnswer: true });
       return;
     }
     const draftNodes = Array.from(inputEl.childNodes);
     const draftMentions = pendingMentions.splice(0);
     const draftImages = attachments.take();
+    for (const img of images) attachments.push(img);
     try {
       setInputText(text);
       handleSend();
@@ -4831,23 +4834,22 @@ class ChatView extends BaseComponent {
   }
 
   /**
-   * Collect the answer from the currently visible question group
-   */
-  /**
    * The collapsed body of an answered question card: one row per Q&A pair. The
    * transcript records the same `{ question: answer }` map the live card
    * collects, so a replayed card is the card the user left behind.
    *
    * @param {Record<string, string|string[]>} answers
+   * @param {Array<{base64: string, mediaType: string}>} [images] attached to them
    * @returns {string}
    */
-  function resolvedQuestionHtml(answers) {
-    const pairsHtml = Object.entries(answers).map(([question, answer]) =>
-      `<div class="chat-qa-pair">
+  function resolvedQuestionHtml(answers, images = []) {
+    const pairsHtml = Object.entries(answers).map(([question, answer]) => {
+      const { text, imagesHtml } = answerParts(answer, images);
+      return `<div class="chat-qa-pair">
         <span class="chat-qa-question">${escapeHtml(question)}</span>
-        <span class="chat-qa-answer">${escapeHtml(Array.isArray(answer) ? answer.join(', ') : answer)}</span>
-      </div>`
-    ).join('');
+        ${text ? `<span class="chat-qa-answer">${escapeHtml(text)}</span>` : ''}
+      </div>${imagesHtml}`;
+    }).join('');
     return `
       <div class="chat-question-header resolved">
         <div class="chat-perm-icon">
@@ -4859,6 +4861,28 @@ class ChatView extends BaseComponent {
     `;
   }
 
+  /** The images attached in each open question card (chat/questionImages.js). */
+  const questionImages = new WeakMap();
+
+  /**
+   * Run a card's Next or Submit once the images just pasted have been read.
+   * A second press meanwhile does nothing.
+   */
+  function whenImagesRead(card, action) {
+    const reading = questionImages.get(card)?.ready();
+    if (!reading) { action(card); return; }
+    if (card.dataset.readingImages) return;
+    card.dataset.readingImages = '1';
+    reading.then(() => {
+      delete card.dataset.readingImages;
+      // Settled from another surface in the meantime
+      if (!destroyed && !card.classList.contains('resolved')) action(card);
+    });
+  }
+
+  /**
+   * Collect the answer from the currently visible question group
+   */
   function collectCurrentAnswer(card) {
     const questions = JSON.parse(card.dataset.questions || '[]');
     const step = parseInt(card.dataset.currentStep, 10);
@@ -4868,20 +4892,29 @@ class ChatView extends BaseComponent {
     const q = questions[step];
     const selected = group.querySelectorAll('.chat-question-option.selected');
     const customInput = group.querySelector('.chat-question-custom-input');
+    const attached = questionImages.get(card);
+    const count = attached?.count(step) || 0;
 
+    let answer = '';
     if (customInput && customInput.value.trim()) {
-      return { question: q.question, answer: customInput.value.trim() };
+      answer = customInput.value.trim();
     } else if (selected.length > 0) {
-      return { question: q.question, answer: Array.from(selected).map(s => s.dataset.label).join(', ') };
+      answer = Array.from(selected).map(s => s.dataset.label).join(', ');
+    } else if (!count) {
+      answer = q.options[0]?.label || '';
     }
-    return { question: q.question, answer: q.options[0]?.label || '' };
+    // Images alone are an answer: nothing was picked in the user's name
+    return { question: q.question, answer: count ? tagAnswer(answer, attached.countBefore(step), count) : answer };
   }
 
   /**
    * Advance to the next question in a multi-step question card
    */
   function handleQuestionNext(card) {
-    if (!card) return;
+    if (card) whenImagesRead(card, showNextQuestion);
+  }
+
+  function showNextQuestion(card) {
     const questions = JSON.parse(card.dataset.questions || '[]');
     const currentStep = parseInt(card.dataset.currentStep, 10);
     const totalSteps = questions.length;
@@ -4917,7 +4950,10 @@ class ChatView extends BaseComponent {
   }
 
   function handleQuestionSubmit(card) {
-    if (!card) return;
+    if (card) whenImagesRead(card, submitQuestionCard);
+  }
+
+  function submitQuestionCard(card) {
     const requestId = card.dataset.requestId;
     const questionsData = JSON.parse(card.dataset.questions || '[]');
     const answers = JSON.parse(card.dataset.collectedAnswers || '{}');
@@ -4925,26 +4961,28 @@ class ChatView extends BaseComponent {
     // Collect the current (last) question's answer
     const result = collectCurrentAnswer(card);
     if (result) answers[result.question] = result.answer;
+    const images = questionImages.get(card)?.all() || [];
 
     // A question the app's quit cut off: its tool call is over, so the answer
     // goes out as a message, drawn as the answered card in the card's place.
     if (isRestoredRequest(requestId)) {
       card.remove();
       settleRestoredQuestion();
-      sendRestoredAnswer(interruptedAnswerText(answers));
+      sendRestoredAnswer(interruptedAnswerText(answers), images);
       return;
     }
 
     // Collapse card into compact answered summary showing each Q&A pair
     card.classList.add('resolved');
-    card.innerHTML = resolvedQuestionHtml(answers);
+    card.innerHTML = resolvedQuestionHtml(answers, images);
 
     _respondPermission({
       requestId,
       result: {
         behavior: 'allow',
         updatedInput: { questions: questionsData, answers }
-      }
+      },
+      ...(images.length ? { images: images.map(({ base64, mediaType }) => ({ base64, mediaType })) } : {})
     }).then((accepted) => {
       if (!accepted) { markCardStale(card); return; }
       // Reset status — SDK will continue processing
@@ -4964,7 +5002,7 @@ class ChatView extends BaseComponent {
       const card = document.createElement('div');
       card.className = 'chat-question-card resolved';
       card.dataset.serializable = '1';
-      card.innerHTML = resolvedQuestionHtml(answered);
+      card.innerHTML = resolvedQuestionHtml(answered, images);
       messagesEl.appendChild(card);
       scrollToBottom();
       return;
@@ -7281,7 +7319,11 @@ class ChatView extends BaseComponent {
             ${previewHtml}
           </div>
           <div class="chat-question-custom">
-            <input type="text" class="chat-question-custom-input" placeholder="${escapeHtml(t('chat.otherPlaceholder') || 'Or type your own answer...')}" />
+            <div class="chat-question-field">
+              <input type="text" class="chat-question-custom-input" placeholder="${escapeHtml(t('chat.otherPlaceholder') || 'Or type your own answer...')}" />
+              ${questionImageButton()}
+            </div>
+            <div class="chat-question-thumbs" hidden></div>
           </div>
         </div>
       `;
@@ -7309,6 +7351,11 @@ class ChatView extends BaseComponent {
     requestAnimationFrame(() => {
       el.scrollIntoView({ behavior: 'smooth', block: 'end' });
     });
+
+    questionImages.set(el, createQuestionImages({
+      card: el,
+      onDrop: () => chatView.classList.remove('chat-dragover'),
+    }));
 
     // Enter key on custom inputs advances or submits
     el.querySelectorAll('.chat-question-custom-input').forEach(inp => {
@@ -10639,7 +10686,9 @@ class ChatView extends BaseComponent {
     // The card carries the real size so it can be fetched in full on expand.
     const clippedResults = new Map();
     const questionAnswers = new Map();
+    const answerImages = new Map();
     for (const msg of messages) {
+      if (msg.role === 'question_images') answerImages.set(msg.toolUseId, msg.images);
       if (msg.role === 'tool_result' && msg.toolUseId) {
         toolResults.set(msg.toolUseId, msg.output || '');
         if (msg.outputTruncated) clippedResults.set(msg.toolUseId, msg.outputLength || 0);
@@ -10736,11 +10785,11 @@ class ChatView extends BaseComponent {
           // Read after the handoff seed, since an idle conversation's new
           // session opens on the answer followed by the summary (the divider
           // above), and after another session's message, which it never is.
-          const answered = !fromSession && !(msg.images && msg.images.length) && parseAnswerText(shownText);
+          const answered = !fromSession && parseAnswerText(shownText);
           if (answered) {
             const card = document.createElement('div');
             card.className = 'chat-question-card resolved history';
-            card.innerHTML = resolvedQuestionHtml(answered);
+            card.innerHTML = resolvedQuestionHtml(answered, msg.images);
             fragment.appendChild(card);
             continue;
           }
@@ -10817,7 +10866,7 @@ class ChatView extends BaseComponent {
             if (answers && Object.keys(answers).length) {
               const el = document.createElement('div');
               el.className = 'chat-question-card resolved history';
-              el.innerHTML = resolvedQuestionHtml(answers);
+              el.innerHTML = resolvedQuestionHtml(answers, answerImages.get(msg.toolUseId));
               fragment.appendChild(el);
             }
             continue;

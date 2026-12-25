@@ -2318,6 +2318,8 @@
     "questionAnswered": "Terjawab",
     "answeredExternally": "dijawab dari Control Tower",
     "otherPlaceholder": "Atau ketik jawaban Anda sendiri...",
+    "questionAttachImage": "Lampirkan gambar (atau tempel di kolom)",
+    "questionImagesOnly": "{name} bukan gambar: jawaban hanya menerima PNG, JPEG, GIF, atau WebP",
     "submit": "Kirim",
     "next": "Berikutnya",
     "waitingForInput": "Menunggu masukan...",

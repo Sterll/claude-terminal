@@ -75,8 +75,8 @@ function registerChatHandlers() {
   // Permission response from renderer (allow/deny). Resolves to false when the
   // prompt is no longer pending (timed out, aborted, or answered elsewhere) so
   // the card can say so instead of showing an approval that went nowhere.
-  ipcMain.handle('chat-permission-response', (_event, { requestId, result }) => {
-    return chatService.resolvePermission(requestId, result);
+  ipcMain.handle('chat-permission-response', (_event, { requestId, result, images }) => {
+    return chatService.resolvePermission(requestId, result, { images });
   });
 
   // Whether a tab has a pilot to report to (PilotGuard asks, the renderer knows)

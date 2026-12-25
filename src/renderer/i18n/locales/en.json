@@ -2318,6 +2318,8 @@
     "questionAnswered": "Answered",
     "answeredExternally": "answered from Control Tower",
     "otherPlaceholder": "Or type your own answer...",
+    "questionAttachImage": "Attach an image (or paste it in the field)",
+    "questionImagesOnly": "{name} is not an image: an answer only takes PNG, JPEG, GIF or WebP",
     "submit": "Submit",
     "next": "Next",
     "waitingForInput": "Waiting for input...",
