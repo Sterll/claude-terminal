@@ -34,7 +34,8 @@ if [ ! -f "$DIR/cloud/.env" ]; then
     read -r -u 3 -p "  > " DOMAIN
   fi
   printf '%s' "$DOMAIN" | grep -Eq '^([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$' || fail "\"$DOMAIN\" is not a domain name."
-  umask 077
+  (
+  umask 077 # for this file alone: update.sh checks files out that the image must be able to read
   {
     echo "PUBLIC_URL=https://$DOMAIN"
     echo "SIGNUPS=first"
@@ -42,6 +43,7 @@ if [ ! -f "$DIR/cloud/.env" ]; then
     echo "PORT=3800"
     echo "TRUST_PROXY=true"
   } > "$DIR/cloud/.env"
+  )
   if command -v ss >/dev/null && ss -ltnH '( sport = :80 or sport = :443 )' | grep -q .; then
     say "Ports 80 and 443 are already used, so HTTPS stays with your own proxy."
     say "Point $DOMAIN to 127.0.0.1:3800 there, with WebSocket allowed."
@@ -49,6 +51,10 @@ if [ ! -f "$DIR/cloud/.env" ]; then
     { echo "COMPOSE_PROFILES=https"; echo "DOMAIN=$DOMAIN"; } >> "$DIR/cloud/.env"
   fi
 fi
+
+# From version 1, whose settings say nothing about accounts. Whoever runs this
+# as root owns the machine, so the first account can be theirs.
+grep -q '^SIGNUPS=' "$DIR/cloud/.env" || printf '\nSIGNUPS=first\n' >> "$DIR/cloud/.env"
 
 CT_FORCE=1 bash "$DIR/cloud/update.sh"
 

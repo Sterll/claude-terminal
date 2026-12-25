@@ -16,7 +16,7 @@ The server updates itself every night to the latest release. Run the same comman
 
 ## Add your other devices
 
-In **Devices**, choose **Add a device**. Scan the code with a phone, or copy the link and paste it in **Devices** on another computer. On an iPhone, the app you add to the home screen does not share the browser's sign-in: open it and paste a new link there.
+In **Devices**, choose **Add a device**. Scan the code with a phone, or copy the link and paste it in **Devices** on another computer. On an iPhone, the app you add to the home screen does not share the browser's sign-in: open it and paste a new phone link there.
 
 Phones need HTTPS. Without a domain name, a private network such as Tailscale can provide it (`tailscale serve`).
 
@@ -42,6 +42,12 @@ Everything is in `/opt/ct-cloud/cloud/data`. Stop the server first, or copy the 
 
 ## Coming from version 1
 
-The server updates on its own, but it starts with no account: API keys are gone. Update Claude Terminal, then sign in from **Devices**. Each computer uploads what it has.
+The server updates on its own, but it starts with no account, and creates none until you say so: API keys are gone. Run the install command again, or create your account yourself:
+
+```bash
+docker exec ct-cloud ct-server add you@example.com
+```
+
+Then update Claude Terminal and sign in from **Devices**. Each computer uploads what it has.
 
 Claude sessions running on the server and project uploads are gone too. What was there is still on the disk, in `data/users`: copy what you need, then delete that folder.

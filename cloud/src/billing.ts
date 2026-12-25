@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { Account } from './accounts';
 import { Config } from './config';
-import { Db } from './db';
+import { Db, transaction } from './db';
 import { HttpError } from './errors';
 
 export interface Plan { required: boolean; active: boolean; until: number | null; trial: boolean }
@@ -74,11 +74,21 @@ export class Billing {
     const subscription = event.data.object;
     const accountId = subscription.metadata?.account;
     if (!accountId) return;
+    // Being set up, or never paid: it says nothing about what was paid before.
+    if (['incomplete', 'incomplete_expired'].includes(subscription.status)) return;
     const end = subscription.current_period_end || subscription.items?.data?.[0]?.current_period_end || 0;
     const active = event.type !== 'customer.subscription.deleted' && ['active', 'trialing', 'past_due'].includes(subscription.status);
     // Stripe renews at the end of the period, not before it: the days of grace
     // are what keep a renewal that settles an hour late from cutting sync off.
-    const paidUntil = active ? end * 1000 + 3 * 86_400_000 : this.now();
-    this.db.prepare('UPDATE accounts SET stripe_customer = ?, paid_until = ? WHERE id = ?').run(String(subscription.customer), paidUntil, accountId);
+    const paidUntil = active ? end * 1000 + 3 * 86_400_000 : 0;
+    transaction(this.db, () => {
+      if (!this.db.prepare('SELECT 1 FROM accounts WHERE id = ?').get(accountId)) return;
+      // Stripe sends events in any order, and an old subscription may end after
+      // a new one began: each keeps its own date, and the furthest one counts.
+      this.db.prepare(`INSERT INTO subscriptions (id, account_id, paid_until, event_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET paid_until = excluded.paid_until, event_at = excluded.event_at WHERE excluded.event_at >= subscriptions.event_at`)
+        .run(String(subscription.id), accountId, paidUntil, Number(event.created) || 0);
+      this.db.prepare('UPDATE accounts SET stripe_customer = ?, paid_until = (SELECT MAX(paid_until) FROM subscriptions WHERE account_id = accounts.id) WHERE id = ?').run(String(subscription.customer), accountId);
+    });
   }
 }

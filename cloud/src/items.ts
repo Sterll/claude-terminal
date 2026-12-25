@@ -2,11 +2,13 @@ import { Config } from './config';
 import { Db, transaction } from './db';
 import { HttpError } from './errors';
 
-export interface Item { id: string; rev: number; blob: string | null; updatedAt: number; deviceId: string | null }
-export interface Write { id: string; baseRev: number; blob: string | null; archiveOnly?: boolean; forget?: boolean }
+export interface Item { id: string; rev: number; blob: string; updatedAt: number; deviceId: string | null }
+export interface Write { id: string; baseRev: number; blob: string; archiveOnly?: boolean; forget?: boolean }
 export type WriteResult = { id: string; ok: true; rev: number } | { id: string; ok: false; current: Item | null };
 
 const PAGE = 500;
+/** What a deletion weighs at most: a sealed name and nothing in it. */
+const SMALL = 1024;
 const PAGE_BYTES = 16 * 1024 * 1024;
 const toItem = (row: any): Item => ({ id: row.id, rev: row.rev, blob: row.blob, updatedAt: row.updated_at, deviceId: row.device_id });
 
@@ -19,16 +21,18 @@ const toItem = (row: any): Item => ({ id: row.id, rev: row.rev, blob: row.blob, 
 export class Items {
   constructor(private db: Db, private config: Config, private now: () => number = Date.now) {}
 
-  since(accountId: string, cursor: number): { items: Item[]; cursor: number; more: boolean } {
+  since(accountId: string, cursor: number): { items: Item[]; cursor: number; more: boolean; head: number } {
+    // `head` lets a device notice that this server was restored from a backup.
+    const { seq: head } = this.db.prepare('SELECT seq FROM accounts WHERE id = ?').get(accountId) as any;
     const rows = this.db.prepare('SELECT * FROM items WHERE account_id = ? AND seq > ? ORDER BY seq LIMIT ?').all(accountId, cursor, PAGE + 1) as any[];
     const page: any[] = [];
     let size = 0;
     for (const row of rows.slice(0, PAGE)) {
-      size += row.blob?.length || 0;
+      size += row.blob.length;
       if (page.length && size > PAGE_BYTES) break;
       page.push(row);
     }
-    return { items: page.map(toItem), cursor: page.length ? page[page.length - 1].seq : cursor, more: page.length < rows.length };
+    return { items: page.map(toItem), cursor: page.length ? page[page.length - 1].seq : cursor, more: page.length < rows.length, head };
   }
 
   usage(accountId: string): number {
@@ -39,19 +43,22 @@ export class Items {
 
   write(accountId: string, deviceId: string, writes: unknown): { results: WriteResult[]; cursor: number; changed: boolean } {
     if (!Array.isArray(writes) || writes.length > PAGE) throw new HttpError(400, 'items', `Send between 1 and ${PAGE} items.`);
-    let incoming = 0;
+    let incoming = 0, content = false;
     for (const item of writes as Write[]) {
       if (!item || typeof item.id !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(item.id)) throw new HttpError(400, 'items', 'Invalid item id.');
       if (!Number.isInteger(item.baseRev) || item.baseRev < 0) throw new HttpError(400, 'items', 'Invalid base revision.');
-      if (item.blob !== null && typeof item.blob !== 'string') throw new HttpError(400, 'items', 'Invalid item content.');
-      const size = item.blob?.length || 0;
+      if (typeof item.blob !== 'string' || !item.blob) throw new HttpError(400, 'items', 'Invalid item content.');
+      const size = item.blob.length;
+      if (size > SMALL) content = true;
       if (size > this.config.maxItemBytes) throw new HttpError(413, 'too-large', 'One item is too large to sync.');
       incoming += size;
     }
     const now = this.now();
     return transaction(this.db, () => {
-      // Deleting must keep working on a full account: it is the way out.
-      if (incoming && this.usage(accountId) + incoming > this.config.maxAccountBytes) throw new HttpError(413, 'quota', 'This account has no space left.');
+      // Deleting must keep working on a full account: it is the way out. A
+      // deletion is sealed like the rest, so only its size tells it apart.
+      const room = this.config.maxAccountBytes * (content ? 1 : 1.05);
+      if (this.usage(accountId) + incoming > room) throw new HttpError(413, 'quota', 'This account has no space left.');
       const account = this.db.prepare('SELECT seq FROM accounts WHERE id = ?').get(accountId) as any;
       let seq: number = account.seq, changed = false;
       const read = this.db.prepare('SELECT * FROM items WHERE account_id = ? AND id = ?');
@@ -61,12 +68,12 @@ export class Items {
       const results = (writes as Write[]).map((item): WriteResult => {
         const row = read.get(accountId, item.id) as any;
         if (item.archiveOnly) {
-          if (item.blob) archive.run(accountId, item.id, item.blob, deviceId, now, now);
+          archive.run(accountId, item.id, item.blob, deviceId, now, now);
           return { id: item.id, ok: true, rev: row?.rev || 0 };
         }
         if ((row?.rev || 0) !== item.baseRev) return { id: item.id, ok: false, current: row ? toItem(row) : null };
         // `forget`: a counter rewritten every few minutes has no past worth keeping.
-        if (row?.blob && !item.forget) archive.run(accountId, item.id, row.blob, row.device_id, row.updated_at, now);
+        if (row && !item.forget) archive.run(accountId, item.id, row.blob, row.device_id, row.updated_at, now);
         put.run(accountId, item.id, item.baseRev + 1, ++seq, item.blob, deviceId, now);
         changed = true;
         return { id: item.id, ok: true, rev: item.baseRev + 1 };

@@ -85,7 +85,7 @@ test('guessing passwords is cut off', async () => {
 });
 
 test('by default the first account closes sign-up, even in a race', async () => {
-  await server.close(); await start({});
+  await server.close(); await start({ SIGNUPS: 'first' });
   const results = await Promise.allSettled(['a', 'b', 'c'].map(n => server.accounts.signUp(`${n}@example.com`, PASSWORD)));
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
   assert.equal(server.accounts.signupsOpen(), false);
@@ -105,11 +105,28 @@ test('a pairing code works once and expires', async () => {
   await call('PUT', '/v2/account/key', { token, body: { keyId: 'k'.repeat(32) } });
   const pair = async () => (await call('POST', '/v2/pair', { token, body: {} })).body.code;
   const code = await pair();
-  const phone = await call('POST', '/v2/pair/claim', { body: { code, name: 'Phone', kind: 'phone' } });
-  assert.equal(phone.status, 200);
+  assert.equal((await call('POST', '/v2/pair/claim', { body: { code, name: 'Mac' } })).status, 200);
   assert.equal((await call('POST', '/v2/pair/claim', { body: { code } })).status, 410);
   const late = await pair(); clock += 11 * 60_000;
   assert.equal((await call('POST', '/v2/pair/claim', { body: { code: late } })).status, 410);
+});
+
+test('a phone gets the live link and nothing else', async () => {
+  const pc = await signIn('a@example.com');
+  await call('PUT', '/v2/account/key', { token: pc.token, body: { keyId: 'k'.repeat(32) } });
+  const { phoneCode } = (await call('POST', '/v2/pair', { token: pc.token, body: {} })).body;
+  const { token, deviceId } = (await call('POST', '/v2/pair/claim', { body: { code: phoneCode, kind: 'desktop' } })).body;
+  assert.equal(server.accounts.device(pc.account.id, deviceId).kind, 'phone', 'it does not choose what it is');
+  for (const [method, path, body] of [['GET', '/v2/items?since=0'], ['POST', '/v2/items', { items: [] }], ['GET', '/v2/history'], ['GET', '/v2/account'], ['POST', '/v2/pair', {}], ['DELETE', `/v2/devices/${pc.deviceId}`], ['POST', '/v2/account/delete', { password: PASSWORD }], ['POST', '/v2/billing', {}]]) {
+    assert.equal((await call(method, path, { token, body })).status, 403, path);
+  }
+});
+
+test('a server that says nothing about accounts belongs to nobody who asks', async () => {
+  await server.close(); await start({});
+  const { userCode } = (await call('POST', '/v2/connect', { body: {} })).body;
+  assert.match((await call('GET', `/connect?code=${userCode}&new=1`)).text, /ct-server add/);
+  assert.equal((await form('/connect', { code: userCode, email: 'a@example.com', password: PASSWORD, mode: 'create' })).status, 403);
 });
 
 test('a stale write is refused, and what a write replaces is kept', async () => {
@@ -119,9 +136,9 @@ test('a stale write is refused, and what a write replaces is kept', async () => 
   const stale = await write([{ id: id(1), baseRev: 0, blob: 'two' }]);
   assert.equal(stale.results[0].ok, false);
   assert.equal(stale.results[0].current.blob, 'one');
-  await write([{ id: id(1), baseRev: 1, blob: null }]);
+  await write([{ id: id(1), baseRev: 1, blob: 'sealed deletion' }]);
   const { items, cursor } = (await call('GET', '/v2/items?since=0', { token })).body;
-  assert.deepEqual(items.map(i => [i.id, i.blob, i.rev]), [[id(1), null, 2]]);
+  assert.deepEqual(items.map(i => [i.id, i.blob, i.rev]), [[id(1), 'sealed deletion', 2]]);
   assert.equal((await call('GET', `/v2/items?since=${cursor}`, { token })).body.items.length, 0);
   assert.deepEqual((await call('GET', '/v2/history', { token })).body.versions.map(v => v.blob), ['one']);
   clock += 31 * 86_400_000; server.items.prune();
@@ -137,13 +154,17 @@ test('a long list comes in pages, without a gap', async () => {
 });
 
 test('a full account refuses content but still deletes', async () => {
-  await server.close(); await start({ SIGNUPS: 'open', MAX_ACCOUNT_SIZE: '100b', MAX_ITEM_SIZE: '80b' });
+  await server.close(); await start({ SIGNUPS: 'open', MAX_ACCOUNT_SIZE: '10kb', MAX_ITEM_SIZE: '9kb' });
   const { token } = await signIn('a@example.com');
   const write = item => call('POST', '/v2/items', { token, body: { items: [item] } });
-  assert.equal((await write({ id: id(1), baseRev: 0, blob: 'x'.repeat(70) })).status, 200);
-  assert.equal((await write({ id: id(2), baseRev: 0, blob: 'x'.repeat(70) })).body.code, 'quota');
-  assert.equal((await write({ id: id(3), baseRev: 0, blob: 'x'.repeat(90) })).body.code, 'too-large');
-  assert.equal((await write({ id: id(1), baseRev: 1, blob: null })).status, 200);
+  assert.equal((await write({ id: id(1), baseRev: 0, blob: 'x'.repeat(9000) })).status, 200);
+  assert.equal((await write({ id: id(2), baseRev: 0, blob: 'x'.repeat(2000) })).body.code, 'quota');
+  assert.equal((await write({ id: id(2), baseRev: 0, blob: null })).status, 400);
+  assert.equal((await write({ id: id(3), baseRev: 0, blob: 'x'.repeat(9300) })).body.code, 'too-large');
+  await write({ id: id(3), baseRev: 0, blob: 'x'.repeat(1000) });
+  assert.equal((await write({ id: id(1), baseRev: 1, blob: 'x'.repeat(400) })).status, 200, 'a deletion still goes through');
+  let refused; for (let n = 4; n < 20 && !refused; n++) refused = (await write({ id: id(n), baseRev: 0, blob: 'x'.repeat(400) })).body.code;
+  assert.equal(refused, 'quota', 'but small items are no way around the limit');
 });
 
 test('accounts never see each other', async () => {
@@ -162,8 +183,8 @@ test('accounts never see each other', async () => {
 test('the live link routes by device, stamps the sender and tells the others about a sync', async () => {
   const pc = await signIn('a@example.com'), mac = await signIn('a@example.com', { mode: 'signin', name: 'Mac' });
   await call('PUT', '/v2/account/key', { token: pc.token, body: { keyId: 'k'.repeat(32) } });
-  const { code } = (await call('POST', '/v2/pair', { token: pc.token, body: {} })).body;
-  const phone = (await call('POST', '/v2/pair/claim', { body: { code, kind: 'phone' } })).body;
+  const { phoneCode } = (await call('POST', '/v2/pair', { token: pc.token, body: {} })).body;
+  const phone = (await call('POST', '/v2/pair/claim', { body: { code: phoneCode, kind: 'desktop' } })).body;
   const [wPc, wMac, wPhone] = [await live(pc.token), await live(mac.token), await live(phone.token)];
   await wPc.next(f => f.t === 'online' && f.devices.length === 3);
 
@@ -235,7 +256,7 @@ test('billing: a trial, then a subscription Stripe signed for', async () => {
   assert.equal((await call('POST', '/v2/billing', { token: pc.token, body: {} })).body.url, 'https://pay.example/x');
   assert.match(stripeCalls[0].url, /checkout/);
 
-  const event = (type, status) => JSON.stringify({ type, data: { object: { status, customer: 'cus_1', metadata: { account: pc.account.id }, current_period_end: clock / 1000 + 30 * 86_400 } } });
+  const event = (type, status, { sub = 'sub_a', late = 0 } = {}) => JSON.stringify({ type, created: Math.floor(clock / 1000) - late, data: { object: { id: sub, status, customer: 'cus_1', metadata: { account: pc.account.id }, current_period_end: clock / 1000 + 30 * 86_400 } } });
   const send = (raw, key = 'whsec', at = Math.floor(clock / 1000)) => fetch(`${base}/billing/webhook`, { method: 'POST', body: raw, headers: { 'Stripe-Signature': `t=${at},v1=${crypto.createHmac('sha256', key).update(`${at}.${raw}`).digest('hex')}` } });
   const paid = event('customer.subscription.updated', 'active');
   assert.equal((await send(paid, 'forged')).status, 400);
@@ -246,6 +267,16 @@ test('billing: a trial, then a subscription Stripe signed for', async () => {
   assert.equal((await call('POST', '/v2/account/delete', { token: pc.token, body: { password: PASSWORD } })).body.code, 'subscribed');
   await call('POST', '/v2/billing', { token: pc.token, body: {} });
   assert.match(stripeCalls[1].url, /billing_portal/);
+  // Events come in any order, and an old subscription may end after a new one began.
+  await send(event('customer.subscription.updated', 'incomplete'));
+  await send(event('customer.subscription.deleted', 'canceled', { late: 60 }));
+  assert.equal((await write(3)).status, 200, 'an older event changes nothing');
+  clock += 1000;
+  await send(event('customer.subscription.updated', 'unpaid'));
+  assert.equal((await write(4)).status, 402);
+  await send(event('customer.subscription.created', 'active', { sub: 'sub_b' })); clock += 1000;
   await send(event('customer.subscription.deleted', 'canceled'));
-  assert.equal((await write(3)).status, 402);
+  assert.equal((await write(4)).status, 200, 'the new subscription still counts');
+  await send(event('customer.subscription.deleted', 'canceled', { sub: 'sub_b' }));
+  assert.equal((await write(5)).status, 402);
 });

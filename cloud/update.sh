@@ -1,6 +1,7 @@
 #!/bin/bash
 # Moves the server to the latest release and restarts it. Run every night by cron.
 set -euo pipefail
+umask 022 # what is checked out here goes into the image, where another user reads it
 
 DIR=/opt/ct-cloud
 LOG=/var/log/ct-cloud-update.log

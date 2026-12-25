@@ -14,7 +14,7 @@ COPY --from=build /app/node_modules ./node_modules/
 COPY --from=build /app/dist ./dist/
 COPY remote-ui/ ./remote-ui/
 COPY cloud/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh && printf '#!/bin/sh\nexec setpriv --reuid=node --regid=node --init-groups node /app/dist/cli.js "$@"\n' > /usr/local/bin/ct-server && chmod +x /usr/local/bin/ct-server
+RUN chmod -R a+rX package.json dist remote-ui && chmod +x /entrypoint.sh && printf '#!/bin/sh\nexec setpriv --reuid=node --regid=node --init-groups node /app/dist/cli.js "$@"\n' > /usr/local/bin/ct-server && chmod +x /usr/local/bin/ct-server
 EXPOSE 3800
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch('http://127.0.0.1:3800/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 ENTRYPOINT ["/entrypoint.sh"]

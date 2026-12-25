@@ -14,7 +14,11 @@ export interface Config {
   host: string;
   publicUrl: string;
   dataDir: string;
-  /** first: the first person to sign up owns the server, then sign-up closes. */
+  /**
+   * first: the first person to sign up owns the server, then sign-up closes.
+   * Has to be asked for: a version 1 server that updated itself at night has no
+   * account either, and must not go to whoever finds it first.
+   */
   signups: SignupMode;
   trustProxy: boolean;
   maxAccountBytes: number;
@@ -26,7 +30,7 @@ export interface Config {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const port = parseInt(env.PORT || '3800', 10);
-  const signups = (env.SIGNUPS || 'first') as SignupMode;
+  const signups = (env.SIGNUPS || 'closed') as SignupMode;
   if (!['first', 'open', 'closed'].includes(signups)) throw new Error(`Invalid SIGNUPS: ${signups}`);
   const stripeParts = [env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET, env.STRIPE_PRICE_ID];
   // Half a billing setup would either lock every account out or never charge.

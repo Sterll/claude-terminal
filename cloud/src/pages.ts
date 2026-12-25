@@ -1,7 +1,7 @@
 /** The few pages a person sees in the browser: sign in, sign up, new password. */
 
 type Strings = Record<'connect' | 'device' | 'warning' | 'email' | 'password' | 'signIn' | 'create' | 'toCreate' | 'toSignIn' | 'forgot' | 'done' | 'doneHint'
-  | 'expired' | 'expiredHint' | 'reset' | 'resetSend' | 'resetSent' | 'resetNew' | 'resetDone' | 'noMail' | 'passwordHint' | 'paid' | 'closed' | 'error', string>;
+  | 'expired' | 'expiredHint' | 'reset' | 'resetSend' | 'resetSent' | 'resetNew' | 'resetDone' | 'noMail' | 'passwordHint' | 'paid' | 'closed' | 'noAccount' | 'error', string>;
 
 const en: Strings = {
   connect: 'Sign in to Claude Terminal', device: 'Computer to connect: {name}', warning: 'Only continue if you just clicked "Sign in" on this computer.',
@@ -10,7 +10,7 @@ const en: Strings = {
   expired: 'This link has expired', expiredHint: 'Go back to Claude Terminal and click "Sign in" again.',
   reset: 'Choose a new password', resetSend: 'Send me a link', resetSent: 'If an account uses this address, a link is on its way. It works for one hour.', resetNew: 'Save the password',
   resetDone: 'Your password has been changed', noMail: 'This server cannot send emails. Ask the person who runs it to reset your password.',
-  passwordHint: 'At least 10 characters', paid: 'All set', closed: 'This server does not accept new accounts.', error: 'Something went wrong. Try again.',
+  passwordHint: 'At least 10 characters', paid: 'All set', closed: 'This server does not accept new accounts.', noAccount: 'This server has no account yet. Whoever runs it creates the first one with: docker exec ct-cloud ct-server add you@example.com', error: 'Something went wrong. Try again.',
 };
 const locales: Record<string, Strings> = {
   en,
@@ -21,7 +21,7 @@ const locales: Record<string, Strings> = {
     expired: 'Ce lien a expiré', expiredHint: 'Retournez dans Claude Terminal et cliquez à nouveau sur « Se connecter ».',
     reset: 'Choisir un nouveau mot de passe', resetSend: 'Recevoir un lien', resetSent: "Si un compte utilise cette adresse, un lien vient d'être envoyé. Il est valable une heure.", resetNew: 'Enregistrer le mot de passe',
     resetDone: 'Votre mot de passe a été changé', noMail: "Ce serveur ne peut pas envoyer d'e-mail. Demandez à la personne qui le gère de changer votre mot de passe.",
-    passwordHint: 'Au moins 10 caractères', paid: "C'est fait", closed: "Ce serveur n'accepte pas de nouveau compte.", error: 'Une erreur est survenue. Réessayez.',
+    passwordHint: 'Au moins 10 caractères', paid: "C'est fait", closed: "Ce serveur n'accepte pas de nouveau compte.", noAccount: "Ce serveur n'a pas encore de compte. La personne qui le gère crée le premier avec : docker exec ct-cloud ct-server add you@example.com", error: 'Une erreur est survenue. Réessayez.',
   },
   es: {
     connect: 'Iniciar sesión en Claude Terminal', device: 'Equipo que se va a conectar: {name}', warning: 'Continúa solo si acabas de pulsar «Iniciar sesión» en este equipo.',
@@ -30,7 +30,7 @@ const locales: Record<string, Strings> = {
     expired: 'Este enlace ha caducado', expiredHint: 'Vuelve a Claude Terminal y pulsa de nuevo «Iniciar sesión».',
     reset: 'Elige una contraseña nueva', resetSend: 'Enviarme un enlace', resetSent: 'Si alguna cuenta usa esta dirección, el enlace ya está en camino. Es válido durante una hora.', resetNew: 'Guardar la contraseña',
     resetDone: 'Tu contraseña ha cambiado', noMail: 'Este servidor no puede enviar correos. Pide a quien lo gestiona que cambie tu contraseña.',
-    passwordHint: 'Al menos 10 caracteres', paid: 'Listo', closed: 'Este servidor no acepta cuentas nuevas.', error: 'Algo ha fallado. Inténtalo de nuevo.',
+    passwordHint: 'Al menos 10 caracteres', paid: 'Listo', closed: 'Este servidor no acepta cuentas nuevas.', noAccount: 'Este servidor aún no tiene cuentas. Quien lo gestiona crea la primera con: docker exec ct-cloud ct-server add you@example.com', error: 'Algo ha fallado. Inténtalo de nuevo.',
   },
   pt: {
     connect: 'Entrar no Claude Terminal', device: 'Computador a conectar: {name}', warning: 'Continue apenas se você acabou de clicar em "Entrar" neste computador.',
@@ -39,7 +39,7 @@ const locales: Record<string, Strings> = {
     expired: 'Este link expirou', expiredHint: 'Volte ao Claude Terminal e clique em "Entrar" novamente.',
     reset: 'Escolha uma nova senha', resetSend: 'Enviar um link', resetSent: 'Se alguma conta usa este endereço, um link está a caminho. Ele vale por uma hora.', resetNew: 'Salvar a senha',
     resetDone: 'Sua senha foi alterada', noMail: 'Este servidor não envia e-mails. Peça a quem o administra para redefinir sua senha.',
-    passwordHint: 'Pelo menos 10 caracteres', paid: 'Tudo certo', closed: 'Este servidor não aceita novas contas.', error: 'Algo deu errado. Tente novamente.',
+    passwordHint: 'Pelo menos 10 caracteres', paid: 'Tudo certo', closed: 'Este servidor não aceita novas contas.', noAccount: 'Este servidor ainda não tem contas. Quem o administra cria a primeira com: docker exec ct-cloud ct-server add you@example.com', error: 'Algo deu errado. Tente novamente.',
   },
   id: {
     connect: 'Masuk ke Claude Terminal', device: 'Komputer yang akan dihubungkan: {name}', warning: 'Lanjutkan hanya jika Anda baru saja mengklik "Masuk" di komputer ini.',
@@ -48,7 +48,7 @@ const locales: Record<string, Strings> = {
     expired: 'Tautan ini sudah kedaluwarsa', expiredHint: 'Kembali ke Claude Terminal dan klik "Masuk" lagi.',
     reset: 'Pilih kata sandi baru', resetSend: 'Kirim tautan', resetSent: 'Jika ada akun dengan alamat ini, tautan sedang dikirim. Berlaku selama satu jam.', resetNew: 'Simpan kata sandi',
     resetDone: 'Kata sandi Anda sudah diganti', noMail: 'Server ini tidak dapat mengirim email. Minta pengelolanya mengatur ulang kata sandi Anda.',
-    passwordHint: 'Minimal 10 karakter', paid: 'Selesai', closed: 'Server ini tidak menerima akun baru.', error: 'Terjadi kesalahan. Coba lagi.',
+    passwordHint: 'Minimal 10 karakter', paid: 'Selesai', closed: 'Server ini tidak menerima akun baru.', noAccount: 'Server ini belum memiliki akun. Pengelolanya membuat akun pertama dengan: docker exec ct-cloud ct-server add you@example.com', error: 'Terjadi kesalahan. Coba lagi.',
   },
   zh: {
     connect: '登录 Claude Terminal', device: '要连接的电脑：{name}', warning: '仅当您刚刚在这台电脑上点击了“登录”时才继续。',
@@ -57,7 +57,7 @@ const locales: Record<string, Strings> = {
     expired: '此链接已过期', expiredHint: '请返回 Claude Terminal 并再次点击“登录”。',
     reset: '设置新密码', resetSend: '发送链接', resetSent: '如果有账户使用此邮箱，链接已发出，一小时内有效。', resetNew: '保存密码',
     resetDone: '密码已更改', noMail: '此服务器无法发送邮件，请联系管理员重置密码。',
-    passwordHint: '至少 10 个字符', paid: '已完成', closed: '此服务器不接受新账户。', error: '出错了，请重试。',
+    passwordHint: '至少 10 个字符', paid: '已完成', closed: '此服务器不接受新账户。', noAccount: '此服务器还没有账户。请由管理员用以下命令创建第一个账户：docker exec ct-cloud ct-server add you@example.com', error: '出错了，请重试。',
   },
 };
 

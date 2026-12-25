@@ -23,6 +23,7 @@ export interface Device {
   id: string; account_id: string; name: string; platform: string; kind: 'desktop' | 'phone';
   created_at: number; seen_at: number;
 }
+type Grant = 'pair' | 'pair-phone' | 'reset';
 export interface DeviceInfo { name?: unknown; platform?: unknown; kind?: unknown }
 
 export const sha256 = (value: string): string => crypto.createHash('sha256').update(value).digest('hex');
@@ -62,10 +63,11 @@ export class Accounts {
 
   constructor(private db: Db, private config: Config, private now: () => number = Date.now) {}
 
+  empty(): boolean { return !this.db.prepare('SELECT 1 FROM accounts LIMIT 1').get(); }
   signupsOpen(): boolean {
     if (this.config.signups === 'open') return true;
     if (this.config.signups === 'closed') return false;
-    return !this.db.prepare('SELECT 1 FROM accounts LIMIT 1').get();
+    return this.empty();
   }
 
   async signUp(emailInput: unknown, passwordInput: unknown, { force = false } = {}): Promise<Account> {
@@ -182,31 +184,34 @@ export class Accounts {
     });
   }
 
-  private issue(kind: 'pair' | 'reset', accountId: string, ttl: number): string {
+  private issue(kind: Grant, accountId: string, ttl: number): string {
     this.prune();
-    const code = secret(kind === 'pair' ? 'p_' : 'r_');
+    const code = secret(kind === 'reset' ? 'r_' : 'p_');
     this.db.prepare('INSERT INTO grants (code_hash, kind, account_id, expires_at) VALUES (?, ?, ?, ?)').run(sha256(code), kind, accountId, this.now() + ttl);
     return code;
   }
-  private consume(kind: 'pair' | 'reset', code: unknown): string {
+  private consume(kinds: Grant[], code: unknown): { accountId: string; kind: Grant } {
     this.prune();
-    const row = this.db.prepare('DELETE FROM grants WHERE kind = ? AND code_hash = ? RETURNING account_id').get(kind, sha256(String(code))) as any;
+    const row = this.db.prepare(`DELETE FROM grants WHERE kind IN (${kinds.map(() => '?').join()}) AND code_hash = ? RETURNING account_id, kind`).get(...kinds, sha256(String(code))) as any;
     if (!row) throw new HttpError(410, 'expired', 'This code was already used or has expired. Create a new one.');
-    return row.account_id;
+    return { accountId: row.account_id, kind: row.kind };
   }
 
-  createPairing(accountId: string): { code: string; expiresIn: number } { return { code: this.issue('pair', accountId, PAIR_TTL), expiresIn: PAIR_TTL / 1000 }; }
+  /** One code for a computer, one for a phone: what a device may do is decided here, not by the device. */
+  createPairing(accountId: string): { code: string; phoneCode: string; expiresIn: number } {
+    return { code: this.issue('pair', accountId, PAIR_TTL), phoneCode: this.issue('pair-phone', accountId, PAIR_TTL), expiresIn: PAIR_TTL / 1000 };
+  }
   claimPairing(code: unknown, info: DeviceInfo): { token: string; device: Device; account: Account } {
     return transaction(this.db, () => {
-      const accountId = this.consume('pair', code);
-      return { ...this.addDevice(accountId, info), account: this.get(accountId)! };
+      const { accountId, kind } = this.consume(['pair', 'pair-phone'], code);
+      return { ...this.addDevice(accountId, { ...info, kind: kind === 'pair' ? 'desktop' : 'phone' }), account: this.get(accountId)! };
     });
   }
 
   createReset(accountId: string): string { return this.issue('reset', accountId, RESET_TTL); }
   async resetPassword(code: unknown, password: unknown): Promise<Account> {
     checkPassword(password);
-    const accountId = this.consume('reset', code);
+    const { accountId } = this.consume(['reset'], code);
     await this.setPassword(accountId, password);
     return this.get(accountId)!;
   }

@@ -87,7 +87,7 @@ export function createServer(config: Config, options: Options = {}) {
     const canCreate = accounts.signupsOpen();
     // A brand new server has nobody to sign in: go straight to the first account.
     const create = canCreate && (req.query.new === '1' || (config.signups === 'first' && req.query.have !== '1'));
-    res.send(connectPage(s, { code: pending.user_code, name: pending.name, create, canCreate, canReset: !!sendMail }));
+    res.send(connectPage(s, { code: pending.user_code, name: pending.name, create, canCreate, canReset: !!sendMail, error: accounts.empty() && !canCreate ? s.noAccount : undefined }));
   }));
 
   page.post('/connect', wrap(async (req, res) => {
@@ -140,10 +140,13 @@ export function createServer(config: Config, options: Options = {}) {
   const json = express.json({ limit: '32mb' });
   const smallJson = express.json({ limit: '20kb' });
 
+  // A phone lives on the live link alone. Its token opens nothing here: lost or
+  // stolen, it can neither read what is synced, nor write it, nor let anyone in.
   const signed = (handler: Handler, { paid = false } = {}) => wrap((req, res) => {
     const found = accounts.authenticate(req.headers.authorization?.replace(/^Bearer /, ''));
     if (!found) throw new HttpError(401, 'signed-out', 'This device is no longer signed in.');
     limiter.hit(`api:${found.device.id}`, 600, 60_000);
+    if (found.device.kind !== 'desktop') throw new HttpError(403, 'phone', 'Only a computer of the account can do this.');
     if (paid && !billing.plan(found.account).active) throw new HttpError(402, 'plan', 'The subscription has ended.');
     Object.assign(req, found);
     return handler(req as Signed, res);

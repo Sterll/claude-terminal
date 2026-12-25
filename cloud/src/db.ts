@@ -29,6 +29,13 @@ CREATE TABLE IF NOT EXISTS devices (
   seen_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS devices_account ON devices(account_id);
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  paid_until INTEGER NOT NULL,
+  event_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS subscriptions_account ON subscriptions(account_id);
 CREATE TABLE IF NOT EXISTS grants (
   code_hash TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
@@ -43,7 +50,7 @@ CREATE TABLE IF NOT EXISTS items (
   id TEXT NOT NULL,
   rev INTEGER NOT NULL,
   seq INTEGER NOT NULL,
-  blob TEXT,
+  blob TEXT NOT NULL,
   device_id TEXT,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (account_id, id)
