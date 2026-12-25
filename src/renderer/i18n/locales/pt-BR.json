@@ -5235,6 +5235,10 @@
       "filesDock": {
         "title": "A árvore de arquivos pode voltar a ficar ao lado do chat",
         "body": "Se você trabalhava com a árvore à vista, ela pode ser fixada de volta como uma coluna ao lado da conversa. Desativado por padrão; a tela Arquivos mantém o visualizador e os diffs das sessões."
+      },
+      "devices": {
+        "title": "Conectividade agora é Dispositivos",
+        "body": "Uma única conta agora liga seus computadores e celulares, com criptografia de ponta a ponta. Se você usava a nuvem anterior, atualize o servidor e entre uma vez em cada dispositivo. Um celular no mesmo Wi-Fi continua funcionando sem conta."
       }
     }
   },

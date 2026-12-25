@@ -5235,6 +5235,10 @@
       "filesDock": {
         "title": "The file tree can sit beside the chat again",
         "body": "If you worked with the tree in view, it can be docked back as a column next to the conversation. Off by default; the Files screen keeps the viewer and the session diffs."
+      },
+      "devices": {
+        "title": "Connectivity became Devices",
+        "body": "One account now links your computers and phones, encrypted end to end. If you used the previous cloud, update your server, then sign in once on each device. A phone on the same Wi-Fi still works without an account."
       }
     }
   },

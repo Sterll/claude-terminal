@@ -52,6 +52,13 @@ const MOVES = {
       action: { type: 'setting', setting: 'filesDockedInChat', labelKey: 'whatsNew.turnItOn' },
     },
   ],
+  '1.5.0': [
+    {
+      titleKey: 'whatsNew.moves.devices.title',
+      bodyKey: 'whatsNew.moves.devices.body',
+      action: { type: 'tab', tab: 'connectivity', labelKey: 'whatsNew.showMe' },
+    },
+  ],
 };
 
 const _callbacks = { onOpenTab: null, onOpenSetting: null };

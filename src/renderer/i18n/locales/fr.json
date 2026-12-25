@@ -5235,6 +5235,10 @@
       "filesDock": {
         "title": "L'arborescence peut de nouveau s'afficher à côté du chat",
         "body": "Si vous travailliez avec l'arborescence sous les yeux, elle peut être réancrée en colonne à côté de la conversation. Désactivé par défaut ; l'écran Fichiers conserve la visionneuse et les diffs de session."
+      },
+      "devices": {
+        "title": "Connectivité devient Appareils",
+        "body": "Un seul compte relie maintenant vos ordinateurs et vos téléphones, chiffré de bout en bout. Si vous utilisiez l'ancien cloud, mettez votre serveur à jour, puis connectez-vous une fois sur chaque appareil. Un téléphone sur le même Wi-Fi marche toujours sans compte."
       }
     }
   },

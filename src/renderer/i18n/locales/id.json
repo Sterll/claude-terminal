@@ -5235,6 +5235,10 @@
       "filesDock": {
         "title": "Pohon file bisa kembali berada di samping chat",
         "body": "Jika Anda bekerja dengan pohon file terlihat, kini bisa ditambatkan lagi sebagai kolom di samping percakapan. Nonaktif secara bawaan; layar Files tetap memegang penampil dan diff sesi."
+      },
+      "devices": {
+        "title": "Konektivitas menjadi Perangkat",
+        "body": "Satu akun kini menghubungkan komputer dan ponsel Anda, terenkripsi ujung ke ujung. Jika Anda memakai cloud sebelumnya, perbarui server Anda, lalu masuk sekali di setiap perangkat. Ponsel di Wi-Fi yang sama tetap berfungsi tanpa akun."
       }
     }
   },

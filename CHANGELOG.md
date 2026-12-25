@@ -4,12 +4,15 @@ All notable changes to Claude Terminal are documented in this file.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-25
+
 ### Added
 - **Devices**: one account for all your computers and phones. Sign in once in your browser, add the next device with a single link or QR code, remove one and it is cut off at once
 - **Sync**: end-to-end encrypted. Your devices hold the key and the server cannot read anything. A recovery key opens the account if you lose them all
 - **Sync**: what a sync replaced or deleted can be restored for 30 days, and a large disappearance asks before it is deleted everywhere
 - **Projects**: a project of another computer waits until you clone it or choose its folder, instead of arriving with a path that does not exist
 - **Time tracking**: hours worked on your computers add up
+- **Chat**: attach images to your answer when Claude asks a question: paste them, drop them on the card or pick them, up to five
 
 ### Changed
 - **Devices** replaces Connectivity and its three tabs. A phone on the same Wi-Fi still works without an account
@@ -22,6 +25,8 @@ All notable changes to Claude Terminal are documented in this file.
 ### Fixed
 - **Sync**: a deleted project no longer comes back, renaming twice no longer raises a conflict, and paths, hooks and ports of one computer no longer reach another
 - **Security**: cloning a project on the server left the GitHub token in its git configuration, and a persistent Wi-Fi PIN was sent to the relay
+- **Accounts**: the summary stays preselected in every account switch dialog (#374)
+- **Workspaces**: a workspace written by another window or by the sync is no longer overwritten
 
 ## [1.4.5] - 2026-12-22
 
