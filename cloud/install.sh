@@ -17,6 +17,17 @@ if ! command -v git >/dev/null; then
   elif command -v apk >/dev/null; then apk add --quiet git
   else fail "git is missing."; fi
 fi
+
+# This file comes from the main branch, the server from the latest release. When
+# that release still carries the version 1 server, its own installer goes with it.
+RAW=https://raw.githubusercontent.com/Sterll/claude-terminal
+TAG=$(git ls-remote --tags --refs --sort=-v:refname "$REPO" 'v[0-9]*' | sed -n '1s|.*refs/tags/||p')
+[ -n "$TAG" ] || fail "GitHub does not answer. Try again later."
+if [ ! -f "$DIR/cloud/src/accounts.ts" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' "$RAW/$TAG/cloud/src/accounts.ts")" = 404 ]; then
+  OLD=$(mktemp) && curl -fsSL "$RAW/$TAG/cloud/install.sh" -o "$OLD"
+  exec bash "$OLD" </dev/tty
+fi
+
 if ! command -v docker >/dev/null; then say "Installing Docker..."; curl -fsSL https://get.docker.com | sh >/dev/null; fi
 docker compose version >/dev/null 2>&1 || fail "the Docker Compose plugin is missing (https://docs.docker.com/compose/install/linux/)."
 

@@ -42,7 +42,7 @@ Everything is in `/opt/ct-cloud/cloud/data`. Stop the server first, or copy the 
 
 ## Coming from version 1
 
-The server updates on its own, but it starts with no account, and creates none until you say so: API keys are gone. Run the install command again, or create your account yourself:
+Run the install command again: most version 1 servers stopped updating on their own, because their update script lost the right to run. The server then starts with no account, since API keys are gone. Create yours from **Devices**, or here:
 
 ```bash
 docker exec ct-cloud ct-server add you@example.com
