@@ -69,7 +69,8 @@ describe('movesBetween', () => {
   });
 
   test('with nothing recorded, shows everything up to the current version', () => {
-    expect(WhatsNew.movesBetween(null, '1.3.1').length).toBe(
+    const latest = Object.keys(WhatsNew.MOVES).sort(WhatsNew.compareVersions).pop();
+    expect(WhatsNew.movesBetween(null, latest).length).toBe(
       Object.values(WhatsNew.MOVES).flat().length
     );
   });
