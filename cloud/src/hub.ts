@@ -7,7 +7,7 @@ const HEARTBEAT = 30_000;
 const MAX_FRAME = 12 * 1024 * 1024;
 const MAX_BUFFERED = 32 * 1024 * 1024;
 
-interface Client { ws: WebSocket; device: Device; alive: boolean }
+interface Client { ws: WebSocket; device: Device; alive: boolean; link: number }
 
 /**
  * The live half: passes sealed frames between the devices of one account, and
@@ -21,6 +21,7 @@ export class Hub {
   private wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME });
   private rooms = new Map<string, Map<string, Client>>();
   private timer: NodeJS.Timeout;
+  private links = 0;
 
   constructor(server: Server, private accounts: Accounts, private isActive: (account: Account) => boolean) {
     // `/relay` is the path version 1 used, and the only one existing proxies let
@@ -47,7 +48,7 @@ export class Hub {
       if (!auth) { ws.close(4401, 'Unknown device'); return; }
       if (!this.isActive(auth.account)) { ws.close(4402, 'Subscription needed'); return; }
       clearTimeout(deadline);
-      client = { ws, device: auth.device, alive: true };
+      client = { ws, device: auth.device, alive: true, link: ++this.links };
       this.join(client);
     });
   }
@@ -77,7 +78,8 @@ export class Hub {
 
   private presence(accountId: string): void {
     const room = this.room(accountId);
-    const online = [...room.values()].map(({ device }) => ({ id: device.id, name: device.name, kind: device.kind, platform: device.platform }));
+    // `link` tells the others that a device came back on a new connection.
+    const online = [...room.values()].map(({ device, link }) => ({ id: device.id, name: device.name, kind: device.kind, platform: device.platform, link }));
     for (const client of room.values()) this.send(client, { t: 'online', devices: online });
   }
 

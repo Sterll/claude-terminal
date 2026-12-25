@@ -104,7 +104,9 @@ function permitted(file, write = false) {
     // choose what runs here. The data directory grant must not reach it.
     // vault.json says which folder the notes tools may read; only main writes
     // it, from a folder dialog, so a renderer cannot point them elsewhere.
-    const blocked = ['.ssh', '.aws', '.gnupg', '.claude/.credentials.json', '.claude-terminal/remote-hosts.json', '.claude-terminal/vault.json'].map(name => path.join(home, name));
+    const blocked = ['.ssh', '.aws', '.gnupg', '.claude/.credentials.json', '.claude-terminal/remote-hosts.json', '.claude-terminal/vault.json',
+      // Which server this computer hands its account token to, and what it agreed with it.
+      '.claude-terminal/cloud-account.json', '.claude-terminal/cloud-sync.json', '.claude-terminal/cloud-projects.json'].map(name => path.join(home, name));
     if (write) {
       blocked.push(...['.bashrc', '.bash_profile', '.zshrc', '.zshenv', '.profile', '.claude.json'].map(name => path.join(home, name)));
       if (process.platform === 'win32' && process.env.APPDATA) blocked.push(path.join(process.env.APPDATA, 'Microsoft/Windows/Start Menu/Programs/Startup'));

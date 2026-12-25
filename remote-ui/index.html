@@ -10,10 +10,11 @@
 
     style-src does allow inline styles: project colours and tree indentation are
     set through style attributes, and an inline style cannot run script.
-    connect-src stays broad because relay mode talks to a user-supplied cloud
-    origin over both wss: and https:.
+    connect-src names ws: and wss: because Safari does not read 'self' as
+    covering a WebSocket to the same host, and the font hosts because the
+    service worker fetches those itself.
   -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' ws: wss: https:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' ws: wss: https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#09090b">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -72,22 +73,20 @@
             </button>
           </div>
           <div id="pin-error" class="pin-error hidden" data-i18n="pin.error"></div>
-          <button id="auth-switch-cloud" class="auth-mode-switch" data-i18n="cloud.switchBtn"></button>
         </div>
 
-        <!-- API key auth (Cloud mode) -->
-        <div id="auth-cloud-section" class="hidden">
-          <p class="auth-message" data-i18n="cloud.enterKey"></p>
-          <div class="cloud-key-input-row">
-            <input id="cloud-key-input" class="cloud-key-input" type="password" placeholder="ctc_..." autocomplete="off" spellcheck="false">
-            <button id="cloud-key-submit-btn" class="pin-submit-btn" data-i18n-aria="a11y.submit">
+        <!-- Signed in to the user's account, through their server -->
+        <div id="auth-account-section" class="hidden">
+          <p class="auth-message" data-i18n="account.scan"></p>
+          <div class="account-link-row">
+            <input id="account-link-input" class="account-link-input" type="text" data-i18n-placeholder="account.paste" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <button id="account-link-btn" class="pin-submit-btn" data-i18n-aria="a11y.submit">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
               </svg>
             </button>
           </div>
-          <div id="cloud-key-error" class="pin-error hidden" data-i18n="cloud.keyError"></div>
-          <button id="auth-switch-pin" class="auth-mode-switch" data-i18n="cloud.pinModeBtn"></button>
+          <div id="account-link-error" class="pin-error hidden" role="alert"></div>
         </div>
       </div>
     </div>
@@ -129,15 +128,10 @@
         <span data-i18n="status.reconnecting"></span>
       </div>
 
-      <!-- Headless cloud banner (desktop offline) -->
-      <div id="headless-banner" class="headless-banner hidden">
-        <div class="headless-banner-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
-          </svg>
-        </div>
-        <span id="headless-banner-text" data-i18n="headless.banner"></span>
-        <span class="headless-badge" id="headless-badge" style="display:none">Cloud</span>
+      <!-- Which computer, when there are several, or that none is on -->
+      <div id="computer-bar" class="computer-bar hidden">
+        <span id="computer-bar-text"></span>
+        <select id="computer-select" class="hidden" data-i18n-aria="account.computer"></select>
       </div>
 
       <!-- PROJECTS VIEW -->
@@ -405,30 +399,12 @@
         </div>
       </nav>
 
-      <!-- Cloud Popup (desktop offline) -->
-      <div id="cloud-popup-overlay" class="cloud-popup-overlay hidden">
-        <div class="cloud-popup">
-          <div class="cloud-popup-icon">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
-            </svg>
-          </div>
-          <h3 class="cloud-popup-title" id="cloud-popup-title" data-i18n="cloud.popupTitle"></h3>
-          <p class="cloud-popup-desc" id="cloud-popup-desc" data-i18n="cloud.popupDesc"></p>
-          <button class="cloud-popup-cta" id="cloud-popup-cta">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
-            </svg>
-            <span id="cloud-popup-cta-label" data-i18n="cloud.popupCta"></span>
-          </button>
-          <button class="cloud-popup-dismiss" id="cloud-popup-dismiss" data-i18n-aria="a11y.close">&times;</button>
-        </div>
-      </div>
     </div>
 
   </div>
 
   <script src="/i18n.js"></script>
+  <script src="/link.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

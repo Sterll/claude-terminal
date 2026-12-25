@@ -25,7 +25,7 @@ const EXPORTS = [
   '_selectModel', '_selectEffort', '_currentModel', '_currentEffort',
   'escHtml', 'renderMarkdown', 'syntaxHighlight', 'gitPull', 'onGitResult',
   'renderProjectsList',
-  '_handleHeadlessEvent', '_cleanupHeadlessSession', '_findToolMessage',
+  '_findToolMessage', '_onComputers', '_start',
 ];
 
 // jsdom hands the whole test file one document and one window, so every load
@@ -70,6 +70,7 @@ function loadPwa({ token = null } = {}) {
 
   const sources = [
     fs.readFileSync(path.join(PWA_DIR, 'i18n.js'), 'utf8'),
+    fs.readFileSync(path.join(PWA_DIR, 'link.js'), 'utf8'),
     fs.readFileSync(path.join(PWA_DIR, 'app.js'), 'utf8'),
     `return { ${EXPORTS.join(', ')} };`,
   ].join('\n');

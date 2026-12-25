@@ -11,12 +11,8 @@
  *  4. Mobile connects WS with ?token=<sessionToken>
  *  5. On reconnect, mobile uses stored session token directly
  *
- * Auth flow (cloud relay):
- *  The relay is a dumb pipe: it only forwards {type, data} frames and carries no
- *  per-client identity. A relayed mobile therefore proves itself with the SAME
- *  PIN, tunnelled as an `auth:pin` frame, and receives the SAME kind of session
- *  token, validated through the same _isTokenValid() path. See
- *  _handleRelayAuth() / handleExternalMessage() at the bottom of this file.
+ * Phones signed in to the user's account come in through CloudLink instead,
+ * see handlePhoneMessage() at the bottom of this file.
  */
 
 const http = require('http');
@@ -48,7 +44,7 @@ const PWA_CSP = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
-  "connect-src 'self' ws: wss: https:",
+  "connect-src 'self' ws: wss: https://fonts.googleapis.com https://fonts.gstatic.com",
   "worker-src 'self'",
   "manifest-src 'self'",
   "base-uri 'none'",
@@ -87,10 +83,6 @@ let _pinUsed = false;  // true after one successful auth (PIN stays displayed bu
 
 // Valid session tokens → { issuedAt } (once authenticated via PIN)
 const _sessionTokens = new Map(); // Map<token, { issuedAt }>
-// Subset of _sessionTokens that was issued over the cloud relay. Tracked apart
-// so relay sessions can be revoked (or survive a local-server restart) as a unit
-// — they have no socket of their own to hang their lifetime on.
-const _relayTokens = new Set(); // Set<token>
 const _connectedClients = new Map(); // Map<sessionToken, WebSocket>
 const _clientMeta = new Map(); // Map<sessionToken, { connectedAt, ip, userAgent }>
 
@@ -103,23 +95,9 @@ const AUTH_ATTEMPT_TTL_MS = 60 * 60 * 1000; // forget idle IPs after 1 hour
 let _timeData = { todayMs: 0 };
 
 // ─── External Transport Bridge ───────────────────────────────────────────────
-// External transport (e.g. cloud relay) — injected via setExternalTransport()
+// The account's phones (CloudLink), injected via setExternalTransport()
 // Duck-typed: { connected: boolean, send(data: string): void }
 let _externalTransport = null;
-let _externalTransportConnectedAt = 0;
-
-// Virtual WS-like object that routes send() calls through the external transport
-const _externalWsProxy = {
-  get readyState() { return _externalTransport?.connected ? 1 : 3; },
-  send(data) {
-    if (_externalTransport?.connected) {
-      try { _externalTransport.send(typeof data === 'string' ? data : JSON.stringify(data)); } catch (e) {
-        console.warn(`[Remote] External transport send failed: ${e.message}`);
-      }
-    }
-  },
-  close() {},
-};
 
 // Cache sessionId → projectId mapping to avoid disk reads on every chat-idle
 const _sessionProjectMap = new Map();
@@ -318,7 +296,7 @@ function _handleHttpRequest(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   // Defence in depth for the PWA, which renders model-authored markdown. The
-  // policy also ships as a meta tag in index.html, because the cloud relay
+  // policy also ships as a meta tag in index.html, because the account server
   // serves the same files from a server this process does not control.
   res.setHeader('Content-Security-Policy', PWA_CSP);
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -871,7 +849,7 @@ async function _handleClientMessage(ws, token, raw) {
           // serializeToWorkflow() nor any UI field nor WorkflowStorage — so this
           // check is inert and webhook:trigger is protected only by the session
           // token gate in EXTERNAL_PRIVILEGED_TYPES. Wiring a real secret needs
-          // a UI field plus agreement with the external relay on how it is
+          // a UI field plus agreement with the account server on how it is
           // forwarded; until then, say so out loud rather than looking secured.
           const expectedSecret = wf.trigger.webhookSecret;
           if (!expectedSecret) {
@@ -1135,7 +1113,7 @@ function _broadcast(type, data) {
       try { ws.send(msg); } catch (e) {}
     }
   }
-  // External transport — forward to remote clients (e.g. cloud relay)
+  // External transport — forward to the account's phones
   if (hasExternal) {
     try { _externalTransport.send(msg); } catch (e) {}
   }
@@ -1425,16 +1403,7 @@ async function stop() {
   }
   _connectedClients.clear();
   _clientMeta.clear();
-  if (_externalTransport) {
-    // Relay sessions are independent of the LAN server — toggling the local
-    // server off must not silently drop a phone back to read-only.
-    for (const token of _sessionTokens.keys()) {
-      if (!_relayTokens.has(token)) _sessionTokens.delete(token);
-    }
-  } else {
-    _sessionTokens.clear();
-    _relayTokens.clear();
-  }
+  _sessionTokens.clear();
   _pin = null;
   _authAttempts.clear();
 
@@ -1478,213 +1447,61 @@ function setMainWindow(win) {
  */
 function setExternalTransport(transport) {
   _externalTransport = transport;
-  _externalTransportConnectedAt = transport ? Date.now() : 0;
   if (transport) {
     // Ensure chat bridge is active so events flow to external transport
     // even if the local WS remote server isn't started
     _ensureChatBridge();
     _startCleanupTimer();
   } else {
-    // Transport released — every session token minted over it dies with it, so a
-    // reconnecting phone has to present the PIN again rather than resurrecting a
-    // token nobody can revoke.
-    for (const token of _relayTokens) _sessionTokens.delete(token);
-    _relayTokens.clear();
     // Teardown bridge and cleanup timer if local server also inactive
     _teardownChatBridge();
     if (!httpServer) _stopCleanupTimer();
   }
 }
 
-// ─── Relay Session Auth ──────────────────────────────────────────────────────
+// ─── Phones of the account ───────────────────────────────────────────────────
 //
-// A mobile arriving over the relay authenticates exactly like a LAN mobile: it
-// presents the 6-digit PIN shown in Settings → Remote Control and gets back a
-// session token from the same _sessionTokens map. The only difference is the
-// carrier — POST /auth is not reachable through the relay, so the exchange is
-// tunnelled as two ordinary {type, data} frames the relay already knows how to
-// forward:
+// A phone signed in to the user's account reaches this computer through
+// CloudLink, which only hands over what opened with the account key. Holding
+// that key is the proof, so there is no PIN on this path.
 //
-//   mobile  → { type: 'auth:pin',    data: { pin, nonce }, clientId }
-//   desktop → { type: 'auth:result', data: { ok, token?, error?, nonce, clientId } }
-//
-// Threat model, stated plainly: the relay sees every frame in clear, so it — and
-// any other mobile already holding the cloud API key — can observe a handshake
-// in flight. That is unchanged from LAN, where the token crosses the Wi-Fi in
-// clear too. What the PIN buys is that possession of the cloud API key ALONE no
-// longer grants write access: the caller must additionally read a rotating code
-// off the desktop screen.
-//
-// The relay gives us no client IP, so brute-force attempts over it all share a
-// single lockout bucket. A client-supplied id is deliberately NOT used as the
-// bucket key: an attacker would just rotate it for an unlimited PIN budget.
-const RELAY_AUTH_BUCKET = 'relay';
-
-/** Extract the optional, client-supplied correlation id (echoed, never trusted). */
-function _externalClientId(parsed) {
-  const raw = parsed && parsed.clientId;
-  return typeof raw === 'string' ? raw.slice(0, 64) : null;
-}
-
-/**
- * Handle an `auth:pin` frame from the relay: validate the PIN and, on success,
- * mint a session token with the same lifetime and validation path as a LAN one.
- * @param {object} parsed
- */
-async function _handleRelayAuth(parsed) {
-  const data = parsed.data || {};
-  const nonce = typeof data.nonce === 'string' ? data.nonce.slice(0, 64) : null;
-  const clientId = _externalClientId(parsed);
-  const reply = (payload) => _wsSend(_externalWsProxy, 'auth:result', { nonce, clientId, ...payload });
-
-  if (_pin === null) {
-    reply({ ok: false, error: 'No PIN available — open Settings → Remote Control on the desktop' });
-    return;
-  }
-  if (typeof data.pin !== 'string' || !/^\d{6}$/.test(data.pin)) {
-    reply({ ok: false, error: 'Invalid or expired PIN' });
-    return;
-  }
-  if (!await _isPinValid(data.pin, RELAY_AUTH_BUCKET)) {
-    console.warn('[Remote] Relay auth failed — wrong or expired PIN');
-    reply({ ok: false, error: 'Invalid or expired PIN' });
-    return;
-  }
-
-  const token = crypto.randomBytes(24).toString('hex');
-  _sessionTokens.set(token, { issuedAt: Date.now() });
-  _relayTokens.add(token);
-
-  const settings = await _loadSettings();
-  const isPersistentPin = settings.remotePersistentPin && !!settings.remotePersistentPinValue;
-  if (!isPersistentPin) {
-    _pinUsed = true;
-    generatePin(); // Fresh PIN for next auth — same one-shot rule as POST /auth
-  }
-  console.debug(`[Remote] Relay auth OK — session token issued, ${_sessionTokens.size} active token(s)`);
-  reply({ ok: true, token });
-}
-
-// Message types accepted from an external transport that has NOT presented a
-// valid session token. The relay protocol authenticates the desktop and the
-// mobile against the relay server with a shared API key, but carries no
-// per-client session token — so an untokened relay message is trusted only for
-// read-only operations.
-const EXTERNAL_READONLY_TYPES = new Set([
+// The list is an allowlist all the same: a handler added to the switch in
+// _handleClientMessage stays out of reach from outside the local network until
+// someone adds it here.
+const ACCOUNT_PHONE_TYPES = new Set([
   'ping',
   'request:init',
   'git:status',
+  'git:pull',
+  'git:push',
   'mention:file-list',
   'sessions:list-past',
-]);
-
-// Types that start work, mutate state, or approve a Claude tool permission.
-// These require a session token — issued by POST /auth on the LAN, or by the
-// `auth:pin` handshake over the relay — exactly like a local WS client.
-//
-// These two sets are an ALLOWLIST, not just a privilege split: a type absent
-// from both is ignored on the relay path whether or not a valid token is
-// presented. A handler added to the switch in _handleClientMessage therefore
-// stays unreachable from the relay until someone deliberately classifies it here.
-const EXTERNAL_PRIVILEGED_TYPES = new Set([
   'chat:send',
   'chat:start',
   'chat:interrupt',
   'chat:permission-response',
-  'git:pull',
-  'git:push',
   'settings:update',
-  'webhook:trigger',
 ]);
 
 /**
- * Handle a message arriving from an external transport (e.g. cloud relay).
- * Routes it through the same handler as local WS messages, but only after the
- * same authentication check — a relay message is NOT implicitly trusted.
- * @param {object|string} msg - Parsed JSON message
+ * @param {string} phoneId
+ * @param {{ type: string, data?: object }} message
+ * @param {{ readyState: number, send: Function }} reply answers that phone alone
  */
-function handleExternalMessage(msg) {
-  let parsed = msg;
-  if (typeof parsed === 'string') {
-    try { parsed = JSON.parse(parsed); } catch (e) { return; }
-  }
-  if (!parsed || typeof parsed !== 'object') return;
-
-  const type = parsed.type;
-  if (!type) return;
-
-  const clientId = _externalClientId(parsed);
-
-  // PIN handshake. Handled inline and returned on unconditionally, BEFORE the
-  // token branch, so `auth:pin` can never be routed into _handleClientMessage —
-  // not even by presenting a valid token alongside it.
-  if (type === 'auth:pin') {
-    _handleRelayAuth(parsed).catch(e => console.warn(`[Remote] Relay auth error: ${e.message}`));
+function handlePhoneMessage(phoneId, message, reply) {
+  if (!ACCOUNT_PHONE_TYPES.has(message?.type)) {
+    console.debug(`[Remote] Ignored "${message?.type}" from an account phone`);
     return;
   }
-
-  const dispatch = (token) => _handleClientMessage(
-    _externalWsProxy,
-    token,
-    Buffer.from(JSON.stringify({ type, data: parsed.data })),
-  );
-
-  // A relayed client that completed the PIN handshake carries its session token
-  // on every frame. Validate it through the exact same check as local clients
-  // and grant the same privileges — that is what lifts the read-only restriction.
-  const token = parsed.token || parsed.sessionToken || (parsed.auth && parsed.auth.token) || null;
-  if (token) {
-    if (!_isTokenValid(token)) {
-      console.warn(`[Remote] Rejected external "${type}" — invalid or expired session token`);
-      _wsSend(_externalWsProxy, 'remote:rejected', {
-        type,
-        clientId,
-        reason: 'invalid-token',
-        error: 'Invalid or expired session token',
-      });
-      return;
-    }
-    // Fail-closed even once authenticated: a handler added to the switch later
-    // stays unreachable over the relay until it is explicitly classified in one
-    // of the two sets above. Authentication lifts the read-only restriction, it
-    // does not widen the surface.
-    if (!EXTERNAL_READONLY_TYPES.has(type) && !EXTERNAL_PRIVILEGED_TYPES.has(type)) {
-      console.debug(`[Remote] Ignored external "${type}" — not classified for the relay path`);
-      return;
-    }
-    dispatch(token);
-    return;
-  }
-
-  if (EXTERNAL_READONLY_TYPES.has(type)) {
-    dispatch('__external__');
-    return;
-  }
-
-  if (EXTERNAL_PRIVILEGED_TYPES.has(type)) {
-    console.warn(`[Remote] Rejected external "${type}" — no session token (PIN handshake required)`);
-    _wsSend(_externalWsProxy, 'remote:rejected', {
-      type,
-      clientId,
-      reason: 'auth-required',
-      error: 'Unauthorized: this action requires an authenticated session',
-    });
-    return;
-  }
-  // Relay control/sync traffic (cloud:project-updated, sync:entity-changed, …)
-  // is consumed in cloud-relay.ipc.js — drop it here without noise.
+  return _handleClientMessage(reply, `account:${phoneId}`, Buffer.from(JSON.stringify({ type: message.type, data: message.data })));
 }
 
-/**
- * Get initialization data for an external transport client.
- * Returns an array of messages to send (hello, projects, sessions, time).
- * The caller is responsible for sending them via the transport.
- * @returns {{ sendInit: (sendFn: Function) => void, requestTimePush: () => void }}
- */
-function sendInitToTransport() {
-  if (!_externalTransport?.connected) return;
-  console.debug('[Remote] Sending init data to external transport');
-  _sendFullInit(_externalWsProxy);
+/** A phone of the account just connected: send it everything. */
+function greetPhone(reply) { return _sendFullInit(reply); }
+
+/** Start a workflow from its webhook address. Refuses any workflow without a webhook trigger. */
+function triggerWebhook(workflowId, payload) {
+  return _handleClientMessage({ readyState: 3, send() {} }, 'webhook', Buffer.from(JSON.stringify({ type: 'webhook:trigger', data: { workflowId, payload } })));
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
@@ -1718,35 +1535,10 @@ function getConnectedClients() {
       userAgent: meta.userAgent || 'unknown',
     });
   }
-  // Add cloud relay as a virtual client when connected
-  if (_externalTransport?.connected) {
-    clients.push({
-      id: 'cloud',
-      type: 'relay',
-      connectedAt: _externalTransportConnectedAt,
-      ip: 'relay',
-      userAgent: 'Cloud Relay',
-      authenticatedSessions: _relayTokens.size,
-    });
-  }
   return clients;
 }
 
 function disconnectClient(clientId) {
-  // The relay is one virtual client with no socket of its own, so "disconnect"
-  // means revoking every session token issued over it: relayed phones drop back
-  // to read-only until they present the PIN again.
-  if (clientId === 'cloud') {
-    if (!_relayTokens.size) return false;
-    for (const token of _relayTokens) _sessionTokens.delete(token);
-    _relayTokens.clear();
-    _wsSend(_externalWsProxy, 'remote:rejected', {
-      type: null,
-      reason: 'revoked',
-      error: 'Session revoked by administrator',
-    });
-    return true;
-  }
   for (const [token, ws] of _connectedClients.entries()) {
     if (token.slice(0, 8) === clientId) {
       try { ws.close(4403, 'Disconnected by administrator'); } catch (e) {}
@@ -1773,7 +1565,8 @@ module.exports = {
   broadcastTabRenamed,
   setTimeData,
   setExternalTransport,
-  handleExternalMessage,
-  sendInitToTransport,
+  handlePhoneMessage,
+  greetPhone,
+  triggerWebhook,
   _syncServerState,
 };

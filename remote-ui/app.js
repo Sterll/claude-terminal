@@ -87,10 +87,7 @@ const state = {
   slashCommands: [], // Dynamic slash commands from SDK
   fileList: [], // File list for @file picker [{path, fullPath}]
   pastSessions: {}, // { [projectId]: Session[] } — historical sessions from disk
-  // Headless cloud mode
-  cloudSessionMode: false,    // true when running headless via cloud API
-  desktopOffline: false,      // true when desktop is offline (relay mode)
-  _headlessSessionId: null,   // active headless session ID on cloud
+  desktopOffline: false,      // account mode: no computer of the user is online
 };
 
 // Session shape:
@@ -118,39 +115,17 @@ function _restoreSessions() {
 
 // ─── Connection State Machine ──────────────────────────────────────────────────
 
-// Stable per-device id. Used purely for correlation: the relay is a broadcast
-// bus, so the desktop echoes it back on auth results and rejections and each
-// mobile ignores what is not addressed to it. It is never a credential.
-function _getClientId() {
-  try {
-    let id = localStorage.getItem('remote_client_id');
-    if (!id) {
-      id = 'm' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-      localStorage.setItem('remote_client_id', id);
-    }
-    return id;
-  } catch (_) {
-    return 'm' + Math.random().toString(36).slice(2, 10);
-  }
-}
-
 const conn = {
   token: localStorage.getItem('remote_session_token'),
   ws: null,
   state: 'auth',
   retryCount: 0,
   retryTimer: null,
-  // Cloud relay mode: 'lan' (default, same network) or 'relay' (via cloud server)
-  mode: localStorage.getItem('remote_conn_mode') || 'lan',
-  cloudUrl: localStorage.getItem('remote_cloud_url') || '',
-  cloudApiKey: localStorage.getItem('remote_cloud_api_key') || '',
-  // Relay mode only. The cloud API key authenticates us to the RELAY; this token
-  // authenticates us to the DESKTOP and is what unlocks privileged actions. It is
-  // obtained by tunnelling the same 6-digit PIN handshake used on the LAN.
-  relayToken: localStorage.getItem('remote_relay_token') || null,
-  clientId: _getClientId(),
-  _pinNonce: null,
-  _pinTimer: null,
+  // 'lan' (this computer serves the page) or 'account' (through the user's server)
+  mode: localStorage.getItem('remote_conn_mode') === 'account' ? 'account' : 'lan',
+  accountToken: localStorage.getItem('remote_account_token') || '',
+  accountKey: localStorage.getItem('remote_account_key') || '',
+  computer: localStorage.getItem('remote_computer') || null,
   // Keepalive. A phone's socket usually dies half-open rather than closed.
   awaitingPong: false,
   heartbeatTimer: null,
@@ -190,11 +165,12 @@ const $ = (id) => document.getElementById(id);
 // ─── Init ─────────────────────────────────────────────────────────────────────
 
 function init() {
-  _debugLog('[Init] mode=' + conn.mode, 'cloudUrl=' + (conn.cloudUrl || 'none'), 'hasKey=' + !!conn.cloudApiKey);
+  // What version 1 left behind. Its key opens nothing any more.
+  for (const key of ['remote_cloud_url', 'remote_cloud_api_key', 'remote_relay_token', 'remote_client_id']) localStorage.removeItem(key);
   i18n.applyDOM();
   _restoreSessions();
   setupPinEntry();
-  setupCloudKeyEntry();
+  _setupAccountEntry();
   setupNavigation();
   setupChatInput();
   setupPlusMenu();
@@ -205,34 +181,7 @@ function init() {
   _enableWebfonts();
   _setupMentionChipsDelegation();
 
-  // Check for relay mode params in URL: ?mode=relay&url=...&key=...
-  const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.get('mode') === 'relay' && urlParams.get('url') && urlParams.get('key')) {
-    conn.mode = 'relay';
-    conn.cloudUrl = urlParams.get('url');
-    conn.cloudApiKey = urlParams.get('key');
-    localStorage.setItem('remote_conn_mode', 'relay');
-    localStorage.setItem('remote_cloud_url', conn.cloudUrl);
-    localStorage.setItem('remote_cloud_api_key', conn.cloudApiKey);
-    // Clean URL
-    window.history.replaceState({}, '', window.location.pathname);
-  }
-
-  // Auto-detect cloud hosting: if served from a cloud server (has /health endpoint),
-  // default to cloud mode and use current origin as relay URL.
-  // Must await detection before deciding which screen to show.
-  _detectCloudHosting().then(() => {
-    if (conn.mode === 'relay' && conn.cloudUrl && conn.cloudApiKey) {
-      // Relay mode: skip PIN, connect directly
-      _showMain();
-      _openWS();
-    } else if (conn.token) {
-      _showMain();
-      _openWS();
-    } else {
-      _showAuth();
-    }
-  });
+  _start();
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').then((reg) => {
@@ -255,59 +204,42 @@ function init() {
   }
 
   _setupPwaInstallBanner();
-  _setupCloudPopup();
+}
+
+/** Where this page comes from decides what it asks for: a PIN, or a device link. */
+async function _start() {
+  const pairing = AccountLink.parse(window.location.hash);
+  if (pairing) {
+    // The key must not stay in the address bar or the history.
+    window.history.replaceState({}, '', window.location.pathname);
+    conn.mode = 'account';
+    _showAuth();
+    await _pairWithAccount(pairing);
+    return;
+  }
+  const signedIn = () => (conn.mode === 'account' ? conn.accountToken && conn.accountKey : conn.token);
+  if (!signedIn()) {
+    const health = await fetch('/health').then(res => res.json()).catch(() => null);
+    conn.mode = health?.app === 'claude-terminal' ? 'account' : 'lan';
+  }
+  if (signedIn()) { _showMain(); _openWS(); } else _showAuth();
 }
 
 // ─── Screen Management ────────────────────────────────────────────────────────
 
-/**
- * @param {boolean} [showCloudError]
- * @param {boolean} [relayPinPrompt] - relay mode asking for the desktop PIN.
- *   Keeps the connection state untouched: the relay socket must stay alive (and
- *   keep reconnecting) because the handshake itself travels over it.
- */
-function _showAuth(showCloudError, relayPinPrompt) {
+/** @param {string} [error] why a phone that was signed in no longer is */
+function _showAuth(error) {
   $('screen-auth').classList.remove('hidden');
   $('screen-main').classList.add('hidden');
-  // Reset PIN fields
-  const pinInput = $('pin-input');
-  if (pinInput) { pinInput.value = ''; pinInput.disabled = false; }
-  const submitBtn = $('pin-submit-btn');
-  if (submitBtn) submitBtn.disabled = false;
-  const errEl = $('pin-error');
-  if (errEl) errEl.classList.add('hidden');
-  // Reset cloud key fields
-  const cloudKeyInput = $('cloud-key-input');
-  if (cloudKeyInput) { cloudKeyInput.value = ''; cloudKeyInput.disabled = false; }
-  const cloudSubmitBtn = $('cloud-key-submit-btn');
-  if (cloudSubmitBtn) cloudSubmitBtn.disabled = false;
-  const cloudErrEl = $('cloud-key-error');
-  if (cloudErrEl) cloudErrEl.classList.toggle('hidden', !showCloudError);
-  // Show the correct auth section based on mode
-  const isCloud = conn.mode === 'relay' && !relayPinPrompt;
-  const pinSection = $('auth-pin-section');
-  const cloudSection = $('auth-cloud-section');
-  if (pinSection && cloudSection) {
-    pinSection.classList.toggle('hidden', isCloud);
-    cloudSection.classList.toggle('hidden', !isCloud);
-  }
-  if (!relayPinPrompt) connSetState('auth');
-}
-
-/**
- * Relay mode: ask for the desktop PIN so this device can obtain a session token.
- * Triggered lazily, on the first privileged action, so read-only browsing and
- * headless cloud sessions (which never touch the desktop) keep working without it.
- */
-function _promptRelayPin(errorText) {
-  _showAuth(false, true);
-  const pinInput = $('pin-input');
-  if (pinInput) pinInput.focus();
-  const errorEl = $('pin-error');
-  if (errorEl && errorText) {
-    errorEl.textContent = errorText;
-    errorEl.classList.remove('hidden');
-  }
+  const account = conn.mode === 'account';
+  $('auth-pin-section').classList.toggle('hidden', account);
+  $('auth-account-section').classList.toggle('hidden', !account);
+  for (const id of ['pin-input', 'account-link-input']) { $(id).value = ''; $(id).disabled = false; }
+  for (const id of ['pin-submit-btn', 'account-link-btn']) $(id).disabled = false;
+  $('pin-error').classList.add('hidden');
+  $('account-link-error').classList.toggle('hidden', !error);
+  if (error) $('account-link-error').textContent = error;
+  connSetState('auth');
 }
 
 function _showMain() {
@@ -344,10 +276,6 @@ async function submitPin(pin) {
   if (submitBtn) submitBtn.disabled = true;
   if (errorEl) errorEl.classList.add('hidden');
 
-  // Relay mode: POST /auth is not reachable through the relay, so the same PIN
-  // exchange is tunnelled over the already-open relay socket instead.
-  if (conn.mode === 'relay') { _submitPinOverRelay(pin); return; }
-
   try {
     const res = await fetch('/auth', {
       method: 'POST',
@@ -374,169 +302,67 @@ async function submitPin(pin) {
   }
 }
 
-// ─── Relay PIN Handshake ─────────────────────────────────────────────────────
-//
-//   mobile  → { type: 'auth:pin',    data: { pin, nonce }, clientId }
-//   desktop → { type: 'auth:result', data: { ok, token?, error?, nonce, clientId } }
-//
-// The relay only forwards {type, data} frames, so both legs are ordinary frames.
-// The nonce correlates the reply with OUR request: several phones can share one
-// cloud API key, and none of them should adopt a token minted for another.
+// ─── Account ─────────────────────────────────────────────────────────────────
 
-const RELAY_PIN_TIMEOUT_MS = 10000;
+function _setupAccountEntry() {
+  const submit = () => {
+    const pairing = AccountLink.parse($('account-link-input').value);
+    if (pairing) _pairWithAccount(pairing);
+    else _showAuth(t('account.badLink'));
+  };
+  $('account-link-btn').addEventListener('click', submit);
+  $('account-link-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+  $('computer-select').addEventListener('change', (e) => {
+    conn.computer = e.target.value;
+    localStorage.setItem('remote_computer', conn.computer);
+    conn.ws?.choose?.(conn.computer);
+  });
+}
 
-function _submitPinOverRelay(pin) {
-  if (!conn.ws || conn.ws.readyState !== 1) {
-    _relayPinFailed(t('pin.connFail'));
-    return;
-  }
-  conn._pinNonce = 'n' + Math.random().toString(36).slice(2, 12);
-  clearTimeout(conn._pinTimer);
-  // The desktop may be offline behind an otherwise healthy relay, in which case
-  // nothing ever answers — fail loudly instead of hanging on a disabled form.
-  conn._pinTimer = setTimeout(() => {
-    conn._pinTimer = null;
-    conn._pinNonce = null;
-    _relayPinFailed(t('misc.desktopOffline'));
-  }, RELAY_PIN_TIMEOUT_MS);
-  // Deliberately bypasses wsSend(): the handshake is neither queueable nor
-  // subject to the "needs a token" gate it enforces.
+/** What the user will read in the list of their devices. */
+function _phoneName() {
+  const agent = navigator.userAgent;
+  if (/iPhone/.test(agent)) return 'iPhone';
+  if (/iPad/.test(agent)) return 'iPad';
+  return /Android [\d.]+; ([^;)]+)/.exec(agent)?.[1]?.trim() || (/Android/.test(agent) ? 'Android' : 'Browser');
+}
+
+async function _pairWithAccount({ code, key }) {
+  if (!AccountLink.supported()) { _showAuth(t('account.needsHttps')); return; }
+  $('account-link-input').disabled = true;
+  $('account-link-btn').disabled = true;
   try {
-    conn.ws.send(JSON.stringify({
-      type: 'auth:pin',
-      data: { pin, nonce: conn._pinNonce },
-      clientId: conn.clientId,
-    }));
+    const name = _phoneName();
+    conn.accountToken = await AccountLink.claim({ origin: window.location.origin, code, name, platform: name });
   } catch (err) {
-    clearTimeout(conn._pinTimer);
-    conn._pinTimer = null;
-    conn._pinNonce = null;
-    _relayPinFailed(t('pin.connFail'));
-  }
-}
-
-function _onRelayAuthResult(data) {
-  // Ignore anything we did not ask for, or another device's result.
-  if (!data || !conn._pinNonce || data.nonce !== conn._pinNonce) return;
-  if (data.clientId && data.clientId !== conn.clientId) return;
-
-  clearTimeout(conn._pinTimer);
-  conn._pinTimer = null;
-  conn._pinNonce = null;
-
-  if (!data.ok || !data.token) {
-    _relayPinFailed(data.error || t('pin.error'));
+    _showAuth(t(err.code === 'offline' ? 'account.offline' : 'account.badLink'));
     return;
   }
-  conn.relayToken = data.token;
-  try { localStorage.setItem('remote_relay_token', data.token); } catch (_) {}
-  _debugLog('[Relay] Session token obtained via PIN handshake');
-  _showMain();
-  connSetState('connected');
-  wsSend('request:init', {});
-}
-
-function _relayPinFailed(message) {
-  const pinInput = $('pin-input');
-  const submitBtn = $('pin-submit-btn');
-  const errorEl = $('pin-error');
-  if (errorEl) { errorEl.textContent = message; errorEl.classList.remove('hidden'); }
-  if (pinInput) { pinInput.disabled = false; pinInput.value = ''; pinInput.focus(); }
-  if (submitBtn) submitBtn.disabled = false;
-}
-
-/** The desktop refused a frame — drop a dead token and re-ask for the PIN. */
-function _onRemoteRejected(data) {
-  if (!data) return;
-  if (data.clientId && data.clientId !== conn.clientId) return;
-  console.warn('[WS] Server rejected ' + (data.type || 'message') + ': ' + (data.error || 'no reason given'));
-  if (data.reason === 'invalid-token' || data.reason === 'revoked') {
-    conn.relayToken = null;
-    try { localStorage.removeItem('remote_relay_token'); } catch (_) {}
-  }
-  if (conn.mode === 'relay' && !conn.relayToken) _promptRelayPin(data.error);
-}
-
-// ─── Cloud Key Entry ─────────────────────────────────────────────────────────
-
-function setupCloudKeyEntry() {
-  const keyInput = $('cloud-key-input');
-  const submitBtn = $('cloud-key-submit-btn');
-  const switchCloudBtn = $('auth-switch-cloud');
-  const switchPinBtn = $('auth-switch-pin');
-
-  if (submitBtn && keyInput) {
-    submitBtn.addEventListener('click', () => submitCloudKey(keyInput.value.trim()));
-    keyInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') submitCloudKey(keyInput.value.trim());
-    });
-  }
-
-  if (switchCloudBtn) {
-    switchCloudBtn.addEventListener('click', () => {
-      $('auth-pin-section').classList.add('hidden');
-      $('auth-cloud-section').classList.remove('hidden');
-      const ki = $('cloud-key-input');
-      if (ki) ki.focus();
-    });
-  }
-
-  if (switchPinBtn) {
-    switchPinBtn.addEventListener('click', () => {
-      $('auth-cloud-section').classList.add('hidden');
-      $('auth-pin-section').classList.remove('hidden');
-      const pi = $('pin-input');
-      if (pi) pi.focus();
-    });
-  }
-}
-
-function submitCloudKey(apiKey) {
-  if (!apiKey) return;
-
-  const keyInput = $('cloud-key-input');
-  const submitBtn = $('cloud-key-submit-btn');
-  const errorEl = $('cloud-key-error');
-
-  if (keyInput) keyInput.disabled = true;
-  if (submitBtn) submitBtn.disabled = true;
-  if (errorEl) errorEl.classList.add('hidden');
-
-  // Use current origin as cloud URL (since we're served from the cloud server)
-  const cloudUrl = window.location.origin;
-
-  conn.mode = 'relay';
-  conn.cloudUrl = cloudUrl;
-  conn.cloudApiKey = apiKey;
-  localStorage.setItem('remote_conn_mode', 'relay');
-  localStorage.setItem('remote_cloud_url', cloudUrl);
-  localStorage.setItem('remote_cloud_api_key', apiKey);
-
+  conn.accountKey = key;
+  localStorage.setItem('remote_conn_mode', 'account');
+  localStorage.setItem('remote_account_token', conn.accountToken);
+  localStorage.setItem('remote_account_key', key);
   _showMain();
   _openWS();
 }
 
-function _detectCloudHosting() {
-  // If we're on a cloud server, auto-show cloud auth mode
-  // Detection: try /health endpoint - if it returns cloud:true, we're on a cloud server
-  return fetch('/health').then(r => r.json()).then(data => {
-    if (data && data.cloud === true && conn.mode !== 'relay') {
-      // We're hosted on a cloud server - set relay mode with current origin
-      conn.mode = 'relay';
-      conn.cloudUrl = window.location.origin;
-      localStorage.setItem('remote_conn_mode', 'relay');
-      localStorage.setItem('remote_cloud_url', conn.cloudUrl);
-      // Show cloud auth section (API key input) instead of PIN
-      const pinSection = $('auth-pin-section');
-      const cloudSection = $('auth-cloud-section');
-      if (pinSection && cloudSection) {
-        pinSection.classList.add('hidden');
-        cloudSection.classList.remove('hidden');
-        const ki = $('cloud-key-input');
-        if (ki) ki.focus();
-      }
-    }
-  }).catch(() => { /* Not on cloud, keep PIN mode */ });
+function _forgetAccount(message) {
+  conn.accountToken = ''; conn.accountKey = '';
+  localStorage.removeItem('remote_account_token');
+  localStorage.removeItem('remote_account_key');
+  _showAuth(message);
+}
+
+/** The computers that are on: which one this phone drives, or that none is. */
+function _onComputers(computers, current) {
+  const away = !current;
+  $('computer-bar').classList.toggle('hidden', !away && computers.length < 2);
+  $('computer-bar-text').textContent = t(away ? 'account.noComputer' : 'account.computer');
+  const select = $('computer-select');
+  select.classList.toggle('hidden', computers.length < 2);
+  select.replaceChildren(...computers.map(({ id, name }) => new Option(name, id, false, id === current)));
+  if (away && !state.desktopOffline) _onDesktopOffline();
+  state.desktopOffline = away;
 }
 
 // ─── WebSocket Connection ──────────────────────────────────────────────────────
@@ -547,14 +373,13 @@ function _openWS() {
   if (conn.ws) { try { conn.ws.close(); } catch (e) {} conn.ws = null; }
   if (conn.retryTimer) { clearTimeout(conn.retryTimer); conn.retryTimer = null; }
 
-  // Relay mode: connect to cloud server directly with API key
-  if (conn.mode === 'relay') {
-    if (!conn.cloudUrl || !conn.cloudApiKey) { _showAuth(); return; }
+  if (conn.mode === 'account') {
+    if (!conn.accountToken || !conn.accountKey) { _showAuth(); return; }
     connSetState('connecting');
-    const base = conn.cloudUrl.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:').replace(/\/$/, '');
-    const wsUrl = `${base}/relay?role=mobile&token=${encodeURIComponent(conn.cloudApiKey)}`;
-    const ws = new WebSocket(wsUrl);
-    conn.ws = ws;
+    conn.ws = AccountLink.connect({
+      origin: window.location.origin, token: conn.accountToken, key: conn.accountKey,
+      computer: conn.computer, onComputers: _onComputers,
+    });
   } else {
     // LAN mode: standard local WS with session token
     if (!conn.token) { _showAuth(); return; }
@@ -562,9 +387,7 @@ function _openWS() {
     // Derive the scheme from the page: an https origin (e.g. `tailscale serve`)
     // blocks a plain ws:// socket as mixed content.
     const wsScheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${wsScheme}//${window.location.host}/ws?token=${conn.token}`;
-    const ws = new WebSocket(wsUrl);
-    conn.ws = ws;
+    conn.ws = new WebSocket(`${wsScheme}//${window.location.host}/ws?token=${conn.token}`);
   }
 
   const ws = conn.ws;
@@ -572,7 +395,7 @@ function _openWS() {
   ws.onopen = () => {
     _endReplay();
     conn.retryCount = 0;
-    _debugLog('[WS] Connected to relay');
+    _debugLog('[WS] Connected');
     connSetState('connected');
     _requestNotificationPermission();
     _startHeartbeat();
@@ -590,18 +413,19 @@ function _openWS() {
     _debugLog('[WS] Closed:', e.code, e.reason);
     _stopHeartbeat();
     conn.ws = null;
+    if (conn.mode === 'account') {
+      if (e.code === 4401) { _forgetAccount(t('account.removed')); return; }
+      if (e.code === 4402) { _showAuth(t('account.plan')); return; }
+      // The same phone in another tab. Coming back to this one takes over again.
+      if (e.code === 4409) { connSetState('reconnecting'); return; }
+      _scheduleReconnect();
+      return;
+    }
     // Auth failure
     if (e.code === 4401 || e.code === 4003) {
-      const wasRelay = conn.mode === 'relay';
-      if (wasRelay) {
-        conn.cloudApiKey = '';
-        localStorage.removeItem('remote_cloud_api_key');
-      } else {
-        conn.token = null;
-        localStorage.removeItem('remote_session_token');
-      }
-      connSetState('auth');
-      _showAuth(wasRelay);
+      conn.token = null;
+      localStorage.removeItem('remote_session_token');
+      _showAuth();
       return;
     }
     // Kicked by administrator
@@ -609,8 +433,8 @@ function _openWS() {
       conn.token = null;
       localStorage.removeItem('remote_session_token');
       connSetState('auth');
-      _showAuth(false);
-      const errEl = $('auth-error');
+      _showAuth();
+      const errEl = $('pin-error');
       if (errEl) {
         errEl.textContent = t('misc.disconnectedAdmin');
         errEl.classList.remove('hidden');
@@ -745,11 +569,7 @@ function _setupLifecycleHandlers() {
 
 function _scheduleReconnect() {
   if (conn.retryTimer) return; // already queued — several paths can ask at once
-  if (conn.mode === 'relay') {
-    if (!conn.cloudUrl || !conn.cloudApiKey) return;
-  } else {
-    if (!conn.token) return;
-  }
+  if (conn.mode === 'account' ? !conn.accountToken : !conn.token) return;
   const delay = Math.min(1000 * Math.pow(2, conn.retryCount), 30000);
   conn.retryCount++;
   connSetState('reconnecting');
@@ -757,8 +577,6 @@ function _scheduleReconnect() {
 }
 
 function _onDesktopOffline() {
-  _debugLog('[State] Desktop offline, relay mode=' + conn.mode);
-  state.desktopOffline = true;
   // Clear desktop sessions — they're no longer reachable
   state.sessions = {};
   state.selectedSessionId = null;
@@ -767,61 +585,9 @@ function _onDesktopOffline() {
   if (labelEl) labelEl.textContent = t('misc.desktopOffline');
   const dot = $('connection-dot');
   if (dot) { dot.classList.add('disconnected'); dot.classList.remove('reconnecting'); }
-  // Show cloud popup if in relay mode (cloud server available)
-  if (conn.mode === 'relay' && conn.cloudUrl && conn.cloudApiKey) {
-    _showCloudPopup(true);
-  }
-}
-
-async function _fetchCloudProjects() {
-  if (!conn.cloudUrl || !conn.cloudApiKey) return;
-  const base = conn.cloudUrl.replace(/\/$/, '');
-  try {
-    const resp = await fetch(`${base}/api/projects`, {
-      headers: { 'Authorization': `Bearer ${conn.cloudApiKey}` },
-    });
-    if (!resp.ok) return;
-    const { projects } = await resp.json();
-    if (projects && projects.length) {
-      // Map cloud projects to the format the PWA expects
-      state.projects = projects.map(p => ({
-        id: `cloud-${p.name}`,
-        name: p.displayName || p.name,
-        path: p.name,
-        color: '',
-        icon: '',
-        _cloud: true,
-      }));
-      state.folders = [];
-      state.rootOrder = [];
-      renderProjectsList();
-    }
-  } catch (e) {
-    console.error('[Cloud] Failed to fetch projects:', e);
-  }
-}
-
-function _onRelayKicked() {
-  conn.ws = null;
-  connSetState('auth');
-  _showAuth();
 }
 
 // ─── Outbound Messages ────────────────────────────────────────────────────────
-
-// Types the desktop refuses without a session token. Mirrors
-// EXTERNAL_PRIVILEGED_TYPES in src/main/services/RemoteServer.js — kept here so
-// the PWA asks for the PIN up front instead of firing into a rejection.
-const RELAY_PRIVILEGED_TYPES = new Set([
-  'chat:send',
-  'chat:start',
-  'chat:interrupt',
-  'chat:permission-response',
-  'git:pull',
-  'git:push',
-  'settings:update',
-  'webhook:trigger',
-]);
 
 // The ONLY types held across a reconnect. All of them are idempotent reads whose
 // single effect is the server answering with fresh state, so replaying one late
@@ -845,16 +611,6 @@ const WS_QUEUEABLE_TYPES = new Set([
 const WS_QUEUE_MAX = 20;
 const _wsQueue = [];
 
-/** Wrap a message; relay mode carries the desktop session token + client id. */
-function _wsEnvelope(type, data) {
-  const payload = { type, data };
-  if (conn.mode === 'relay') {
-    payload.clientId = conn.clientId;
-    if (conn.relayToken) payload.token = conn.relayToken;
-  }
-  return payload;
-}
-
 /**
  * Send a message to the desktop.
  * @returns {boolean} true if delivered (or safely queued for the next connect).
@@ -862,15 +618,9 @@ function _wsEnvelope(type, data) {
  *   optimistic UI it already applied.
  */
 function wsSend(type, data) {
-  if (conn.mode === 'relay' && !conn.relayToken && RELAY_PRIVILEGED_TYPES.has(type)) {
-    console.warn('[WS] "' + type + '" needs an authenticated relay session — asking for the PIN');
-    _promptRelayPin();
-    return false;
-  }
-
   if (conn.ws && conn.ws.readyState === 1) {
     try {
-      conn.ws.send(JSON.stringify(_wsEnvelope(type, data)));
+      conn.ws.send(JSON.stringify({ type, data }));
       return true;
     } catch (err) {
       console.warn('[WS] send failed for "' + type + '":', err?.message || err);
@@ -981,34 +731,6 @@ function handleMessage(msg) {
       conn.awaitingPong = false;
       clearTimeout(conn.probeTimer);
       conn.probeTimer = null;
-      break;
-    // Relay session auth (see _submitPinOverRelay)
-    case 'auth:result':          _onRelayAuthResult(data); break;
-    case 'remote:rejected':      _onRemoteRejected(data); break;
-    // Relay-specific events
-    case 'relay:desktop-online':
-      _debugLog('[Relay] Desktop came online');
-      state.desktopOffline = false;
-      connSetState('connected');
-      _showCloudPopup(false);
-      _showHeadlessBanner(false);
-      _cleanupHeadlessSession();
-      // Clear cloud/headless sessions — desktop will resend its own via request:init
-      state._restoreSessionId = state.selectedSessionId || state._restoreSessionId;
-      state.sessions = {};
-      state.selectedSessionId = null;
-      renderSessionBar(); renderChatMessages();
-      // Ask the desktop to send init data (projects, sessions, time)
-      wsSend('request:init', {});
-      break;
-    case 'relay:desktop-offline': _onDesktopOffline(); break;
-    case 'relay:kicked':          _onRelayKicked(); break;
-    // Cloud session stream events routed through relay WS
-    case 'stream':
-      if (msg.data) {
-        _debugLog('[Stream] Relay event:', msg.data.type, msg.data.event?.type || '');
-        _handleHeadlessEvent(msg.data);
-      }
       break;
   }
 }
@@ -1908,38 +1630,7 @@ function onPastSessions(data) {
 }
 
 function requestPastSessions(projectId) {
-  // Desktop online: ask via WS
-  if (!state.desktopOffline) {
-    wsSend('sessions:list-past', { projectId });
-  }
-  // Cloud mode: also fetch from cloud API
-  if (conn.cloudUrl && conn.cloudApiKey) {
-    const project = state.projects.find(p => p.id === projectId);
-    if (!project) return;
-    const projectName = project.name || project.path?.split(/[\\/]/).pop() || '';
-    _fetchCloudPastSessions(projectId, projectName);
-  }
-}
-
-async function _fetchCloudPastSessions(projectId, projectName) {
-  try {
-    const base = conn.cloudUrl.replace(/\/$/, '');
-    const resp = await fetch(`${base}/api/sessions/history/${encodeURIComponent(projectName)}`, {
-      headers: { 'Authorization': `Bearer ${conn.cloudApiKey}` },
-    });
-    if (!resp.ok) return;
-    const { sessions } = await resp.json();
-    if (!sessions?.length) return;
-    // Merge with existing past sessions (desktop ones), avoiding duplicates
-    const existing = state.pastSessions[projectId] || [];
-    const existingIds = new Set(existing.map(s => s.sessionId));
-    const merged = [...existing, ...sessions.filter(s => !existingIds.has(s.sessionId))];
-    merged.sort((a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime());
-    state.pastSessions[projectId] = merged;
-    if (state.currentView === 'sessions') renderSessionsView();
-  } catch (err) {
-    _debugLog('[Cloud] Failed to fetch past sessions:', err?.message || err);
-  }
+  wsSend('sessions:list-past', { projectId });
 }
 
 function resumePastSession(sessionId, projectId) {
@@ -1953,20 +1644,7 @@ function resumePastSession(sessionId, projectId) {
     card.style.pointerEvents = 'none';
   }
 
-  // Cloud/headless mode: resume via cloud API
-  if (state.desktopOffline && conn.cloudUrl && conn.cloudApiKey) {
-    const projectName = project.name || project.path?.split(/[\\/]/).pop() || '';
-    _startHeadlessSession(projectName, 'Continue from where we left off.', sessionId).catch(() => {
-      // Restore card on failure (banner already shows error via _startHeadlessSession)
-      if (card) {
-        card.style.opacity = '';
-        card.style.pointerEvents = '';
-      }
-    });
-    return;
-  }
-
-  // Desktop mode: resume via WS relay. Send first — on failure the card must go
+  // Send first — on failure the card must go
   // back to being tappable instead of staying dimmed and inert.
   if (!wsSend('chat:start', { cwd: project.path, resumeSessionId: sessionId })) {
     if (card) {
@@ -2904,33 +2582,6 @@ function sendMessage() {
 
   navigator.vibrate?.(10);
   _hideAutocomplete();
-  _debugLog('[Send] cloudMode=' + state.cloudSessionMode, 'headlessId=' + state._headlessSessionId, 'offline=' + state.desktopOffline, 'relay=' + conn.mode);
-
-  // Headless cloud mode: follow-up messages go to cloud API
-  if (state.cloudSessionMode && state._headlessSessionId) {
-    input.value = '';
-    input.style.height = 'auto';
-    _clearImageAfterSend();
-    _clearMentionsAfterSend();
-    _sendHeadlessMessage(text);
-    updateSendBtn();
-    return;
-  }
-
-  // Desktop offline in relay mode: start a headless session
-  if (state.desktopOffline && conn.mode === 'relay' && conn.cloudUrl && conn.cloudApiKey) {
-    const project = state.projects.find(p => p.id === state.selectedProjectId);
-    if (!project) return;
-    const projectName = project.name || project.path?.split(/[\\/]/).pop() || '';
-    input.value = '';
-    input.style.height = 'auto';
-    _clearImageAfterSend();
-    _clearMentionsAfterSend();
-    _startHeadlessSession(projectName, text);
-    updateSendBtn();
-    return;
-  }
-
   // Build images array for WS
   const images = image ? [{ base64: image.base64, mediaType: image.mediaType }] : [];
   // Build mentions array for WS (type + data)
@@ -3733,238 +3384,6 @@ function _dismissInstallBanner() {
   const banner = $('pwa-install-banner');
   if (banner) banner.classList.add('hidden');
   localStorage.setItem('pwa_install_dismissed', '1');
-}
-
-// ─── Cloud Popup ─────────────────────────────────────────────────────────────
-
-function _showCloudPopup(show) {
-  const overlay = $('cloud-popup-overlay');
-  if (!overlay) return;
-  if (show) {
-    // Apply i18n
-    const title = $('cloud-popup-title');
-    const desc = $('cloud-popup-desc');
-    const ctaLabel = $('cloud-popup-cta-label');
-    if (title) title.textContent = t('cloud.popupTitle');
-    if (desc) desc.textContent = t('cloud.popupDesc');
-    if (ctaLabel) ctaLabel.textContent = t('cloud.popupCta');
-    overlay.classList.remove('hidden');
-  } else {
-    overlay.classList.add('hidden');
-  }
-}
-
-function _onCloudPopupCta() {
-  _debugLog('[Cloud] CTA clicked, fetching projects...');
-  _showCloudPopup(false);
-  _showHeadlessBanner(true);
-  _fetchCloudProjects();
-  switchView('projects');
-}
-
-function _setupCloudPopup() {
-  const cta = $('cloud-popup-cta');
-  const dismiss = $('cloud-popup-dismiss');
-  if (cta) cta.addEventListener('click', _onCloudPopupCta);
-  if (dismiss) dismiss.addEventListener('click', () => _showCloudPopup(false));
-}
-
-// ─── Headless Cloud Sessions ──────────────────────────────────────────────────
-
-function _showHeadlessBanner(show) {
-  const banner = $('headless-banner');
-  const text = $('headless-banner-text');
-  const badge = $('headless-badge');
-  if (!banner) return;
-  if (show) {
-    banner.classList.remove('hidden');
-    if (text) text.textContent = t('headless.banner');
-    if (badge) badge.style.display = state.cloudSessionMode ? '' : 'none';
-  } else {
-    banner.classList.add('hidden');
-    if (badge) badge.style.display = 'none';
-  }
-}
-
-async function _startHeadlessSession(projectName, prompt, resumeSessionId) {
-  if (!conn.cloudUrl || !conn.cloudApiKey) return;
-  const base = conn.cloudUrl.replace(/\/$/, '');
-  const headers = {
-    'Authorization': `Bearer ${conn.cloudApiKey}`,
-    'Content-Type': 'application/json',
-  };
-
-  // Update banner
-  const text = $('headless-banner-text');
-  if (text) text.textContent = t('headless.creating');
-
-  try {
-    // Create session via cloud API
-    const body = {
-      projectName,
-      prompt,
-      model: state.defaultModel,
-      effort: state.defaultEffort,
-    };
-    if (resumeSessionId) body.resumeSessionId = resumeSessionId;
-    const resp = await fetch(`${base}/api/sessions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-    });
-
-    if (!resp.ok) {
-      const err = await resp.text();
-      throw new Error(err);
-    }
-
-    const { sessionId } = await resp.json();
-    _debugLog('[Headless] Session created:', sessionId);
-    state._headlessSessionId = sessionId;
-    state.cloudSessionMode = true;
-
-    // Update banner
-    if (text) text.textContent = t('headless.bannerActive');
-    const badge = $('headless-badge');
-    if (badge) badge.style.display = '';
-
-    // Create a local session to render messages
-    const project = state.projects.find(p => p.name === projectName || p.path?.endsWith(projectName));
-    const localSession = _makeSession(`headless-${sessionId}`, project?.id || '', projectName);
-    localSession.messages.push({ role: 'user', content: prompt });
-    state.sessions[localSession.sessionId] = localSession;
-    state.selectedSessionId = localSession.sessionId;
-    renderSessionBar();
-    renderChatMessages();
-
-
-    // Switch to chat view
-    switchView('chat');
-    setInputState(localSession.sessionId, 'sending');
-
-  } catch (err) {
-    _debugLog('[Headless] Failed to create session:', err?.message || err);
-    if (text) text.textContent = t('headless.error');
-    setTimeout(() => {
-      if (state.desktopOffline) {
-        if (text) text.textContent = t('headless.banner');
-      }
-    }, 3000);
-  }
-}
-
-function _handleHeadlessEvent(msg) {
-  const localSessionId = `headless-${state._headlessSessionId}`;
-  const session = state.sessions[localSessionId];
-  if (!session) return;
-
-  if (msg.type === 'event') {
-    const event = msg.event;
-    if (!event) return;
-
-    // Translate SDK events into the format onChatMessage() expects
-    if (event.type === 'assistant' && event.message?.content) {
-      for (const block of event.message.content) {
-        if (block.type === 'text') {
-          // Completed text block
-          session.messages.push({ role: 'assistant', content: block.text });
-          renderChatMessages();
-        } else if (block.type === 'tool_use') {
-          // Tool use
-          session.messages.push({
-            role: 'tool',
-            toolName: block.name,
-            toolId: block.id,
-            toolInput: block.input,
-            content: '',
-            status: 'running',
-          });
-          renderChatMessages();
-        } else if (block.type === 'tool_result') {
-          // Find matching tool card and update
-          // Same vocabulary as the streaming path — _renderToolCard only knows
-          // 'running' | 'error' | 'complete', and a failed tool used to be drawn
-          // with a green tick because is_error was ignored.
-          const toolMsg = _findToolMessage(session, block.tool_use_id);
-          if (toolMsg) {
-            toolMsg.status = block.is_error ? 'error' : 'complete';
-            toolMsg.toolOutput = typeof block.content === 'string' ? block.content : JSON.stringify(block.content);
-            renderChatMessages();
-          }
-        }
-      }
-    }
-
-    // Result event from SDK (tool_result as top-level)
-    if (event.type === 'result' && event.result) {
-      const text = typeof event.result === 'string' ? event.result : event.result.text;
-      if (text && !session.messages.some(m => m.role === 'assistant' && m.content === text)) {
-        session.messages.push({ role: 'assistant', content: text });
-        renderChatMessages();
-      }
-    }
-  }
-
-  if (msg.type === 'idle') {
-    setInputState(localSessionId, 'idle');
-  }
-
-  if (msg.type === 'done') {
-    setInputState(localSessionId, 'idle');
-  }
-
-  if (msg.type === 'error') {
-    session.messages.push({ role: 'error', content: msg.error || t('err.unknown') });
-    renderChatMessages();
-    setInputState(localSessionId, 'idle');
-  }
-}
-
-async function _sendHeadlessMessage(text) {
-  if (!state._headlessSessionId || !conn.cloudUrl || !conn.cloudApiKey) return;
-  const base = conn.cloudUrl.replace(/\/$/, '');
-  const headers = {
-    'Authorization': `Bearer ${conn.cloudApiKey}`,
-    'Content-Type': 'application/json',
-  };
-
-  const localSessionId = `headless-${state._headlessSessionId}`;
-  const session = state.sessions[localSessionId];
-  if (session) {
-    session.messages.push({ role: 'user', content: text });
-    renderChatMessages();
-  }
-
-  setInputState(localSessionId, 'sending');
-
-  try {
-    const resp = await fetch(`${base}/api/sessions/${encodeURIComponent(state._headlessSessionId)}/send`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ message: text }),
-    });
-    // fetch only rejects on a transport failure. A 4xx/5xx resolves, so without
-    // this the composer sat on a spinner for a turn that was never accepted.
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  } catch (err) {
-    console.error('[Headless] Failed to send message:', err);
-    if (session) session.messages.push({ role: 'error', content: t('err.unknown') });
-    renderChatMessages();
-    setInputState(localSessionId, 'idle');
-  }
-}
-
-function _cleanupHeadlessSession() {
-  // The mirror session is keyed off the cloud id, so it becomes unreachable the
-  // moment that id is cleared. Drop it rather than leave an orphan in the
-  // picker and the control list.
-  const localSessionId = state._headlessSessionId ? `headless-${state._headlessSessionId}` : null;
-  if (localSessionId && state.sessions[localSessionId]) {
-    delete state.sessions[localSessionId];
-    if (state.selectedSessionId === localSessionId) state.selectedSessionId = null;
-  }
-  state.cloudSessionMode = false;
-  state._headlessSessionId = null;
 }
 
 // ─── Start ────────────────────────────────────────────────────────────────────
