@@ -1,49 +1,21 @@
 FROM node:24-slim AS build
-
 WORKDIR /app
-
-COPY cloud/package.json cloud/package-lock.json* ./
-RUN npm ci 2>/dev/null || npm install
-
+COPY cloud/package.json cloud/package-lock.json ./
+RUN npm ci
 COPY cloud/tsconfig.json ./
 COPY cloud/src/ ./src/
-COPY src/shared/extractZip.js /src/shared/extractZip.js
-RUN npx tsc && mkdir -p dist/shared && cp /src/shared/extractZip.js dist/shared/
+RUN npx tsc && npm prune --omit=dev
 
 FROM node:24-slim
-
 WORKDIR /app
-
-# Install git, gosu (for entrypoint privilege drop), and curl (for Claude CLI)
-RUN apt-get update -qq && apt-get install -y -qq curl git gosu && \
-    apt-get clean && rm -rf /var/lib/apt/lists/*
-
-# Create non-root user (SDK refuses bypassPermissions as root)
-RUN groupadd -r claude && useradd -r -g claude -m -d /home/claude -s /bin/bash claude
-
-# Install Claude Code CLI as non-root user
-USER claude
-RUN NODE_OPTIONS="--max-old-space-size=512" curl -fsSL https://claude.ai/install.sh | bash
-USER root
-
-# Symlink claude to /usr/local/bin so docker exec can find it
-RUN ln -sf /home/claude/.local/bin/claude /usr/local/bin/claude 2>/dev/null || true
-
-COPY cloud/package.json cloud/package-lock.json* ./
-RUN npm ci --omit=dev 2>/dev/null || npm install --omit=dev
-
+ENV NODE_ENV=production
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules/
 COPY --from=build /app/dist ./dist/
 COPY remote-ui/ ./remote-ui/
-
-RUN mkdir -p /app/data && chown -R claude:claude /app
-
-# Entrypoint fixes data dir ownership then drops to user claude
 COPY cloud/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
-
+RUN chmod +x /entrypoint.sh && printf '#!/bin/sh\nexec setpriv --reuid=node --regid=node --init-groups node /app/dist/cli.js "$@"\n' > /usr/local/bin/ct-server && chmod +x /usr/local/bin/ct-server
 EXPOSE 3800
-
-ENV PATH="/home/claude/.local/bin:$PATH"
-
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch('http://127.0.0.1:3800/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 ENTRYPOINT ["/entrypoint.sh"]
-CMD ["node", "dist/cli.js", "start"]
+CMD ["node", "dist/index.js"]

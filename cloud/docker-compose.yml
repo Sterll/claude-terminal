@@ -4,9 +4,27 @@ services:
       context: ..
       dockerfile: cloud/Dockerfile
     container_name: ct-cloud
+    env_file: .env
+    environment:
+      PORT: 3800
+      HOST: 0.0.0.0
+      DATA_DIR: /app/data
     ports:
-      - "${PORT:-3800}:3800"
+      - "${BIND:-0.0.0.0}:${PORT:-3800}:3800"
     volumes:
       - ./data:/app/data
-    env_file: .env
+    restart: unless-stopped
+
+  # Started by COMPOSE_PROFILES=https in .env, which the installer writes. An
+  # install that already sits behind its own proxy never sees this service.
+  https:
+    image: caddy:2-alpine
+    profiles: [https]
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to cloud:3800
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./data-https:/data
+    depends_on: [cloud]
     restart: unless-stopped

@@ -1,130 +1,41 @@
-# Claude Terminal Cloud
+# Run your own Claude Terminal server
 
-Self-hosted relay & cloud server for [Claude Terminal](https://github.com/Sterll/claude-terminal).
+One server gives your account everything the hosted one does: the same settings, skills and projects on every computer, and your sessions on your phone. It is free, and it cannot read what you sync: the key stays on your devices.
 
-## What it does
+## Install
 
-- **WS Relay**: Bridge desktop↔mobile from anywhere (not just same Wi-Fi)
-- **Cloud Projects**: Upload projects, run Agent SDK sessions headless — code from mobile without desktop
-
-## Quick Start
-
-### Docker (recommended)
+You need a Linux machine and a domain name that points to it.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Sterll/claude-terminal/main/cloud/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Sterll/claude-terminal/main/cloud/install.sh | sudo bash
 ```
 
-Or manually:
+It asks for the domain name and does the rest, HTTPS included. Then, in Claude Terminal, open **Devices**, click **Use my own server**, paste the address and create your account. Do it right away: the first account closes sign-up.
 
-```bash
-git clone --depth 1 --filter=blob:none --sparse \
-  https://github.com/Sterll/claude-terminal.git ct-cloud
-cd ct-cloud && git sparse-checkout set cloud
-cd cloud
+The server updates itself every night to the latest release. Run the same command to update it now.
 
-cp .env.example .env
-# Edit .env: set PUBLIC_URL to your domain
+## Already have a proxy?
 
-mkdir -p data/users
-docker compose up -d
-```
+When ports 80 and 443 are taken, the installer leaves HTTPS to you. Send your domain to `127.0.0.1:3800` and let WebSocket through. `nginx.conf.example` shows how. The proxy has to be the only way in: with `TRUST_PROXY=true` the server believes the address it announces.
 
-### Create a user
+## Everyday commands
 
-```bash
-docker exec -it ct-cloud node dist/cli.js user add <name>
-```
+| What | Command |
+|---|---|
+| List the accounts | `docker exec ct-cloud ct-server accounts` |
+| Add someone | `docker exec ct-cloud ct-server add friend@example.com` |
+| Change a forgotten password | `docker exec ct-cloud ct-server reset-password you@example.com` |
+| Delete an account | `docker exec ct-cloud ct-server delete you@example.com --yes` |
+| Read the logs | `docker logs ct-cloud` |
 
-This prints an API key. Paste it in Claude Terminal → Settings → Remote → Cloud Relay.
+Settings live in `/opt/ct-cloud/cloud/.env`; `.env.example` explains each one. After a change: `cd /opt/ct-cloud/cloud && docker compose up -d`.
 
-### Node.js (no Docker)
+## Back up
 
-```bash
-cd cloud
-npm install
-npm run build
-node dist/cli.js user add <name>
-node dist/cli.js start
-```
+Everything is in `/opt/ct-cloud/cloud/data`. Stop the server first, or copy the three `account.db*` files together. The content is encrypted, so a backup is useless without the recovery key Claude Terminal gave you: keep that one somewhere else.
 
-## CLI Reference
+## Coming from version 1
 
-```bash
-ct-cloud user add <name>         # Create user, get API key
-ct-cloud user list               # List users with stats
-ct-cloud user remove <name>      # Delete user + data
-ct-cloud user reset-key <name>   # Regenerate API key
+The server updates on its own, but it starts with no account: API keys are gone. Update Claude Terminal, then sign in from **Devices**. Each computer uploads what it has.
 
-ct-cloud status                  # Server info
-ct-cloud start                   # Start server
-```
-
-## Configuration (.env)
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PORT` | `3800` | Server port |
-| `HOST` | `0.0.0.0` | Bind address |
-| `PUBLIC_URL` | `http://localhost:3800` | Public URL (for mobile connections) |
-| `CLOUD_ENABLED` | `true` | `false` = relay-only (no cloud sessions) |
-| `MAX_PROJECTS_PER_USER` | `20` | Max projects per user |
-| `MAX_SESSIONS` | `5` | Total concurrent Agent SDK sessions |
-| `CLAUDE_CREDENTIALS_PATH` | `~/.claude/.credentials.json` | Claude OAuth credentials |
-| `MAX_UPLOAD_SIZE` | `100mb` | Max zip upload size |
-| `SESSION_TIMEOUT_HOURS` | `24` | Session auto-cleanup timeout |
-
-## Reverse Proxy
-
-See [nginx.conf.example](nginx.conf.example) and [caddy.example](caddy.example) for HTTPS setup.
-
-## API
-
-### Relay WebSocket
-
-```
-/relay?role=desktop&token=<API_KEY>
-/relay?role=mobile&token=<API_KEY>
-```
-
-### REST API
-
-All routes require `Authorization: Bearer <API_KEY>`.
-
-```
-GET    /health                       Server health check
-POST   /api/projects                 Upload project (multipart zip)
-GET    /api/projects                 List projects
-DELETE /api/projects/:name           Delete project
-POST   /api/projects/:name/sync     Re-upload project zip
-POST   /api/sessions                Create Agent SDK session
-GET    /api/sessions                List sessions
-POST   /api/sessions/:id/send       Send message to session
-POST   /api/sessions/:id/interrupt  Interrupt session
-DELETE /api/sessions/:id            Close session
-WS     /api/sessions/:id/stream     Real-time session events
-```
-
-## Architecture
-
-```
-Desktop (Electron)  ←WSS→  Cloud Server  ←WSS→  Mobile PWA
-                            ├─ Relay (WS rooms, 1 desktop + 5 mobiles per user)
-                            ├─ REST API (projects CRUD, sessions)
-                            ├─ Agent SDK headless (cloud coding)
-                            └─ CLI admin (user management)
-```
-
-## Data Storage
-
-```
-data/
-├── server.json           # Server config (auto-generated)
-└── users/
-    └── <name>/
-        ├── user.json     # User metadata, API key, sessions
-        └── projects/
-            └── <project>/  # Project files
-```
-
-All data is stored as JSON files with atomic writes (temp file + rename).
+Claude sessions running on the server and project uploads are gone too. What was there is still on the disk, in `data/users`: copy what you need, then delete that folder.

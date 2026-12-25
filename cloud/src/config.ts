@@ -1,42 +1,54 @@
 import path from 'path';
-import dotenv from 'dotenv';
 
-dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
-
-function parseBytes(size: string): number {
-  const m = size.match(/^(\d+)\s*(gb|mb|kb|b)?$/i);
-  if (!m) return 100 * 1024 * 1024;
-  const n = parseInt(m[1]);
-  const u = (m[2] || 'b').toLowerCase();
-  if (u === 'gb') return n * 1024 * 1024 * 1024;
-  if (u === 'mb') return n * 1024 * 1024;
-  if (u === 'kb') return n * 1024;
-  return n;
+function bytes(value: string): number {
+  const match = value.trim().match(/^(\d+)\s*(gb|mb|kb|b)?$/i);
+  if (!match) throw new Error(`Invalid size: ${value}`);
+  const unit = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3 }[(match[2] || 'b').toLowerCase()]!;
+  return parseInt(match[1], 10) * unit;
 }
 
-export const config = {
-  port: parseInt(process.env.PORT || '3800', 10),
-  host: process.env.HOST || '0.0.0.0',
-  publicUrl: process.env.PUBLIC_URL || `http://localhost:${process.env.PORT || '3800'}`,
+export type SignupMode = 'first' | 'open' | 'closed';
 
-  cloudEnabled: process.env.CLOUD_ENABLED !== 'false',
-  maxProjectsPerUser: parseInt(process.env.MAX_PROJECTS_PER_USER || '20', 10),
-  maxSessions: parseInt(process.env.MAX_SESSIONS || '5', 10),
+export interface Config {
+  port: number;
+  host: string;
+  publicUrl: string;
+  dataDir: string;
+  /** first: the first person to sign up owns the server, then sign-up closes. */
+  signups: SignupMode;
+  trustProxy: boolean;
+  maxAccountBytes: number;
+  maxItemBytes: number;
+  historyDays: number;
+  mail: { apiKey: string; from: string } | null;
+  stripe: { secretKey: string; webhookSecret: string; priceId: string; trialDays: number } | null;
+}
 
-  claudeCredentialsPath: process.env.CLAUDE_CREDENTIALS_PATH || path.join(process.env.HOME || '~', '.claude', '.credentials.json'),
-
-  maxExpandedBytes: parseBytes(process.env.MAX_EXPANDED_SIZE || '1gb'),
-  maxUploadSize: process.env.MAX_UPLOAD_SIZE || '100mb',
-  maxUploadBytes: parseBytes(process.env.MAX_UPLOAD_SIZE || '100mb'),
-  sessionTimeoutHours: parseInt(process.env.SESSION_TIMEOUT_HOURS || '24', 10),
-
-  adminToken: process.env.ADMIN_TOKEN || '',
-  corsOrigins: process.env.CORS_ORIGINS || '*',
-  rateLimitPerMinute: parseInt(process.env.RATE_LIMIT_PER_MINUTE || '120', 10),
-
-  dataDir: path.resolve(__dirname, '..', 'data'),
-  usersDir: path.resolve(__dirname, '..', 'data', 'users'),
-
-  maxDesktopsPerUser: 5,
-  maxMobilesPerUser: 5,
-};
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const port = parseInt(env.PORT || '3800', 10);
+  const signups = (env.SIGNUPS || 'first') as SignupMode;
+  if (!['first', 'open', 'closed'].includes(signups)) throw new Error(`Invalid SIGNUPS: ${signups}`);
+  const stripeParts = [env.STRIPE_SECRET_KEY, env.STRIPE_WEBHOOK_SECRET, env.STRIPE_PRICE_ID];
+  // Half a billing setup would either lock every account out or never charge.
+  if (stripeParts.some(Boolean) && !stripeParts.every(Boolean)) {
+    throw new Error('Billing needs STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and STRIPE_PRICE_ID together');
+  }
+  return {
+    port,
+    host: env.HOST || '0.0.0.0',
+    publicUrl: (env.PUBLIC_URL || `http://localhost:${port}`).replace(/\/+$/, ''),
+    dataDir: env.DATA_DIR || path.resolve(__dirname, '..', 'data'),
+    signups,
+    trustProxy: env.TRUST_PROXY === 'true',
+    maxAccountBytes: bytes(env.MAX_ACCOUNT_SIZE || '200mb'),
+    maxItemBytes: bytes(env.MAX_ITEM_SIZE || '8mb'),
+    historyDays: parseInt(env.HISTORY_DAYS || '30', 10),
+    mail: env.RESEND_API_KEY && env.MAIL_FROM ? { apiKey: env.RESEND_API_KEY, from: env.MAIL_FROM } : null,
+    stripe: stripeParts.every(Boolean) ? {
+      secretKey: env.STRIPE_SECRET_KEY!,
+      webhookSecret: env.STRIPE_WEBHOOK_SECRET!,
+      priceId: env.STRIPE_PRICE_ID!,
+      trialDays: parseInt(env.TRIAL_DAYS || '14', 10),
+    } : null,
+  };
+}

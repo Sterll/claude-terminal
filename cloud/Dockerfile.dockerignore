@@ -6,3 +6,4 @@ cloud/node_modules/
 cloud/data/
 cloud/dist/
 cloud/.env
+cloud/data-https/

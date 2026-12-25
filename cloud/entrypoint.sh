@@ -1,10 +1,6 @@
-#!/bin/bash
+#!/bin/sh
 set -e
-
-# Fix ownership of data directory (may be mounted from host as root)
-if [ -d /app/data ]; then
-  chown -R claude:claude /app/data 2>/dev/null || true
-fi
-
-# Drop privileges and run the main command as user 'claude'
-exec gosu claude "$@"
+# The data folder is mounted from the host, usually owned by root.
+mkdir -p /app/data
+chown -R node:node /app/data
+exec setpriv --reuid=node --regid=node --init-groups "$@"
