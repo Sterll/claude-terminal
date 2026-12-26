@@ -49,7 +49,7 @@ one screen.
   reset it: a password reset gives the account back, not its content.
 
 Format: `src/shared/cloud-crypto.js`. The phone opens the same boxes with
-WebCrypto: `remote-ui/link.js`.
+WebCrypto: `remote-ui/js/link.js`.
 
 ## Signing in
 
@@ -112,7 +112,30 @@ frame, "allow" included, both ways carry a session and a rising number:
     phone    { sid, n, m: { type, data } }
     computer { epoch, n, m }          (or { again: true }: say hi again)
 
-`ACCOUNT_PHONE_TYPES` in `RemoteServer.js` lists what a phone may ask.
+Inside, `m` is what `PhoneGuests.js` speaks, the same over the Wi-Fi with a PIN:
+
+    computer { type: 'hello', data: { version, ... } }
+    phone    { type: 'ask', data: { id, op, args } }
+    computer { type: 'answer', data: { id, ok, result | code, error } }
+    computer { type: 'event', data: { ev, data } }
+
+`PeerHost.js` lists the operations, one list for phones and computers. `version`
+changes when the page and the app no longer understand each other: the page
+comes from the server and can be newer than the app, and says which to update.
+
+A phone never sends back what it approves. It names the request and the
+decision, and the computer answers from its own copy.
+
+## Notifications
+
+The computer sends them itself, to the push service of the phone's browser
+(`webPush.js`). The account's server takes no part in it, and the push service
+sees who and when, never what: the text is encrypted for that one page. The
+signing key is derived from the account key, so a subscription made with one
+computer works for all of them.
+
+They only leave while nobody is at the computer. The phone gives its sentences
+along with its subscription, since its language is its own.
 
 ## One computer drives another
 
@@ -126,7 +149,8 @@ device to another, so it needed no change. The rest differs from a phone:
   that name and a rising number.
 - The driven computer decides. `drivable` is off by default, set on that
   computer only, never synced, and forgotten with the account. Allowing it
-  means Claude can be told to do anything there, and the screen says so.
+  means Claude can be told to do anything there, and the screen says so. A
+  phone skips this: it was linked one by one, and for nothing else.
 - It is the authority: the other one shows. A message goes through the tab over
   there as if typed in it, which keeps one owner for the queue, the sleep, the
   compaction and the account.

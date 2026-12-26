@@ -7,7 +7,7 @@
  * Each use gets its own key derived from it, and every box names what it is
  * for (`context`), so a box moved to another place no longer opens.
  *
- * The phone page opens the same boxes with WebCrypto (`remote-ui/link.js`):
+ * The phone page opens the same boxes with WebCrypto (`remote-ui/js/link.js`):
  * base64(iv[12] | ciphertext | tag[16]), the first plaintext byte saying
  * whether the rest is gzip.
  */

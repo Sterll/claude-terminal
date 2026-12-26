@@ -56,26 +56,6 @@ function registerRemoteHandlers() {
     }
   });
 
-  // Renderer notifies that projects state changed
-  ipcMain.on('remote:notify-projects-updated', (_e, { projects }) => {
-    remoteServer.broadcastProjectsUpdate(projects);
-  });
-
-  // Renderer notifies that a new chat session was created (from remote:open-chat-tab)
-  ipcMain.on('remote:session-created', (_e, { sessionId, projectId, tabName }) => {
-    remoteServer.broadcastSessionStarted({ sessionId, projectId, tabName });
-  });
-
-  // Renderer notifies that a tab was renamed
-  ipcMain.on('remote:tab-renamed', (_e, { sessionId, tabName }) => {
-    remoteServer.broadcastTabRenamed({ sessionId, tabName });
-  });
-
-  // Renderer pushes live time tracking data
-  ipcMain.on('remote:push-time-data', (_e, { todayMs }) => {
-    remoteServer.setTimeData({ todayMs });
-  });
-
   // List connected clients with metadata
   ipcMain.handle('remote:get-clients', () => {
     try {

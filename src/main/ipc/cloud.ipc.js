@@ -16,6 +16,9 @@ const { createCloudLink } = require('../services/CloudLink');
 const { createCloudAccount } = require('../services/CloudAccountService');
 const { createPeerLink } = require('../services/PeerLink');
 const { createPeerHost } = require('../services/PeerHost');
+const { createProjectOperations } = require('../services/peerProjects');
+const { createPhoneGuests } = require('../services/PhoneGuests');
+const { createPhoneNotices } = require('../services/PhoneNotices');
 const { sendFeaturePing } = require('../services/TelemetryService');
 
 // The server Claude Terminal runs for its users. Null until it is open: the
@@ -37,7 +40,9 @@ let sources = null;
 let sync = null;
 let link = null;
 let peers = null; // this computer's side of the talk with the user's other computers
-let host = null; // what they may ask of it
+let host = null; // what they, and the user's phones, may ask of it
+let phones = null; // the phones connected now
+let notices = null; // what they are told while the page is closed
 const applying = new Map(); // id -> { resolve, timer }
 const commands = new Map(); // id -> { resolve, reject, timer }
 
@@ -70,6 +75,47 @@ function commandTab(command) {
   });
 }
 
+const readJson = async name => JSON.parse(await fs.promises.readFile(path.join(dataDir, name), 'utf8'));
+const readSettings = () => readJson('settings.json').catch(() => ({}));
+async function readProjects() {
+  // The remote tag is a label: a phone shows where a project lives, nothing else.
+  return (await readJson('projects.json')).projects || [];
+}
+
+/** This computer, for a phone that just arrived. */
+async function describeComputer() {
+  const settings = await readSettings();
+  const { modelTier, matchModel } = require('../../shared/model-options');
+  const { modeFromSetting, PERMISSION_MODE_IDS } = require('../../shared/permission-modes');
+  const catalog = await require('../services/ModelCatalogService').getCatalog().catch(() => ({ primary: [], legacy: [] }));
+  const row = older => model => ({
+    value: model.value, name: model.displayName, older,
+    premium: modelTier(model) === 'premium', efforts: model.supportsEffort === false ? [] : model.supportedEffortLevels || null,
+  });
+  const usage = require('../services/UsageService').getUsageData();
+  const stored = await readJson('projects.json').catch(() => ({}));
+  // As the desktop's own picker starts: the stored model, else the one the CLI recommends.
+  const all = [...catalog.primary, ...catalog.legacy], model = matchModel(all, settings.chatModel) || matchModel(all, catalog.recommended) || catalog.primary[0];
+  return {
+    computer: os.hostname().replace(/\.local$/, ''),
+    accent: settings.accentColor || null,
+    models: [...catalog.primary.map(row(false)), ...catalog.legacy.map(row(true))],
+    modes: PERMISSION_MODE_IDS,
+    defaults: { model: model?.value || null, effort: settings.effortLevel || null, mode: modeFromSetting(settings.executionMode) },
+    folders: (stored.folders || []).map(({ id, name, parentId, color }) => ({ id, name, parentId: parentId || null, color: color || null })),
+    usage: (usage?.data?.buckets || []).map(({ id, type, label, utilization, resetsAt }) => ({ id, type, label, utilization, resetsAt })),
+    push: notices.publicKey,
+  };
+}
+
+/** A computer may only drive this one if the user said so here. A phone was linked for that. */
+const isComputer = guest => guest.startsWith('pc:');
+const mayDrive = guest => !isComputer(guest) || (account.state().phase === 'ready' && account.state().drivable);
+
+function isAway() {
+  try { return require('electron').powerMonitor.getSystemIdleState(60) !== 'active'; } catch { return false; }
+}
+
 function buildPeers() {
   const chat = require('../services/ChatService');
   // Lazily: claude.ipc is large, and most launches never need it from here.
@@ -78,22 +124,45 @@ function buildPeers() {
     chat,
     readHistory: (...args) => history().loadSessionHistory(...args),
     readToolOutput: (...args) => history().loadToolResultOutput(...args),
-    async projects() {
-      const stored = JSON.parse(await fs.promises.readFile(path.join(dataDir, 'projects.json'), 'utf8'));
-      return (stored.projects || []).map(({ id, name }) => ({ id, name }));
+    projects: async () => (await readProjects()).map(({ id, name, color, icon, folderId, remote }) => ({ id, name, color: color || null, icon: icon || null, folderId: folderId || null, host: remote?.hostLabel || null })),
+    about: describeComputer,
+    operations: {
+      ...createProjectOperations({
+        async projectOf(id) {
+          const project = (await readProjects()).find(entry => entry.id === id);
+          if (!project) throw Object.assign(new Error('This project is not on that computer'), { code: 'no-project' });
+          return project;
+        },
+        git: require('../utils/git'),
+        sessionsOf: projectPath => history().getClaudeSessions(projectPath),
+        proposeMessage: async (projectPath, files) => require('./git.ipc').proposeCommitMessage(projectPath, files, { useAi: (await readSettings()).aiCommitMessages !== false }),
+        command: commandTab,
+        openSessions: () => host.openSessions(),
+      }),
+      subscribe: async (guest, args) => notices.subscribe(guest, args),
+      unsubscribe: async guest => notices.unsubscribe(guest),
+      visible: async (guest, { on }) => notices.visible(guest, on === true),
     },
     command: commandTab,
-    emit: (guest, ev, data) => peers.emit(guest, ev, data),
-    guests: () => peers.guests(),
-    isAllowed: () => account.state().phase === 'ready' && account.state().drivable,
+    emit: (guest, ev, data) => (isComputer(guest) ? peers.emit(guest.slice(3), ev, data) : phones.emit(guest, ev, data)),
+    guests: () => [...peers.guests().map(id => `pc:${id}`), ...phones.guests()],
+    isAllowed: mayDrive,
+    onTabs: tabs => notices.update(tabs),
   });
+  notices = createPhoneNotices({ file: path.join(dataDir, 'phone-push.json'), isAway, computer: os.hostname() });
+  phones = createPhoneGuests({
+    request: (guest, op, args) => host.request(guest, op, args),
+    about: describeComputer,
+    onGone(guest) { host.gone(guest); notices.gone(guest); },
+  });
+  require('../services/RemoteServer').setPhones(phones);
   peers = createPeerLink({
     transmit: (to, payload) => link.sendPeer(to, payload),
-    onRequest: (guest, op, args) => host.request(guest, op, args),
+    onRequest: (id, op, args) => host.request(`pc:${id}`, op, args),
     onEvent: (deviceId, ev, data) => notify('peer:event', { deviceId, ev, data }),
     onUp: deviceId => notify('peer:event', { deviceId, ev: 'up' }),
     onDown: deviceId => notify('peer:event', { deviceId, ev: 'down' }),
-    onGone: guest => host.gone(guest),
+    onGone: id => host.gone(`pc:${id}`),
   });
   host.start();
 }
@@ -101,7 +170,6 @@ const computersOf = ({ online, devices }) => (online ? devices.filter(device => 
 
 function build() {
   const knowledge = require('../services/KnowledgeService');
-  const remoteServer = require('../services/RemoteServer');
 
   sources = createSources({
     home: os.homedir(),
@@ -119,12 +187,13 @@ function build() {
     onApplied: types => notify('cloud:applied', types),
   });
   link = createCloudLink({
-    onMessage: (phoneId, message, reply) => { Promise.resolve(remoteServer.handlePhoneMessage(phoneId, message, reply)).catch(err => console.warn('[Cloud] Phone message failed:', err.message)); },
-    onPhone: (_phoneId, reply) => { Promise.resolve(remoteServer.greetPhone(reply)).catch(err => console.warn('[Cloud] Phone greeting failed:', err.message)); },
+    onMessage: (phoneId, message, reply) => { phones.message(`phone:${phoneId}`, message, reply).catch(err => console.warn('[Cloud] Phone message failed:', err.message)); },
+    onPhone: (phoneId, reply) => { phones.connected(`phone:${phoneId}`, reply).catch(err => console.warn('[Cloud] Phone greeting failed:', err.message)); },
+    onPhoneGone: phoneId => phones.gone(`phone:${phoneId}`),
     onSync: () => sync.nudge(),
-    onHook: (workflowId, payload) => { Promise.resolve(remoteServer.triggerWebhook(workflowId, payload)).catch(err => console.warn('[Cloud] Webhook failed:', err.message)); },
+    onHook: (workflowId, payload) => { triggerWebhook(workflowId, payload).catch(err => console.warn('[Cloud] Webhook failed:', err.message)); },
     onPeer: (from, payload) => peers.receive(from, payload),
-    onState: ({ online, devices }) => { peers.present(computersOf({ online, devices })); remoteServer.setExternalTransport(online ? link : null); account.changed(); },
+    onState: ({ online, devices }) => { peers.present(computersOf({ online, devices })); account.changed(); },
     onRefused: reason => { account.refused(reason).catch(err => console.warn('[Cloud]', err.message)); },
   });
   buildPeers();
@@ -135,9 +204,24 @@ function build() {
     device: { name: os.hostname().replace(/\.local$/, ''), platform: process.platform },
     openBrowser: url => shell.openExternal(url),
     sync,
-    link: { start: options => link.start(options), stop() { link.stop(); peers.present([]); }, state: () => link.state() },
-    onChange: state => notify('cloud:changed', state),
+    link: {
+      start(options) { notices.setKey(options.key); link.start(options); },
+      stop() { link.stop(); peers.present([]); notices.setKey(null); },
+      state: () => link.state(),
+    },
+    onChange(state) {
+      if (state.phase === 'ready' && state.details?.devices) notices.keepOnly(state.details.devices.filter(device => device.kind === 'phone').map(device => `phone:${device.id}`));
+      notify('cloud:changed', state);
+    },
   });
+}
+
+/** From the workflow's own address on the account's server. Only one that starts on a webhook. */
+async function triggerWebhook(workflowId, payload) {
+  const workflows = require('../services/WorkflowService');
+  const workflow = await workflows.getWorkflow(workflowId);
+  if (workflow?.trigger?.type !== 'webhook') { console.warn(`[Cloud] Webhook for ${workflowId}: no such workflow, or it does not start on a webhook`); return; }
+  await workflows.trigger(workflowId, { source: 'webhook', triggerData: { source: 'webhook', payload: payload || {}, triggeredAt: new Date().toISOString() } });
 }
 
 /** Errors cross IPC as data: Electron would keep the message and lose the code. */

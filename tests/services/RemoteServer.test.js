@@ -1,246 +1,100 @@
-// RemoteServer unit tests — PIN logic, data serialization, network utils
+/** @jest-environment node */
+// A phone on the same Wi-Fi: the PIN, the files of the page, the socket. Over
+// a real port: what a browser would get is what is checked.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { once } = require('events');
+const { WebSocket } = require('ws');
 
-jest.mock('electron', () => ({
-  app: { isPackaged: false, getAppPath: () => '/mock/app' },
-}));
+const mockDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-remote-'));
+jest.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => require('path').join(__dirname, '..', '..') } }));
+jest.mock('../../src/main/utils/paths', () => ({ settingsFile: require('path').join(mockDir, 'settings.json'), projectsFile: require('path').join(mockDir, 'projects.json') }));
 
-jest.mock('ws', () => ({
-  WebSocketServer: jest.fn(),
-}));
+let remote, port, phones, sockets;
+const freePort = () => new Promise(resolve => { const probe = http.createServer().listen(0, () => { const { port: found } = probe.address(); probe.close(() => resolve(found)); }); });
+function call(url, { method = 'GET', body, headers } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers }, res => { let text = ''; res.on('data', chunk => { text += chunk; }); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text })); });
+    req.on('error', reject); req.end(body);
+  });
+}
+const enter = pin => call('/auth', { method: 'POST', body: JSON.stringify({ pin }) });
+const token = async () => JSON.parse((await enter((await remote.getPin()).pin)).text).token;
+function connect(secret, headers) { const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${secret}`, { headers }); ws.on('error', () => {}); sockets.push(ws); return ws; }
+// Not `once`: a refused upgrade is an 'error' first.
+const closed = ws => new Promise(resolve => ws.on('close', resolve));
 
-// Mock fs
-const mockFs = {
-  existsSync: jest.fn(),
-  readFileSync: jest.fn(),
-  readFile: jest.fn(),
-  writeFileSync: jest.fn(),
-  readdirSync: jest.fn(() => []),
-  statSync: jest.fn(),
-  createReadStream: jest.fn(),
-  promises: {
-    readFile: jest.fn().mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' })),
-    writeFile: jest.fn().mockResolvedValue(undefined),
-    rename: jest.fn().mockResolvedValue(undefined),
-    mkdir: jest.fn().mockResolvedValue(undefined),
-  },
-};
-jest.mock('fs', () => mockFs);
+beforeEach(async () => {
+  jest.resetModules(); sockets = [];
+  for (const name of ['debug', 'warn']) jest.spyOn(console, name).mockImplementation(() => {});
+  remote = require('../../src/main/services/RemoteServer');
+  phones = { connected: jest.fn(), message: jest.fn(), gone: jest.fn() };
+  remote.setPhones(phones); port = await freePort(); remote.start(port);
+  for (let i = 0; i < 100; i++) { try { await call('/'); break; } catch { await new Promise(resolve => setTimeout(resolve, 10)); } }
+  await remote.generatePin();
+});
+afterEach(async () => { for (const ws of sockets) ws.terminate(); await remote.stop(); jest.restoreAllMocks(); });
+afterAll(() => fs.rmSync(mockDir, { recursive: true, force: true }));
 
-// Mock paths util
-jest.mock('../../src/main/utils/paths', () => ({
-  settingsFile: '/mock/settings.json',
-  projectsFile: '/mock/projects.json',
-}));
-
-// Mock ChatService
-jest.mock('../../src/main/services/ChatService', () => ({
-  getActiveSessions: jest.fn(() => []),
-}));
-
-const remoteServer = require('../../src/main/services/RemoteServer');
-
-beforeEach(() => {
-  jest.clearAllMocks();
+test('a PIN is six digits and serves once', async () => {
+  const { pin } = await remote.getPin();
+  expect(pin).toMatch(/^\d{6}$/);
+  expect((await enter(pin)).status).toBe(200); expect((await enter(pin)).status).toBe(401);
 });
 
-// ── PIN Generation ──
-
-describe('generatePin', () => {
-  test('returns a 6-digit string', async () => {
-    const pin = await remoteServer.generatePin();
-    expect(typeof pin).toBe('string');
-    expect(pin).toMatch(/^\d{6}$/);
-  });
-
-  test('generates different PINs (probabilistic)', async () => {
-    const pins = new Set();
-    for (let i = 0; i < 50; i++) {
-      pins.add(await remoteServer.generatePin());
-    }
-    // With 50 random 6-digit PINs, we should have at least a few unique ones
-    expect(pins.size).toBeGreaterThan(1);
-  });
-
-  test('PIN is padded to 6 digits', async () => {
-    // Even if crypto.randomInt gives 0, should be '000000'
-    const crypto = require('crypto');
-    jest.spyOn(crypto, 'randomInt').mockReturnValueOnce(0);
-    const pin = await remoteServer.generatePin();
-    expect(pin).toBe('000000');
-    expect(pin.length).toBe(6);
-    crypto.randomInt.mockRestore();
-  });
+test('a few wrong ones, and even the right one is refused from there', async () => {
+  const wrong = (await remote.getPin()).pin === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 5; i++) expect((await enter(wrong)).status).toBe(401);
+  expect((await enter((await remote.getPin()).pin)).status).toBe(401);
+  expect((await call('/auth', { method: 'POST', body: '{' })).status).toBe(400);
 });
 
-describe('getPin', () => {
-  test('returns null pin before generatePin is called', async () => {
-    // Fresh state — no PIN generated yet in this test run
-    // Note: previous tests may have called generatePin, so we just check the shape
-    const result = await remoteServer.getPin();
-    expect(result).toHaveProperty('pin');
-    expect(result).toHaveProperty('expiresAt');
-    expect(result).toHaveProperty('used');
-  });
-
-  test('returns generated PIN after generatePin', async () => {
-    const pin = await remoteServer.generatePin();
-    const result = await remoteServer.getPin();
-    expect(result.pin).toBe(pin);
-    expect(result.expiresAt).toBeGreaterThan(Date.now());
-    expect(result.used).toBe(false);
-  });
-
-  test('returns same PIN on multiple calls (no auto-regen)', async () => {
-    await remoteServer.generatePin();
-    const first = await remoteServer.getPin();
-    const second = await remoteServer.getPin();
-    expect(first.pin).toBe(second.pin);
-    expect(first.expiresAt).toBe(second.expiresAt);
-  });
-
-  test('does NOT auto-regenerate when PIN has expired', async () => {
-    await remoteServer.generatePin();
-    const first = await remoteServer.getPin();
-    // Simulate expiry
-    const originalNow = Date.now;
-    Date.now = () => originalNow() + 3 * 60 * 1000;
-    const second = await remoteServer.getPin();
-    // Should return the same expired PIN — no auto-regen
-    expect(second.pin).toBe(first.pin);
-    expect(second.expiresAt).toBe(first.expiresAt);
-    Date.now = originalNow;
-  });
+test('the page and its modules, with their policy; nothing above its folder', async () => {
+  const page = await call('/');
+  expect(page).toMatchObject({ status: 200, headers: { 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache' } });
+  expect(page.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+  expect((await call('/js/main.js')).headers['content-type']).toMatch(/javascript/);
+  // A module that is missing must not come back as the page.
+  expect((await call('/js/nope.js')).status).toBe(404);
+  for (const url of ['/../package.json', '/..%2fpackage.json', '/js/../../package.json']) expect((await call(url)).text).not.toContain('"claude-terminal"');
 });
 
-// ── broadcastProjectsUpdate serialization ──
-
-describe('broadcastProjectsUpdate', () => {
-  test('does not throw with empty projects', async () => {
-    await expect(remoteServer.broadcastProjectsUpdate([])).resolves.not.toThrow();
-  });
-
-  test('does not throw with null projects', async () => {
-    await expect(remoteServer.broadcastProjectsUpdate(null)).resolves.not.toThrow();
-  });
-
-  test('reads folders from disk when broadcasting', async () => {
-    mockFs.promises.readFile.mockResolvedValueOnce(JSON.stringify({
-      projects: [],
-      folders: [{ id: 'f1', name: 'Folder', parentId: null, children: ['p1'], color: '#ff0000', icon: null }],
-      rootOrder: ['f1', 'p1'],
-    }));
-
-    await remoteServer.broadcastProjectsUpdate([
-      { id: 'p1', name: 'Test', path: '/test', color: '#d97706', icon: null, folderId: 'f1' },
-    ]);
-
-    // Should have read the projects file to get folders
-    expect(mockFs.promises.readFile).toHaveBeenCalled();
-  });
-
-  test('handles missing projects file gracefully', async () => {
-    mockFs.promises.readFile.mockRejectedValueOnce(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
-    await expect(remoteServer.broadcastProjectsUpdate([
-      { id: 'p1', name: 'Test', path: '/test' },
-    ])).resolves.not.toThrow();
-  });
-
-  test('handles corrupted projects file gracefully', async () => {
-    mockFs.promises.readFile.mockResolvedValueOnce('{corrupted json');
-    await expect(remoteServer.broadcastProjectsUpdate([
-      { id: 'p1', name: 'Test', path: '/test' },
-    ])).resolves.not.toThrow();
-  });
+test('another site can neither try a PIN nor open a socket', async () => {
+  expect((await call('/auth', { method: 'POST', body: '{}', headers: { origin: 'http://evil.com' } })).status).toBe(403);
+  const secret = await token(), refused = connect(secret, { origin: 'http://evil.com' });
+  await closed(refused); expect(phones.connected).not.toHaveBeenCalled();
 });
 
-// ── getServerInfo ──
-
-describe('getServerInfo', () => {
-  test('returns running: false when server is not started', async () => {
-    const info = await remoteServer.getServerInfo();
-    expect(info.running).toBe(false);
-    expect(info).toHaveProperty('networkInterfaces');
-    expect(Array.isArray(info.networkInterfaces)).toBe(true);
-  });
+test('what a phone writes goes to the phones, junk does not', async () => {
+  const ws = connect(await token()); await once(ws, 'open');
+  ws.send('{nope'); ws.send(JSON.stringify({ type: 'ask', data: { id: '1' } }));
+  while (!phones.message.mock.calls.length) await new Promise(resolve => setTimeout(resolve, 5));
+  const [guest] = phones.connected.mock.calls[0];
+  expect(guest).toMatch(/^lan:/); expect(phones.message.mock.calls).toEqual([[guest, { type: 'ask', data: { id: '1' } }, expect.anything()]]);
+  expect(remote.getConnectedClients()).toHaveLength(1);
 });
 
-// ── setTimeData ──
-
-describe('setTimeData', () => {
-  test('does not throw with valid data', () => {
-    expect(() => remoteServer.setTimeData({ todayMs: 3600000 })).not.toThrow();
-  });
-
-  test('does not throw with zero', () => {
-    expect(() => remoteServer.setTimeData({ todayMs: 0 })).not.toThrow();
-  });
+test('a phone comes back with the same access, and its new line replaces the old one', async () => {
+  const secret = await token(), first = connect(secret); await once(first, 'open');
+  const second = connect(secret); await Promise.all([once(second, 'open'), closed(first)]);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  expect(remote.getConnectedClients()).toHaveLength(1);
+  second.close(); await closed(second);
+  const third = connect(secret); await once(third, 'open');
 });
 
-// ── Data Mapping ──
-
-describe('project data mapping', () => {
-  test('broadcastProjectsUpdate includes folderId in serialized projects', async () => {
-    // No connected clients, so broadcast is a no-op, but we test it doesn't crash
-    // and that the mapping logic works correctly
-    const projects = [
-      { id: 'p1', name: 'Test', path: '/test', color: '#d97706', icon: '🚀', folderId: 'f1', extra: 'should-be-kept' },
-      { id: 'p2', name: 'Root', path: '/root', folderId: null },
-    ];
-    mockFs.promises.readFile.mockRejectedValueOnce(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
-    await expect(remoteServer.broadcastProjectsUpdate(projects)).resolves.not.toThrow();
-  });
+test('sent away, or never let in, a phone is told which', async () => {
+  expect(await closed(connect('made-up'))).toBe(4401);
+  const secret = await token(), ws = connect(secret); await once(ws, 'open');
+  const told = closed(ws); expect(remote.disconnectClient(remote.getConnectedClients()[0].id)).toBe(true);
+  expect(await told).toBe(4403); expect(await closed(connect(secret))).toBe(4401);
 });
 
-// ── PIN expiry behavior ──
-
-describe('PIN lifecycle', () => {
-  test('PIN expires after TTL', async () => {
-    await remoteServer.generatePin();
-    const originalNow = Date.now;
-    Date.now = () => originalNow() + 3 * 60 * 1000;
-    const result = await remoteServer.getPin();
-    expect(result.pin).toBeTruthy();
-    expect(result.expiresAt).toBeLessThan(Date.now());
-    Date.now = originalNow;
-  });
-
-  test('generatePin resets used flag', async () => {
-    await remoteServer.generatePin();
-    await remoteServer.generatePin();
-    const result = await remoteServer.getPin();
-    expect(result.used).toBe(false);
-  });
-
-  test('successive generatePin calls produce fresh PINs with new expiry', async () => {
-    await remoteServer.generatePin();
-    const info1 = await remoteServer.getPin();
-    await remoteServer.generatePin();
-    const info2 = await remoteServer.getPin();
-    expect(info2.expiresAt).toBeGreaterThanOrEqual(info1.expiresAt);
-    expect(info2.used).toBe(false);
-  });
-});
-
-// ── broadcast helpers ──
-
-describe('broadcast helpers', () => {
-  test('broadcastSessionStarted does not throw with no clients', () => {
-    expect(() => remoteServer.broadcastSessionStarted({
-      sessionId: 's1', projectId: 'p1', tabName: 'Test'
-    })).not.toThrow();
-  });
-
-  test('broadcastTabRenamed does not throw with no clients', () => {
-    expect(() => remoteServer.broadcastTabRenamed({
-      sessionId: 's1', tabName: 'Renamed'
-    })).not.toThrow();
-  });
-});
-
-// ── Server state sync ──
-
-describe('_syncServerState', () => {
-  test('does not throw when called without server running', async () => {
-    await expect(remoteServer._syncServerState()).resolves.not.toThrow();
-  });
+test('stopped, it forgets every access', async () => {
+  const secret = await token(); await remote.stop();
+  expect((await remote.getServerInfo()).running).toBe(false);
+  remote.start(port); await new Promise(resolve => setTimeout(resolve, 50));
+  expect(await closed(connect(secret))).toBe(4401);
 });

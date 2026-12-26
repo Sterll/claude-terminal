@@ -1,410 +1,56 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <!--
-    The chat renders markdown written by a model. Escaping is the first line of
-    defence; this is the second, and the one that holds if escaping ever misses
-    a case: with no 'unsafe-inline' in script-src, injected HTML cannot execute.
-    Mirrors the policy index.html uses in the desktop app.
-
-    style-src does allow inline styles: project colours and tree indentation are
-    set through style attributes, and an inline style cannot run script.
+    The page shows text written by a model. It goes in as text, or through
+    DOMPurify (js/markdown.js); this is what holds if either ever misses a
+    case: nothing inline runs, nothing comes from another site.
     connect-src names ws: and wss: because Safari does not read 'self' as
-    covering a WebSocket to the same host, and the font hosts because the
-    service worker fetches those itself.
+    covering a WebSocket to the same host. Kept identical to PWA_CSP in
+    src/main/services/RemoteServer.js.
   -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' ws: wss: https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#09090b">
+  <meta name="theme-color" content="#121110">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Claude Terminal Remote</title>
+  <meta name="apple-mobile-web-app-title" content="Claude Terminal">
+  <title>Claude Terminal</title>
   <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-192.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <!-- media="print" keeps this off the critical path; app.js flips it to "all"
-       once loaded. The PWA is usually served from a LAN with no route to the
-       internet, where a render-blocking stylesheet costs a DNS timeout of blank
-       screen. The CSS font stacks fall back to system faces meanwhile. -->
-  <link id="webfonts" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" media="print">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="modulepreload" href="/vendor/markdown.js">
+  <link rel="modulepreload" href="/js/attachments.js">
+  <link rel="modulepreload" href="/js/connection.js">
+  <link rel="modulepreload" href="/js/dom.js">
+  <link rel="modulepreload" href="/js/format.js">
+  <link rel="modulepreload" href="/js/i18n.js">
+  <link rel="modulepreload" href="/js/link.js">
+  <link rel="modulepreload" href="/js/locales/en.js">
+  <link rel="modulepreload" href="/js/look.js">
+  <link rel="modulepreload" href="/js/markdown.js">
+  <link rel="modulepreload" href="/js/push.js">
+  <link rel="modulepreload" href="/js/router.js">
+  <link rel="modulepreload" href="/js/store.js">
+  <link rel="modulepreload" href="/js/transcript.js">
+  <link rel="modulepreload" href="/js/ui.js">
+  <link rel="modulepreload" href="/js/views/ask.js">
+  <link rel="modulepreload" href="/js/views/changes.js">
+  <link rel="modulepreload" href="/js/views/composer.js">
+  <link rel="modulepreload" href="/js/views/conversation.js">
+  <link rel="modulepreload" href="/js/views/diff.js">
+  <link rel="modulepreload" href="/js/views/home.js">
+  <link rel="modulepreload" href="/js/views/pair.js">
+  <link rel="modulepreload" href="/js/views/pick.js">
+  <link rel="modulepreload" href="/js/views/project.js">
+  <link rel="modulepreload" href="/js/views/projects.js">
+  <link rel="modulepreload" href="/js/views/settings.js">
+  <link rel="modulepreload" href="/js/views/start.js">
+  <script type="module" src="/js/main.js"></script>
 </head>
 <body>
-  <!-- Noise texture overlay -->
-  <svg class="noise-layer" aria-hidden="true"><filter id="noiseFilter"><feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="3" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(#noiseFilter)"/></svg>
-
-  <!-- PWA Install Banner -->
-  <div id="pwa-install-banner" class="pwa-install-banner hidden">
-    <div class="pwa-install-content">
-      <img src="icon-192.png" alt="" class="pwa-install-icon">
-      <div class="pwa-install-text">
-        <strong>Claude Terminal</strong>
-        <span id="pwa-install-hint"></span>
-      </div>
-      <button id="pwa-install-btn" class="pwa-install-btn" data-i18n="misc.install">Install</button>
-      <button id="pwa-install-close" class="pwa-install-close" data-i18n-aria="a11y.close">&times;</button>
-    </div>
-  </div>
-
-  <div id="app">
-
-    <!-- AUTH SCREEN -->
-    <div id="screen-auth" class="screen">
-      <div class="auth-container">
-        <div class="auth-logo">
-          <img src="icon.png" alt="Claude Terminal" width="68" height="68" style="border-radius: 20px;">
-        </div>
-        <h1 class="auth-title">Claude Terminal</h1>
-        <p class="auth-subtitle">Remote Control</p>
-
-        <!-- PIN auth (LAN mode) -->
-        <div id="auth-pin-section">
-          <p class="auth-message" data-i18n="pin.message"></p>
-          <div class="pin-input-row">
-            <div class="pin-field-wrapper">
-              <input id="pin-input" class="pin-input" type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="------" autocomplete="one-time-code">
-            </div>
-            <button id="pin-submit-btn" class="pin-submit-btn" data-i18n-aria="a11y.submit">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
-              </svg>
-            </button>
-          </div>
-          <div id="pin-error" class="pin-error hidden" data-i18n="pin.error"></div>
-        </div>
-
-        <!-- Signed in to the user's account, through their server -->
-        <div id="auth-account-section" class="hidden">
-          <p class="auth-message" data-i18n="account.scan"></p>
-          <div class="account-link-row">
-            <input id="account-link-input" class="account-link-input" type="text" data-i18n-placeholder="account.paste" autocomplete="off" autocapitalize="off" spellcheck="false">
-            <button id="account-link-btn" class="pin-submit-btn" data-i18n-aria="a11y.submit">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
-              </svg>
-            </button>
-          </div>
-          <div id="account-link-error" class="pin-error hidden" role="alert"></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- MAIN APP -->
-    <div id="screen-main" class="screen hidden">
-      <!-- Header -->
-      <header class="app-header hidden">
-        <div class="header-left">
-          <button id="header-back" class="header-back hidden" data-i18n-aria="a11y.back">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="15 18 9 12 15 6"/>
-            </svg>
-          </button>
-          <span class="header-title" id="header-title">Terminal</span>
-        </div>
-        <div class="header-right">
-          <div id="header-git-actions" class="header-git-actions hidden">
-            <button class="header-git-btn" id="btn-git-pull" data-i18n-aria="a11y.gitPull">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="M17 11l-5 5-5-5"/></svg>
-              <span class="header-git-label" data-i18n="git.pull"></span>
-              <span class="header-git-badge behind hidden" id="badge-behind"></span>
-            </button>
-            <button class="header-git-btn" id="btn-git-push" data-i18n-aria="a11y.gitPush">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21V9"/><path d="M7 14l5-5 5 5"/></svg>
-              <span class="header-git-label" data-i18n="git.push"></span>
-              <span class="header-git-badge ahead hidden" id="badge-ahead"></span>
-            </button>
-          </div>
-          <span class="connection-status" id="connection-dot">
-            <span class="status-dot"></span>
-          </span>
-        </div>
-      </header>
-
-      <!-- Reconnecting banner -->
-      <div id="reconnecting-banner" class="reconnecting-banner hidden">
-        <div class="reconnecting-pulse"></div>
-        <span data-i18n="status.reconnecting"></span>
-      </div>
-
-      <!-- Which computer, when there are several, or that none is on -->
-      <div id="computer-bar" class="computer-bar hidden">
-        <span id="computer-bar-text"></span>
-        <select id="computer-select" class="hidden" data-i18n-aria="account.computer"></select>
-      </div>
-
-      <!-- PROJECTS VIEW -->
-      <div id="view-projects" class="view">
-        <div class="view-inner">
-          <div class="view-header">
-            <h2 class="view-title" data-i18n="nav.projects"></h2>
-            <span class="view-count" id="projects-count">0</span>
-          </div>
-          <div id="projects-list" class="projects-list"></div>
-          <div id="projects-empty" class="empty-state hidden">
-            <div class="empty-icon">
-              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round">
-                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-              </svg>
-            </div>
-            <p data-i18n="project.noProjects"></p>
-          </div>
-        </div>
-      </div>
-
-      <!-- CHAT VIEW -->
-      <div id="view-chat" class="view hidden">
-        <div class="view-inner chat-view-inner">
-          <div id="session-bar" class="session-bar hidden">
-            <select id="session-select" class="session-select" data-i18n-aria="a11y.sessionPicker"></select>
-          </div>
-          <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions text" data-i18n-aria="a11y.transcript"></div>
-          <button id="scroll-fab" class="scroll-fab hidden" data-i18n-aria="a11y.scrollBottom">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
-          </button>
-          <div id="thinking-indicator" class="thinking-indicator hidden">
-            <div class="thinking-brain">
-              <span class="thinking-dot"></span>
-              <span class="thinking-dot"></span>
-              <span class="thinking-dot"></span>
-            </div>
-            <span class="thinking-label" data-i18n="status.thinking"></span>
-          </div>
-        </div>
-        <!-- Input bar -->
-        <div class="chat-input-area">
-          <div id="autocomplete-dropdown" class="autocomplete-dropdown hidden"></div>
-          <div id="mention-chips" class="mention-chips hidden"></div>
-          <div class="chat-input-bar">
-            <button id="plus-menu-btn" class="plus-menu-btn" data-i18n-aria="a11y.moreOptions" aria-haspopup="menu" aria-expanded="false">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </button>
-            <!-- Plus menu popup -->
-            <div id="plus-menu" class="plus-menu hidden">
-              <div class="plus-menu-section">
-                <div class="plus-menu-label" data-i18n="misc.model"></div>
-                <!-- Filled by _renderModelOptions() from the catalog the
-                     desktop pushes on `models:catalog`. Hard-coding rows here
-                     is what left this menu without Fable 5.1. -->
-                <div class="plus-menu-options" id="model-options"></div>
-              </div>
-              <div class="plus-menu-divider"></div>
-              <div class="plus-menu-section">
-                <div class="plus-menu-label" data-i18n="misc.thinking"></div>
-                <div class="plus-menu-options" id="effort-options">
-                  <button class="plus-option" data-effort="low">
-                    <span class="plus-option-name">Low</span>
-                    <span class="plus-option-check hidden">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                    </span>
-                  </button>
-                  <button class="plus-option" data-effort="medium">
-                    <span class="plus-option-name">Medium</span>
-                    <span class="plus-option-check hidden">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                    </span>
-                  </button>
-                  <button class="plus-option" data-effort="high">
-                    <span class="plus-option-name">High</span>
-                    <span class="plus-option-check hidden">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                    </span>
-                  </button>
-                  <button class="plus-option" data-effort="xhigh">
-                    <span class="plus-option-name">XHigh</span>
-                    <span class="plus-option-check hidden">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                    </span>
-                  </button>
-                </div>
-              </div>
-              <div class="plus-menu-divider"></div>
-              <div class="plus-menu-section">
-                <button class="plus-action-btn" id="btn-camera">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                  <span data-i18n="misc.camera"></span>
-                </button>
-                <button class="plus-action-btn" id="btn-gallery">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                  <span data-i18n="misc.gallery"></span>
-                </button>
-              </div>
-            </div>
-            <!-- Hidden file inputs -->
-            <input type="file" id="camera-input" accept="image/*" capture="environment" style="display:none" aria-hidden="true" tabindex="-1">
-            <input type="file" id="gallery-input" accept="image/*" style="display:none" aria-hidden="true" tabindex="-1">
-            <!-- Image preview bar -->
-            <div id="image-preview-bar" class="image-preview-bar hidden">
-              <div class="image-preview-thumb" id="image-preview-thumb">
-                <img id="image-preview-img" src="" alt="Preview">
-                <button class="image-preview-remove" id="image-preview-remove" data-i18n-aria="a11y.removeImage">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                </button>
-              </div>
-            </div>
-            <div class="input-wrapper">
-              <textarea id="chat-input" class="chat-input" placeholder="Message Claude..." rows="1"></textarea>
-            </div>
-            <button id="send-btn" class="send-btn" data-i18n-aria="a11y.send" disabled>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M5 12h14"/><path d="M12 5l7 7-7 7"/>
-              </svg>
-            </button>
-            <button id="interrupt-btn" class="interrupt-btn hidden" data-i18n-aria="a11y.interrupt">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                <rect x="6" y="6" width="12" height="12" rx="3"/>
-              </svg>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- DASHBOARD VIEW -->
-      <div id="view-dashboard" class="view hidden">
-        <div class="view-inner">
-          <div class="view-header">
-            <h2 class="view-title" data-i18n="nav.dashboard"></h2>
-          </div>
-          <div id="dashboard-content" class="dashboard-content">
-            <!-- Hero: Time today (full width) -->
-            <div class="dash-card dash-card-hero">
-              <div class="dash-card-glow"></div>
-              <div class="dash-card-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.5">
-                  <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
-                </svg>
-              </div>
-              <div class="dash-card-body">
-                <div class="dash-card-label" data-i18n="dashboard.timeToday"></div>
-                <div class="dash-card-value" id="dash-time">0m</div>
-              </div>
-            </div>
-            <!-- Bento grid 2x -->
-            <div class="dash-bento">
-              <div class="dash-card dash-card-mini">
-                <div class="dash-card-icon dash-card-icon-sm">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.5">
-                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-                  </svg>
-                </div>
-                <div class="dash-card-body">
-                  <div class="dash-card-label" data-i18n="dashboard.activeProject"></div>
-                  <div class="dash-card-value dash-card-value-sm" id="dash-project">&mdash;</div>
-                </div>
-              </div>
-              <div class="dash-card dash-card-mini">
-                <div class="dash-card-icon dash-card-icon-sm">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1.5">
-                    <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
-                  </svg>
-                </div>
-                <div class="dash-card-body">
-                  <div class="dash-card-label" data-i18n="dashboard.sessions"></div>
-                  <div class="dash-card-value dash-card-value-sm" id="dash-sessions">0</div>
-                </div>
-              </div>
-            </div>
-            <div class="dash-section-title" data-i18n="dashboard.projectsSection"></div>
-            <div id="projects-status-list" class="projects-status-list"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- MISSION CONTROL VIEW -->
-      <div id="view-control" class="view hidden">
-        <div class="view-inner">
-          <div class="view-header">
-            <h2 class="view-title" data-i18n="control.title"></h2>
-            <span class="view-count" id="control-count">0</span>
-          </div>
-          <div id="control-list" class="control-list"></div>
-          <div id="control-empty" class="control-empty">
-            <div class="empty-icon">
-              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round">
-                <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
-              </svg>
-            </div>
-            <p data-i18n="control.noSessions"></p>
-          </div>
-        </div>
-      </div>
-
-      <!-- SESSIONS VIEW (inside project hub) -->
-      <div id="view-sessions" class="view hidden">
-        <div class="view-inner">
-          <div id="sessions-list" class="sessions-list"></div>
-          <button id="btn-new-session" class="new-session-btn" data-i18n-aria="a11y.newChat">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            <span id="new-session-label" data-i18n="session.new"></span>
-          </button>
-        </div>
-      </div>
-
-      <!-- GIT VIEW (inside project hub) -->
-      <div id="view-git" class="view hidden">
-        <div class="view-inner">
-          <div id="git-content" class="git-content">
-            <div class="git-loading" data-i18n="git.loading"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- BOTTOM NAVIGATION -->
-      <nav class="bottom-nav" id="bottom-nav">
-        <div class="nav-pill" id="nav-pill"></div>
-        <!-- Global nav -->
-        <div class="nav-group" id="nav-global">
-          <button class="nav-item active" data-view="projects">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-            </svg>
-            <span data-i18n="nav.projects"></span>
-          </button>
-          <button class="nav-item" data-view="chat">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-            </svg>
-            <span data-i18n="nav.chat"></span>
-            <span id="chat-badge" class="nav-badge hidden"></span>
-          </button>
-          <button class="nav-item" data-view="control">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
-            </svg>
-            <span data-i18n="nav.control"></span>
-          </button>
-          <button class="nav-item" data-view="dashboard">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
-              <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
-            </svg>
-            <span data-i18n="nav.dashboard"></span>
-          </button>
-        </div>
-        <!-- Project nav (hidden by default) -->
-        <div class="nav-group hidden" id="nav-project">
-          <button class="nav-item active" data-view="sessions">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="2" y="3" width="20" height="4" rx="1"/><rect x="2" y="10" width="20" height="4" rx="1"/><rect x="2" y="17" width="20" height="4" rx="1"/>
-            </svg>
-            <span data-i18n="nav.tabs"></span>
-          </button>
-          <button class="nav-item" data-view="git">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>
-            </svg>
-            <span data-i18n="nav.git"></span>
-          </button>
-        </div>
-      </nav>
-
-    </div>
-
-  </div>
-
-  <script src="/i18n.js"></script>
-  <script src="/link.js"></script>
-  <script src="/app.js"></script>
+  <div id="app"></div>
 </body>
 </html>

@@ -1,10 +1,12 @@
 'use strict';
 /**
- * This computer's conversations, for the user's other computers.
+ * This computer's conversations, for the user's other computers and phones.
  *
- * Off until the user allows it on this very machine (`cloud-account.json`,
- * which neither the renderer nor a sync can write): a computer that may drive
- * another can have Claude run anything on it.
+ * For a computer it is off until the user allows it on this very machine
+ * (`cloud-account.json`, which neither the renderer nor a sync can write): a
+ * computer that may drive another can have Claude run anything on it. A phone
+ * was linked one by one, for this and nothing else, so it needs no more than
+ * that. `isAllowed` tells them apart by the guest's name.
  *
  * Only what is listed in OPERATIONS can be asked, and only about a chat tab
  * open here or a project registered here. A path is never taken from the other
@@ -17,12 +19,23 @@
  * events that drew them, and those already written are left out by uuid.
  */
 
+const { isUserActionTool, cannotMessage } = require('../../shared/user-action');
+
 const KEPT = 6; // messages kept as events, per session
 const FORWARDED = new Set(['chat-message', 'chat-idle', 'chat-done', 'chat-error', 'chat-initializing',
   'chat-permission-request', 'chat-permission-resolved', 'chat-user-message', 'chat-prompt-suggestion']);
 const MAX_TEXT = 1024 * 1024;
 const MAX_ATTACHMENTS = 20;
+const MAX_ASK_TEXT = 2000; // of each text of a request, in the list
 const refuse = (code, message) => Object.assign(new Error(message), { code });
+
+/** What a tool is asked to do, short enough for a list. `cut` says something is missing. */
+function shorten(value, state) {
+  if (typeof value === 'string') { if (value.length <= MAX_ASK_TEXT) return value; state.cut = true; return value.slice(0, MAX_ASK_TEXT); }
+  if (Array.isArray(value)) { if (value.length > 40) state.cut = true; return value.slice(0, 40).map(item => shorten(item, state)); }
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shorten(item, state)]));
+  return value;
+}
 
 /** Two text fragments of one block are one fragment, for whoever draws them. */
 function foldDelta(events, data) {
@@ -44,12 +57,15 @@ function foldDelta(events, data) {
  * @param {(projectPath: string, sessionId: string, options: object) => Promise<object>} deps.readHistory
  * @param {(projectPath: string, sessionId: string, toolUseId: string) => Promise<object>} deps.readToolOutput
  * @param {() => Promise<{ id: string, name: string }[]>} deps.projects
+ * @param {() => Promise<object>} [deps.about] this computer, for a phone
+ * @param {object} [deps.operations] what can be asked about a project (peerProjects.js)
  * @param {(command: object) => Promise<any>} deps.command done by the renderer, which owns the tabs
  * @param {(guest: string, ev: string, data: any) => void} deps.emit
  * @param {() => string[]} deps.guests
- * @param {() => boolean} deps.isAllowed
+ * @param {(guest: string) => boolean} deps.isAllowed
+ * @param {(tabs: object[]) => void} [deps.onTabs] as a guest sees them, whenever they change
  */
-function createPeerHost({ chat, readHistory, readToolOutput, projects, command, emit, guests, isAllowed }) {
+function createPeerHost({ chat, readHistory, readToolOutput, projects, about = async () => ({}), operations = {}, command, emit, guests, isAllowed, onTabs = () => {} }) {
   let tabs = new Map(); // tabId -> what the renderer says of it, paths included
   const watching = new Map(); // guest -> Set of tabIds
   const recent = new Map(); // sessionId -> { tabId, groups, asks, running }
@@ -90,11 +106,11 @@ function createPeerHost({ chat, readHistory, readToolOutput, projects, command, 
   function onEvent(channel, data) {
     if (channel === 'session:closed') { recent.delete(data?.sessionId); return; }
     const tabId = record(channel, data);
-    if (!tabId || !isAllowed()) return;
-    for (const [guest, open] of watching) if (open.has(tabId)) emit(guest, 'chat', { tabId, channel, data });
+    if (!tabId) return;
+    for (const [guest, open] of watching) if (open.has(tabId) && isAllowed(guest)) emit(guest, 'chat', { tabId, channel, data });
   }
 
-  // ── Asked by the other computer ──
+  // ── Asked from elsewhere ──
 
   const tabOf = tabId => { const tab = tabs.get(tabId); if (!tab) throw refuse('no-tab', 'This conversation is no longer open there'); return tab; };
   /** The live session of a tab, null while it sleeps. */
@@ -105,7 +121,16 @@ function createPeerHost({ chat, readHistory, readToolOutput, projects, command, 
   }
   const cliIdOf = tabId => sessionOf(tabId)?.session.sdkSessionId || tabs.get(tabId)?.cliSessionId || null;
   /** Without the paths: they mean nothing there, and are nobody's business. */
-  const shown = ({ projectPath: _path, cliSessionId: _id, ...tab }) => tab;
+  const shown = ({ projectPath: _path, cliSessionId: _id, ...tab }) => ({ ...tab, asks: asksOf(tab.tabId) });
+  /** What the tab waits on, to be read and answered without opening it. */
+  function asksOf(tabId) {
+    const live = sessionOf(tabId), asks = live && recent.get(live.id)?.asks;
+    return [...(asks?.values() || [])].map(({ data }) => {
+      const state = {};
+      const input = shorten(data.input || {}, state);
+      return { requestId: data.requestId, toolName: data.toolName, input, always: !data.matchedAskRule, ...state };
+    });
+  }
   const listed = () => [...tabs.values()].map(shown);
 
   async function historyOf(tabId, { limit, until } = {}) {
@@ -134,6 +159,8 @@ function createPeerHost({ chat, readHistory, readToolOutput, projects, command, 
 
   const OPERATIONS = {
     list: async () => ({ projects: await projects(), tabs: listed() }),
+    about,
+    ...operations,
 
     async open(guest, { tabId, limit }) {
       tabOf(tabId);
@@ -175,9 +202,10 @@ function createPeerHost({ chat, readHistory, readToolOutput, projects, command, 
     async leave(guest, { tabId }) { if (watching.get(guest)?.delete(tabId)) seen(tabId); },
 
     async send(_guest, { tabId, uuid, ...message }) { tabOf(tabId); return command({ type: 'send', tabId, uuid: messageId(uuid), ...content(message) }); },
-    async start(_guest, { projectId, uuid, ...message }) {
+    async start(_guest, { projectId, uuid, choices, ...message }) {
       if (!(await projects()).some(project => project.id === projectId)) throw refuse('no-project', 'This project is not on that computer');
-      return command({ type: 'start', projectId, uuid: messageId(uuid), ...content(message) });
+      const picked = Object.fromEntries(['model', 'effort', 'mode'].map(kind => [kind, choices?.[kind]]).filter(([, value]) => typeof value === 'string' && value));
+      return command({ type: 'start', projectId, uuid: messageId(uuid), choices: picked, ...content(message) });
     },
     async interrupt(_guest, { tabId }) { tabOf(tabId); return command({ type: 'interrupt', tabId }); },
     async answer(_guest, { tabId, requestId, result, images }) {
@@ -188,6 +216,35 @@ function createPeerHost({ chat, readHistory, readToolOutput, projects, command, 
       if (!result || !['allow', 'deny'].includes(result.behavior)) throw refuse('invalid', 'Not an answer');
       return chat.resolvePermission(requestId, result, { images });
     },
+    /**
+     * The same in the user's words: what to send back is put together here,
+     * from the request itself, so a phone never repeats a command to allow it.
+     */
+    async decide(guest, { tabId, requestId, decision, answers, note, images }) {
+      tabOf(tabId);
+      const live = sessionOf(tabId), data = live && recent.get(live.id)?.asks.get(requestId)?.data;
+      if (!data || !['allow', 'always', 'deny'].includes(decision)) return false;
+      const said = typeof note === 'string' ? note.trim().slice(0, 20_000) : '';
+      const action = isUserActionTool(data.toolName);
+      if (decision === 'deny') {
+        const message = action ? cannotMessage(said) : said || (data.toolName === 'ExitPlanMode' ? 'User rejected the plan' : 'User denied this action');
+        return OPERATIONS.answer(guest, { tabId, requestId, result: { behavior: 'deny', message } });
+      }
+      const updatedInput = { ...data.input };
+      if (data.toolName === 'AskUserQuestion') {
+        if (!answers || typeof answers !== 'object') throw refuse('invalid', 'Not an answer');
+        const texts = (data.input?.questions || []).map(({ question }) => [question, answers[question]]).filter(([, text]) => typeof text === 'string');
+        updatedInput.answers = Object.fromEntries(texts);
+      }
+      if (action && said) updatedInput.note = said;
+      const result = { behavior: 'allow', updatedInput };
+      // As the desktop's "Always allow": what the CLI suggests, or this tool for the session.
+      if (decision === 'always' && !data.matchedAskRule) {
+        result.updatedPermissions = data.suggestions?.length ? data.suggestions : [{ type: 'addRules', rules: [{ toolName: data.toolName }], behavior: 'allow', destination: 'session' }];
+      }
+      return OPERATIONS.answer(guest, { tabId, requestId, result, images });
+    },
+    async close(_guest, { tabId }) { tabOf(tabId); return command({ type: 'close', tabId }); },
     async choose(_guest, { tabId, kind, value }) {
       tabOf(tabId);
       if (!['model', 'effort', 'mode'].includes(kind) || typeof value !== 'string') throw refuse('invalid', 'Not a choice');
@@ -201,20 +258,23 @@ function createPeerHost({ chat, readHistory, readToolOutput, projects, command, 
     stop() { unsubscribe?.(); unsubscribe = null; watching.clear(); recent.clear(); },
     async request(guest, op, args) {
       if (!Object.prototype.hasOwnProperty.call(OPERATIONS, op)) throw refuse('unknown', 'This computer runs another version of the app');
-      if (!isAllowed()) throw refuse('not-allowed', 'This computer does not allow it');
-      return op === 'list' ? OPERATIONS.list() : OPERATIONS[op](guest, args);
+      if (!isAllowed(guest)) throw refuse('not-allowed', 'This computer does not allow it');
+      return OPERATIONS[op](guest, args);
     },
     /** The renderer's tabs, whenever they change. */
     setTabs(list) {
       tabs = new Map((Array.isArray(list) ? list : []).filter(tab => typeof tab?.tabId === 'string').map(tab => [tab.tabId, tab]));
-      if (isAllowed()) for (const guest of guests()) emit(guest, 'tabs', { tabs: listed() });
+      const now = listed();
+      for (const guest of guests()) if (isAllowed(guest)) emit(guest, 'tabs', { tabs: now });
+      onTabs(now);
     },
     /** The user allowed it, or took it back. */
     allowedChanged() {
-      if (!isAllowed()) watching.clear();
-      for (const guest of guests()) emit(guest, 'allowed', { allowed: isAllowed() });
+      for (const guest of [...watching.keys()]) if (!isAllowed(guest)) watching.delete(guest);
+      for (const guest of guests()) emit(guest, 'allowed', { allowed: isAllowed(guest) });
     },
     gone(guest) { watching.delete(guest); },
+    openSessions: () => new Set([...tabs.keys()].map(cliIdOf).filter(Boolean)),
   };
 }
 

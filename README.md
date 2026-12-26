@@ -435,7 +435,7 @@ npm install
 - **End-to-end encrypted**: your devices hold the key, the server stores and passes along what it cannot read. A recovery key opens the account if you lose them all
 - **Sync** of projects, settings, skills, agents, `CLAUDE.md`, knowledge, workspaces, context packs, prompts, MCP servers and time, item by item, so two edits on two computers do not collide. What a sync replaced or deleted can be restored for 30 days
 - What belongs to one machine stays there: folder paths, shell, ports, hooks, permissions, Claude accounts, database secrets, MCP variables and headers. A project of another computer waits until you clone it or choose its folder
-- **Your phone from anywhere**: follow, answer and approve your sessions. Remove a device and it is cut off at once
+- **Your phone from anywhere**: read and drive your conversations, approve or refuse with a reason, answer questions, send photos and PDFs, resume an old conversation, review and commit changes. Notifications when Claude waits for you while you are away. Remove a device and it is cut off at once
 - **Workflow webhooks**: each account has its own address
 
 ### Remote SSH Projects

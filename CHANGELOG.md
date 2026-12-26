@@ -6,7 +6,15 @@ All notable changes to Claude Terminal are documented in this file.
 
 ### Added
 - **Devices**: drive one computer from another. Read the chat conversations open on it, answer Claude, approve what it asks, stop it, change the model or start a new conversation. Off until you allow it on that computer, and end-to-end encrypted like the rest
+- **Phone**: the page is new from end to end. Conversations that wait for you come first and are answered from the list. Inside: Claude's work grouped by step, clear requests for commands, edits, questions and plans, stop, model, effort and permission mode, photos, PDFs and project files
+- **Phone**: resume a past conversation, start one with its own model and mode, close one
+- **Phone**: review a project's changes file by file, commit the ones you choose with a proposed message, push and pull
+- **Phone**: notifications when Claude waits for you or is done and you are away from the computer, encrypted for your phone
+- **Phone**: light and dark, six languages, and a choice between your computers. When the one you use goes off, the page waits for it instead of moving to another
 - **Devices**: a count on the tab says how many conversations on your other computers are waiting for you
+
+### Changed
+- **Phone**: the page and the app have to be of the same generation. Update the app on your computer, and your own server if you have one: the page says which one is behind
 
 ### Fixed
 - **Chat**: stopping Claude from a phone no longer leaves an internal error code in the conversation

@@ -234,7 +234,7 @@ export function createServer(config: Config, options: Options = {}) {
   app.all(['/api', '/api/*'], (_req, res) => { res.status(410).json({ error: 'This server was updated. Update Claude Terminal, then sign in again.', code: 'upgrade' }); });
 
   const phone = [path.join(__dirname, '..', 'remote-ui'), path.join(__dirname, '..', '..', 'remote-ui')].find(dir => fs.existsSync(path.join(dir, 'index.html')));
-  if (phone) app.use(express.static(phone));
+  if (phone) app.use(express.static(phone, { setHeaders: res => { res.setHeader('Cache-Control', 'no-cache'); res.setHeader('X-Frame-Options', 'DENY'); res.setHeader('X-Content-Type-Options', 'nosniff'); } }));
 
   app.use((_req, _res, next) => next(new HttpError(404, 'not-found', 'Not found.')));
   app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {

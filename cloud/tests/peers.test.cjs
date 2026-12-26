@@ -85,7 +85,7 @@ const chats = pc => pc.events.filter(event => event.ev === 'chat').map(event => 
 test('the list names the conversations, never where they are on the disk', async () => {
   const { desk, laptop } = await pair();
   const list = await laptop.ask(desk, 'list');
-  assert.deepEqual(list, { projects: [{ id: 'p1', name: 'Site' }], tabs: [{ tabId: 't1', name: 'Fix it', projectName: 'Site', column: 'resting' }] });
+  assert.deepEqual(list, { projects: [{ id: 'p1', name: 'Site' }], tabs: [{ tabId: 't1', name: 'Fix it', projectName: 'Site', column: 'resting', asks: [] }] });
   assert.ok(!JSON.stringify(laptop.events).includes('secret'));
 });
 

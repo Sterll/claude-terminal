@@ -104,6 +104,64 @@ async function remoteUntrackedParts(projectPath, untracked, format, signal) {
 }
 
 /**
+ * A commit message proposed from the changes themselves.
+ * @param {string} projectPath
+ * @param {Array<{ path: string, status: string }>} files
+ * @param {{ useAi?: boolean, signal?: AbortSignal }} [options]
+ */
+async function proposeCommitMessage(projectPath, files, { useAi, signal } = {}) {
+  const execGit = (...args) => require('../utils/git').execGit(args[0], args[1], args[2], signal);
+  try {
+    const path = require('path');
+    const fs = require('fs');
+
+    // Build diff context for each file based on its status
+    const diffParts = [];
+
+    const trackedFiles = files.filter(f => f.status !== '?');
+    const untrackedFiles = files.filter(f => f.status === '?');
+
+    // Tracked files: git diff HEAD
+    if (trackedFiles.length > 0) {
+      const diff = await execGit(projectPath, ['diff', 'HEAD', '--', ...trackedFiles.map(f => f.path)], 15000);
+      if (diff) diffParts.push(diff);
+    }
+
+    // Untracked files: read first lines of each to give context (async I/O).
+    // A remote work tree answers for all of them in one request.
+    if (remotePath.isRemotePath(projectPath)) {
+      if (untrackedFiles.length > 0) {
+        diffParts.push(...await remoteUntrackedParts(projectPath, untrackedFiles, {
+          largeLabel: (kb) => `${kb}KB, binary or large`,
+          header: (p) => `--- New file: ${p}\n+++ ${p}`,
+        }, signal));
+      }
+    } else await Promise.all(untrackedFiles.map(async (f) => {
+      try {
+        const fullPath = path.join(projectPath, f.path);
+        const stat = await fs.promises.stat(fullPath);
+        if (stat.isDirectory()) {
+          diffParts.push(`--- New directory: ${f.path}/`);
+        } else if (stat.size > 500000) {
+          diffParts.push(`--- New file: ${f.path} (${(stat.size / 1024).toFixed(0)}KB, binary or large)`);
+        } else {
+          const content = (await fs.promises.readFile(fullPath, 'utf8')).slice(0, 3000);
+          diffParts.push(`--- New file: ${f.path}\n+++ ${f.path}\n${content.split('\n').map(l => '+' + l).join('\n')}`);
+        }
+      } catch (_) {
+        diffParts.push(`--- New file: ${f.path}`);
+      }
+    }));
+
+    const diffContent = diffParts.join('\n\n');
+    const result = await generateCommitMessage(files, diffContent, { useAi: useAi !== false, signal });
+    return { success: true, ...result };
+  } catch (e) {
+    return { success: false, error: e.message };
+  }
+}
+
+/**
  * Register git IPC handlers
  */
 function registerGitHandlers() {
@@ -459,57 +517,7 @@ function registerGitHandlers() {
   });
 
   // Generate commit message from file statuses and diff
-  operations.handle(ipcMain, 'git-generate-commit-message', async (event, { projectPath, files, useAi }, signal) => {
-    const execGit = (...args) => require('../utils/git').execGit(args[0], args[1], args[2], signal);
-    try {
-      const path = require('path');
-      const fs = require('fs');
-
-      // Build diff context for each file based on its status
-      const diffParts = [];
-
-      const trackedFiles = files.filter(f => f.status !== '?');
-      const untrackedFiles = files.filter(f => f.status === '?');
-
-      // Tracked files: git diff HEAD
-      if (trackedFiles.length > 0) {
-        const diff = await execGit(projectPath, ['diff', 'HEAD', '--', ...trackedFiles.map(f => f.path)], 15000);
-        if (diff) diffParts.push(diff);
-      }
-
-      // Untracked files: read first lines of each to give context (async I/O).
-      // A remote work tree answers for all of them in one request.
-      if (remotePath.isRemotePath(projectPath)) {
-        if (untrackedFiles.length > 0) {
-          diffParts.push(...await remoteUntrackedParts(projectPath, untrackedFiles, {
-            largeLabel: (kb) => `${kb}KB, binary or large`,
-            header: (p) => `--- New file: ${p}\n+++ ${p}`,
-          }, signal));
-        }
-      } else await Promise.all(untrackedFiles.map(async (f) => {
-        try {
-          const fullPath = path.join(projectPath, f.path);
-          const stat = await fs.promises.stat(fullPath);
-          if (stat.isDirectory()) {
-            diffParts.push(`--- New directory: ${f.path}/`);
-          } else if (stat.size > 500000) {
-            diffParts.push(`--- New file: ${f.path} (${(stat.size / 1024).toFixed(0)}KB, binary or large)`);
-          } else {
-            const content = (await fs.promises.readFile(fullPath, 'utf8')).slice(0, 3000);
-            diffParts.push(`--- New file: ${f.path}\n+++ ${f.path}\n${content.split('\n').map(l => '+' + l).join('\n')}`);
-          }
-        } catch (_) {
-          diffParts.push(`--- New file: ${f.path}`);
-        }
-      }));
-
-      const diffContent = diffParts.join('\n\n');
-      const result = await generateCommitMessage(files, diffContent, { useAi: useAi !== false, signal });
-      return { success: true, ...result };
-    } catch (e) {
-      return { success: false, error: e.message };
-    }
-  });
+  operations.handle(ipcMain, 'git-generate-commit-message', (event, { projectPath, files, useAi }, signal) => proposeCommitMessage(projectPath, files, { useAi, signal }));
 
   // Generate multi-commit messages (one per file group)
   operations.handle(ipcMain, 'git-generate-multi-commit', async (event, { projectPath, files, useAi }, signal) => {
@@ -1004,4 +1012,4 @@ function registerGitHandlers() {
   });
 }
 
-module.exports = { registerGitHandlers, guardRemoteProjectPaths, remoteRefusal };
+module.exports = { registerGitHandlers, proposeCommitMessage, guardRemoteProjectPaths, remoteRefusal };

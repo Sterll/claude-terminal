@@ -4,9 +4,9 @@
  *
  * The other end is src/main/services/CloudLink.js, the box format is
  * src/shared/cloud-crypto.js. What `connect` returns looks like a WebSocket, so
- * app.js drives it exactly as it drives the one of the local network.
+ * connection.js drives it exactly as it drives the one of the local network.
  */
-const AccountLink = (() => {
+export const AccountLink = (() => {
   const GZIP_FROM = 1024;
   const PING_MS = 25_000;
   const HELLO_MS = 10_000;
@@ -68,11 +68,13 @@ const AccountLink = (() => {
    * @param {object} options
    * @param {string} options.origin @param {string} options.token @param {string} options.key base64url
    * @param {string|null} [options.computer] the one used last
+   * @param {boolean} [options.stay] wait for that one, even with another one on
    * @param {(computers: {id: string, name: string}[], current: string|null) => void} [options.onComputers]
    */
-  function connect({ origin, token, key, computer = null, onComputers = () => {} }) {
+  function connect({ origin, token, key, computer = null, stay = false, onComputers = () => {} }) {
     const ws = new WebSocket(`${origin.replace(/^http/, 'ws')}/relay`);
     const boxing = createBox(fromBase64(key));
+    let wanted = computer;
     let self = null, computers = [], current = null, session = null, asked = null, waiting = false, closed = false;
     let inbox = Promise.resolve(), outbox = Promise.resolve();
     let ping = null, helloTimer = null;
@@ -86,7 +88,7 @@ const AccountLink = (() => {
       },
       close() { finish(1000, ''); try { ws.close(); } catch { /* already closed */ } },
       /** Talk to another computer of the account. */
-      choose(id) { if (id === current?.id || !computers.some(entry => entry.id === id)) return; current = computers.find(entry => entry.id === id); greet(); onComputers(computers, current.id); },
+      choose(id) { if (id === current?.id || !computers.some(entry => entry.id === id)) return; current = computers.find(entry => entry.id === id); wanted = id; stay = true; greet(); onComputers(computers, current.id); },
     };
 
     function finish(code, reason) {
@@ -114,7 +116,10 @@ const AccountLink = (() => {
     }
     function present(list) {
       const next = list.filter(entry => entry.kind === 'desktop').map(({ id, name, link }) => ({ id, name, link }));
-      const target = next.find(entry => entry.id === (current?.id || computer)) || next[0] || null;
+      // The one in use going away is no reason to move to another: the user is
+      // in the middle of something there, and often it only changes network.
+      const target = next.find(entry => entry.id === wanted) || (stay ? null : next[0]) || null;
+      if (target) { wanted = target.id; stay = true; }
       // `link` changes when a computer reconnects: what was agreed with it is gone.
       const same = target && current && target.id === current.id && target.link === current.link;
       computers = next; current = target;
@@ -125,7 +130,7 @@ const AccountLink = (() => {
     async function receive(frame) {
       if (!current || frame.from !== current.id) return;
       let inner;
-      try { inner = await (await boxing).open(frame.data, `${frame.from}>${frame.to ? self : '*'}`); }
+      try { inner = await (await boxing).open(frame.data, `${frame.from}>${self}`); }
       catch { console.warn('[Link] dropped a frame that does not open with the account key'); return; }
       if (closed || frame.from !== current?.id) return;
       if (typeof inner.hello === 'string') {

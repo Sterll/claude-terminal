@@ -10660,7 +10660,7 @@ class ChatView extends BaseComponent {
       if (terminalId != null && logEmptyAtOpen) {
         seedChatMessages(terminalId, msgs
           .filter(m => m.role === 'user' || (m.role === 'assistant' && m.type === 'text'))
-          .map(m => ({ role: m.role, content: m.role === 'user' && typeof m.typedText === 'string' ? m.typedText : m.text })));
+          .map(m => ({ role: m.role, content: m.role === 'user' && typeof m.typedText === 'string' ? m.typedText : m.text })), result?.contextAt);
       }
 
       if (msgs.length === 0) {

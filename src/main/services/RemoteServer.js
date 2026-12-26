@@ -1,18 +1,15 @@
 /**
  * RemoteServer
- * WebSocket + HTTP server that serves the mobile PWA and bridges
- * Claude Terminal state/events to connected mobile devices.
+ * Serves the phone page to phones on the same Wi-Fi, and lets them in with a
+ * PIN. What they say after that goes to PhoneGuests, like what the phones of
+ * the account say through CloudLink.
  *
- * Auth flow (LAN):
- *  1. User enables Remote in settings → server starts
- *  2. A 4-digit PIN is shown in settings (rotates every 2 min or on demand)
- *  3. Mobile opens http://<ip>:<port>, enters PIN → POST /auth { pin }
- *     → server returns a session token (valid for the server lifetime)
- *  4. Mobile connects WS with ?token=<sessionToken>
- *  5. On reconnect, mobile uses stored session token directly
- *
- * Phones signed in to the user's account come in through CloudLink instead,
- * see handlePhoneMessage() at the bottom of this file.
+ *  1. The user starts the server in the app, which shows a 6-digit PIN
+ *     (rotates every 2 min or on demand)
+ *  2. The phone opens http://<ip>:<port> and trades the PIN for a session
+ *     token: POST /auth { pin }
+ *  3. It connects its WebSocket with ?token=<token>, and again with the same
+ *     token whenever the connection drops
  */
 
 const http = require('http');
@@ -23,15 +20,14 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { app } = require('electron');
 
-const { settingsFile, projectsFile } = require('../utils/paths');
+const { settingsFile } = require('../utils/paths');
 
 const PIN_TTL_MS = 2 * 60 * 1000; // 2 minutes
 const MAX_AUTH_ATTEMPTS = 5;
 const AUTH_LOCKOUT_MS = 60_000; // 1 minute lockout after max attempts
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_POST_BODY = 1024; // 1 KB
-const WS_MAX_PAYLOAD = 5 * 1024 * 1024; // 5 MB
-const MAX_MENTION_FILE_SIZE = 1024 * 1024; // 1 MB
+const WS_MAX_PAYLOAD = 12 * 1024 * 1024; // photos, as through the account's server
 // Long enough not to wake a sleeping phone's radio for nothing, short enough
 // that a half-open socket is reaped before the user notices the UI has frozen.
 const HEARTBEAT_INTERVAL_MS = 25_000;
@@ -41,10 +37,10 @@ const HEARTBEAT_INTERVAL_MS = 25_000;
 const PWA_CSP = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com",
+  "style-src 'self'",
+  "font-src 'self'",
   "img-src 'self' data: blob:",
-  "connect-src 'self' ws: wss: https://fonts.googleapis.com https://fonts.gstatic.com",
+  "connect-src 'self' ws: wss:",
   "worker-src 'self'",
   "manifest-src 'self'",
   "base-uri 'none'",
@@ -74,7 +70,6 @@ const MIME_TYPES = {
 
 let httpServer = null;
 let wss = null;
-let mainWindow = null;
 
 // Current PIN state
 let _pin = null;       // string '0000'–'9999'
@@ -91,33 +86,8 @@ const _clientMeta = new Map(); // Map<sessionToken, { connectedAt, ip, userAgent
 const _authAttempts = new Map(); // Map<ip, { failures, lockoutUntil, lastAttemptAt }>
 const AUTH_ATTEMPT_TTL_MS = 60 * 60 * 1000; // forget idle IPs after 1 hour
 
-// Live time data pushed from renderer
-let _timeData = { todayMs: 0 };
-
-// ─── External Transport Bridge ───────────────────────────────────────────────
-// The account's phones (CloudLink), injected via setExternalTransport()
-// Duck-typed: { connected: boolean, send(data: string): void }
-let _externalTransport = null;
-
-// Cache sessionId → projectId mapping to avoid disk reads on every chat-idle
-const _sessionProjectMap = new Map();
-
-// Cache sessionId → tab name (set by broadcastSessionStarted / broadcastTabRenamed)
-const _sessionTabNames = new Map();
-
-// Buffer of chat events per session — replayed to late-joining clients
-// Each entry is an array of { channel, data } objects
-const _sessionMessageBuffer = new Map();
-// Entries, not packets: consecutive stream deltas are folded together before
-// this applies, so it now measures roughly "messages kept" as intended.
-const MAX_BUFFER_PER_SESSION = 500;
-const BUFFER_CLEANUP_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
-// How long a finished session's transcript stays replayable. A phone that was
-// asleep when the turn ended must still be able to read it on reconnect.
-const BUFFER_RETENTION_MS = 30 * 60 * 1000; // 30 minutes
-// sessionId → when it stopped being active. Absent while it is running.
-const _sessionIdleSince = new Map();
-let _cleanupTimer = null;
+// What a phone says once it is in (PhoneGuests), given by setPhones()
+let phones = null;
 
 // ─── Settings ─────────────────────────────────────────────────────────────────
 
@@ -192,6 +162,21 @@ function _isAllowedOrigin(origin) {
 function _isAllowedHost(host) {
   if (!host) return false;
   return _isAllowedOrigin(`http://${host}`);
+}
+
+/**
+ * Constant-time comparison of two secret strings.
+ * Avoids leaking length/content via early-exit timing.
+ */
+function _secretsMatch(expected, provided) {
+  const a = Buffer.from(String(expected), 'utf8');
+  const b = Buffer.from(String(provided), 'utf8');
+  if (a.length !== b.length) {
+    // Still burn a comparison against a fixed-size buffer to reduce timing signal.
+    crypto.timingSafeEqual(a, a);
+    return false;
+  }
+  return crypto.timingSafeEqual(a, b);
 }
 
 // ─── PIN Management ───────────────────────────────────────────────────────────
@@ -365,6 +350,7 @@ function _handleHttpRequest(req, res) {
   }
 
   fs.readFile(filePath, (err, data) => {
+    if (err && path.extname(filePath)) { res.writeHead(404); res.end('Not found'); return; }
     if (err) {
       // SPA fallback → index.html
       console.debug(`[Remote] Static 404 ${urlPath} → SPA fallback`);
@@ -417,6 +403,7 @@ function _handleWsUpgrade(request, socket, head) {
     const existing = _connectedClients.get(token);
     if (existing) { try { existing.close(); } catch (e) {} }
 
+    const guest = `lan:${token}`;
     _connectedClients.set(token, ws);
     _clientMeta.set(token, {
       connectedAt: Date.now(),
@@ -427,15 +414,20 @@ function _handleWsUpgrade(request, socket, head) {
 
     // Never unregister on behalf of a socket that already replaced us. `close()`
     // above fires asynchronously, so the OLD socket's handler runs AFTER the new
-    // one is in the map: deleting by token alone would drop the live client from
-    // _broadcast() and leave the phone silently connected to nothing.
+    // one is in the map: deleting by token alone would drop the live client and
+    // leave the phone silently connected to nothing.
     const forget = () => {
+      phones?.gone(guest, ws);
       if (_connectedClients.get(token) !== ws) return;
       _connectedClients.delete(token);
       _clientMeta.delete(token);
     };
 
-    ws.on('message', (raw) => _handleClientMessage(ws, token, raw));
+    ws.on('message', (raw) => {
+      let message;
+      try { message = JSON.parse(raw.toString()); } catch (e) { return; }
+      Promise.resolve(phones?.message(guest, message, ws)).catch(err => console.warn('[Remote] Phone message failed:', err.message));
+    });
     ws.on('close', (code) => {
       forget();
       // The token deliberately OUTLIVES the socket. A phone drops its connection
@@ -452,612 +444,18 @@ function _handleWsUpgrade(request, socket, head) {
 
     _startHeartbeat(ws);
 
-    // Send full init (hello + projects + sessions + time)
-    _sendFullInit(ws);
+    Promise.resolve(phones?.connected(guest, ws)).catch(err => console.warn('[Remote] Phone greeting failed:', err.message));
   });
 }
 
-/**
- * Send full init sequence to a client (local WS or external transport proxy).
- * 1. hello (settings: model, effort, accent, language)
- * 2. projects + active sessions + buffered replay (deferred to next tick)
- * 3. time:update snapshot
- * 4. Request fresh time data from renderer
- */
-async function _sendFullInit(ws) {
-  // 1. hello
-  const settings = await _loadSettings();
-  _wsSend(ws, 'hello', {
-    version: '1.0',
-    serverName: 'Claude Terminal',
-    chatModel: settings.chatModel || null,
-    effortLevel: settings.effortLevel || null,
-    accentColor: settings.accentColor || '#d97706',
-    language: settings.language || 'fr',
-  });
-  // 2. projects + sessions (deferred — disk I/O)
-  setImmediate(() => _sendProjectsAndSessions(ws));
-  // Model catalog, deferred for the same reason: resolving it can spawn a CLI
-  // on a cold cache, and `hello` must not wait on that.
-  setImmediate(() => _sendModelCatalog(ws));
-  // 3. time tracking snapshot
-  if (_timeData.todayMs > 0) {
-    _wsSend(ws, 'time:update', { todayMs: _timeData.todayMs });
-  }
-  // 4. Request fresh time data from renderer
-  if (_isMainWindowReady()) {
-    mainWindow.webContents.send('remote:request-time-push');
-  }
-}
-
-/**
- * Push the two-tier model catalog to a connected client.
- *
- * Sent separately from `hello` rather than inlined: on a cold cache resolving
- * it can spawn a CLI, and a mobile client should not wait on that to render.
- * Failure is silent — the PWA keeps its own fallback list.
- */
-async function _sendModelCatalog(ws) {
-  try {
-    const catalog = await require('./ModelCatalogService').getCatalog();
-    _wsSend(ws, 'models:catalog', {
-      primary: catalog.primary,
-      legacy: catalog.legacy,
-    });
-  } catch (err) {
-    console.warn('[Remote] model catalog unavailable:', err?.message || err);
-  }
-}
-
-async function _sendProjectsAndSessions(ws) {
-  try {
-    let projects = [];
-    let folders = [];
-    let rootOrder = [];
-    if (fs.existsSync(projectsFile)) {
-      const raw = await fs.promises.readFile(projectsFile, 'utf8');
-      const data = JSON.parse(raw);
-      projects = (data.projects || []).map(p => ({
-        id: p.id,
-        name: p.name,
-        path: p.path,
-        color: p.color,
-        icon: p.icon,
-        folderId: p.folderId || null,
-      }));
-      folders = (data.folders || []).map(f => ({
-        id: f.id,
-        name: f.name,
-        parentId: f.parentId || null,
-        children: f.children || [],
-        color: f.color,
-        icon: f.icon,
-      }));
-      rootOrder = data.rootOrder || [];
-    }
-
-    // Envoyer les projets + hiérarchie via projects:updated
-    _wsSend(ws, 'projects:updated', { projects, folders, rootOrder });
-
-    // Collect all sessions to replay: active sessions + any with buffered messages
-    const chatService = require('./ChatService');
-    const activeSessions = chatService.getActiveSessions();
-    const activeIds = new Set(activeSessions.map(s => s.sessionId));
-
-    // Build unified session list: active sessions first, then buffered-only sessions
-    const sessionsToSend = [];
-    for (const { sessionId, cwd } of activeSessions) {
-      const project = projects.find(p => p.path && cwd && (
-        cwd.replace(/\\/g, '/').startsWith(p.path.replace(/\\/g, '/'))
-      ));
-      const projectId = project?.id || _sessionProjectMap.get(sessionId) || null;
-      if (projectId) _sessionProjectMap.set(sessionId, projectId);
-      const tabName = _sessionTabNames.get(sessionId) || project?.name || 'Chat';
-      sessionsToSend.push({ sessionId, projectId, tabName });
-    }
-    // Add buffered sessions that are no longer active (completed but still in buffer)
-    for (const sessionId of _sessionMessageBuffer.keys()) {
-      if (!activeIds.has(sessionId)) {
-        const projectId = _sessionProjectMap.get(sessionId) || null;
-        const tabName = _sessionTabNames.get(sessionId) || 'Chat';
-        sessionsToSend.push({ sessionId, projectId, tabName });
-      }
-    }
-
-    let totalBuffered = 0;
-    console.debug(`[Remote] Sending init data — ${projects.length} project(s), ${sessionsToSend.length} session(s) (${activeSessions.length} active, ${sessionsToSend.length - activeSessions.length} buffered)`);
-    // Bracket the burst. Every event below would otherwise make the client
-    // rebuild its whole transcript, so a few hundred of them froze the phone
-    // for seconds on each reconnect. The client draws once, at replay:end.
-    _wsSend(ws, 'replay:start', { sessions: sessionsToSend.length });
-    for (const { sessionId, projectId, tabName } of sessionsToSend) {
-      _wsSend(ws, 'session:started', { sessionId, projectId, tabName });
-
-      // Replay buffered chat events for this session
-      const buffer = _sessionMessageBuffer.get(sessionId);
-      if (buffer && buffer.length > 0) {
-        totalBuffered += buffer.length;
-        for (const { channel, data } of buffer) {
-          _wsSend(ws, channel, data);
-        }
-      }
-    }
-    _wsSend(ws, 'replay:end', {});
-    if (totalBuffered > 0) {
-      console.debug(`[Remote] Replayed ${totalBuffered} buffered chat event(s)`);
-    }
-  } catch (e) {
-    // The client holds rendering between replay:start and replay:end, so a
-    // failure partway through must still release it or the phone stays blank.
-    _wsSend(ws, 'replay:end', {});
-    console.warn(`[Remote] Failed to send init data: ${e.message}`);
-  }
-}
-
-async function _isRegisteredProjectPath(cwd) {
-  try {
-    const raw = await fs.promises.readFile(projectsFile, 'utf8');
-    const data = JSON.parse(raw);
-    const normalized = path.resolve(cwd);
-    return (data.projects || []).some(p => path.resolve(p.path) === normalized);
-  } catch (e) { return false; }
-}
-
-/**
- * Constant-time comparison of two secret strings.
- * Avoids leaking length/content via early-exit timing.
- */
-function _secretsMatch(expected, provided) {
-  const a = Buffer.from(String(expected), 'utf8');
-  const b = Buffer.from(String(provided), 'utf8');
-  if (a.length !== b.length) {
-    // Still burn a comparison against a fixed-size buffer to reduce timing signal.
-    crypto.timingSafeEqual(a, a);
-    return false;
-  }
-  return crypto.timingSafeEqual(a, b);
-}
-
-async function _handleClientMessage(ws, token, raw) {
-  let msg;
-  try { msg = JSON.parse(raw); } catch (e) { return; }
-
-  const { type, data } = msg;
-  if (!type) return;
-  if (type !== 'ping') console.debug(`[Remote] ← ${type}`, data ? JSON.stringify(data).slice(0, 120) : '');
-
-  try {
-    switch (type) {
-      case 'ping':
-        _wsSend(ws, 'pong', {});
-        break;
-
-      case 'chat:send': {
-        const chatService = require('./ChatService');
-        const sessionId = data?.sessionId;
-        if (!sessionId) { _wsSend(ws, 'chat-error', { error: 'Missing sessionId' }); break; }
-        const images = Array.isArray(data.images) ? data.images : [];
-        const mentions = Array.isArray(data.mentions) ? data.mentions : [];
-        const sessionInfo = chatService.getSessionInfo?.(sessionId);
-        const cwd = sessionInfo?.cwd || null;
-        _resolveMentions(mentions, cwd).then(resolvedText => {
-          const fullText = resolvedText ? (data.text || '') + resolvedText : (data.text || '');
-          return chatService.sendMessage(sessionId, fullText, images);
-        }).catch(err => {
-          console.warn(`[Remote] chat:send error: ${err.message}`);
-          _wsSend(ws, 'chat-error', { sessionId, error: err.message });
-        });
-        // Notify renderer so it can display the user message in ChatView
-        if (_isMainWindowReady()) {
-          mainWindow.webContents.send('remote:user-message', {
-            sessionId,
-            text: data.text,
-            images: images.map(img => ({
-              base64: img.base64,
-              mediaType: img.mediaType,
-              dataUrl: `data:${img.mediaType};base64,${img.base64}`,
-              name: 'image',
-            })),
-          });
-        }
-        break;
-      }
-
-      case 'chat:start': {
-        if (_isMainWindowReady()) {
-          const mentions = Array.isArray(data?.mentions) ? data.mentions : [];
-          const cwd = data?.cwd;
-          // Validate cwd against registered projects to prevent path traversal
-          if (cwd && !await _isRegisteredProjectPath(cwd)) {
-            _wsSend(ws, 'chat-error', { sessionId: data?.sessionId, error: 'Invalid project path' });
-            break;
-          }
-          const resumeSessionId = data.resumeSessionId || null;
-          _resolveMentions(mentions, cwd).then(resolvedText => {
-            const prompt = resolvedText ? (data.prompt || '') + resolvedText : (data.prompt || '');
-            mainWindow.webContents.send('remote:open-chat-tab', {
-              cwd,
-              prompt: prompt || null,
-              images: Array.isArray(data.images) ? data.images : [],
-              sessionId: data.sessionId,
-              model: data.model || null,
-              effort: data.effort || null,
-              resumeSessionId,
-            });
-          }).catch(() => {
-            mainWindow.webContents.send('remote:open-chat-tab', {
-              cwd,
-              prompt: data?.prompt || null,
-              images: Array.isArray(data?.images) ? data.images : [],
-              sessionId: data?.sessionId,
-              model: data?.model || null,
-              effort: data?.effort || null,
-              resumeSessionId,
-            });
-          });
-        } else {
-          _wsSend(ws, 'chat-error', { sessionId: data?.sessionId, error: 'App window not available' });
-        }
-        break;
-      }
-
-      case 'chat:interrupt': {
-        const chatService = require('./ChatService');
-        if (data?.sessionId) chatService.interrupt(data.sessionId);
-        break;
-      }
-
-      case 'chat:permission-response': {
-        const chatService = require('./ChatService');
-        const { requestId, result } = data || {};
-        if (!requestId || typeof result?.behavior !== 'string') {
-          console.warn('[Remote] Invalid permission response');
-          break;
-        }
-        // Validate that the requestId exists in pending permissions before resolving
-        if (!chatService.pendingPermissions.has(requestId)) {
-          console.warn(`[Remote] Permission response for unknown requestId: ${requestId}`);
-          break;
-        }
-        chatService.resolvePermission(requestId, result);
-        break;
-      }
-
-      case 'git:status': {
-        const git = require('../utils/git');
-        const cwd = data?.cwd;
-        if (!cwd || !await _isRegisteredProjectPath(cwd)) { _wsSend(ws, 'git:status', { error: 'Invalid project path' }); break; }
-        git.getGitInfoFull(cwd, { skipFetch: true }).then(info => {
-          _wsSend(ws, 'git:status', info);
-        }).catch(err => {
-          _wsSend(ws, 'git:status', { isGitRepo: false, error: err.message });
-        });
-        break;
-      }
-
-      case 'git:pull': {
-        const git = require('../utils/git');
-        const cwd = data?.cwd;
-        if (!cwd || !await _isRegisteredProjectPath(cwd)) { _wsSend(ws, 'git:pull', { success: false, error: 'Invalid project path' }); break; }
-        git.gitPull(cwd).then(result => {
-          _wsSend(ws, 'git:pull', result);
-          git.getGitInfoFull(cwd, { skipFetch: true }).then(info => _wsSend(ws, 'git:status', info)).catch(() => {});
-        }).catch(err => {
-          _wsSend(ws, 'git:pull', { success: false, error: err.message });
-        });
-        break;
-      }
-
-      case 'git:push': {
-        const git = require('../utils/git');
-        const cwd = data?.cwd;
-        if (!cwd || !await _isRegisteredProjectPath(cwd)) { _wsSend(ws, 'git:push', { success: false, error: 'Invalid project path' }); break; }
-        git.gitPush(cwd).then(result => {
-          _wsSend(ws, 'git:push', result);
-          git.getGitInfoFull(cwd, { skipFetch: true }).then(info => _wsSend(ws, 'git:status', info)).catch(() => {});
-        }).catch(err => {
-          _wsSend(ws, 'git:push', { success: false, error: err.message });
-        });
-        break;
-      }
-
-      case 'mention:file-list': {
-        const cwd = await _resolveProjectPath(data?.projectId);
-        if (!cwd) { _wsSend(ws, 'mention:file-list', { files: [] }); break; }
-        _getProjectFiles(cwd).then(files => {
-          _wsSend(ws, 'mention:file-list', { files });
-        }).catch(() => {
-          _wsSend(ws, 'mention:file-list', { files: [] });
-        });
-        break;
-      }
-
-      case 'settings:update': {
-        const chatService = require('./ChatService');
-        const { sessionId, model, effort } = data || {};
-        const ops = [];
-        let anyFailed = false;
-        if (model && sessionId) {
-          ops.push(chatService.setModel(sessionId, model).catch(err => {
-            anyFailed = true;
-            _wsSend(ws, 'chat-error', { sessionId, error: `Model change failed: ${err.message}` });
-          }));
-        }
-        if (effort && sessionId) {
-          ops.push(chatService.setEffort(sessionId, effort).catch(err => {
-            anyFailed = true;
-            _wsSend(ws, 'chat-error', { sessionId, error: `Effort change failed: ${err.message}` });
-          }));
-        }
-        Promise.all(ops).then(() => {
-          if (!anyFailed) _wsSend(ws, 'settings:updated', { sessionId, model, effort });
-        });
-        break;
-      }
-
-      case 'request:init': {
-        // Mobile (cloud or local) is requesting initial state
-        console.debug('[Remote] ← request:init — sending hello + projects + sessions');
-        const settings = await _loadSettings();
-        _wsSend(ws, 'hello', {
-          version: '1.0',
-          serverName: 'Claude Terminal',
-          chatModel: settings.chatModel || null,
-          effortLevel: settings.effortLevel || null,
-          accentColor: settings.accentColor || '#d97706',
-          language: settings.language || 'fr',
-        });
-        setImmediate(() => {
-          _sendProjectsAndSessions(ws);
-          _sendModelCatalog(ws);
-          _wsSend(ws, 'time:update', _timeData);
-          if (_isMainWindowReady()) {
-            mainWindow.webContents.send('remote:request-time-push');
-          }
-        });
-        break;
-      }
-
-      case 'webhook:trigger': {
-        const { workflowId, payload, triggeredAt, secret, headers } = data || {};
-        if (!workflowId || typeof workflowId !== 'string') {
-          console.warn('[Remote] webhook:trigger: missing or invalid workflowId');
-          break;
-        }
-        try {
-          const workflowService = require('./WorkflowService');
-
-          // Load the target workflow and enforce that it is actually a webhook
-          // trigger — otherwise any client could fire ANY workflow by id.
-          const wf = await workflowService.getWorkflow(workflowId);
-          if (!wf) {
-            console.warn(`[Remote] webhook:trigger: workflow not found: ${workflowId}`);
-            _wsSend(ws, 'webhook:result', { workflowId, success: false, error: 'Workflow not found' });
-            break;
-          }
-          if (wf.trigger?.type !== 'webhook') {
-            console.warn(`[Remote] webhook:trigger: workflow ${workflowId} is not a webhook trigger`);
-            _wsSend(ws, 'webhook:result', { workflowId, success: false, error: 'Workflow is not a webhook trigger' });
-            break;
-          }
-
-          // Optional per-workflow secret. When set, the caller must present the
-          // matching value (via payload.secret, an explicit `secret`, or an
-          // x-webhook-secret header). Compared in constant time.
-          //
-          // NOTE: nothing currently WRITES trigger.webhookSecret — neither
-          // serializeToWorkflow() nor any UI field nor WorkflowStorage — so this
-          // check is inert and webhook:trigger is protected only by the session
-          // token of the Wi-Fi server, or the secret address the account gives. Wiring a real secret needs
-          // a UI field plus agreement with the account server on how it is
-          // forwarded; until then, say so out loud rather than looking secured.
-          const expectedSecret = wf.trigger.webhookSecret;
-          if (!expectedSecret) {
-            console.warn(`[Remote] webhook:trigger: no per-workflow secret set for ${workflowId} — relying on session-token auth only`);
-          }
-          if (expectedSecret) {
-            const provided =
-              secret ||
-              (payload && payload.secret) ||
-              (headers && (headers['x-webhook-secret'] || headers['X-Webhook-Secret'])) ||
-              '';
-            if (!_secretsMatch(String(expectedSecret), String(provided))) {
-              console.warn(`[Remote] webhook:trigger: invalid secret for ${workflowId}`);
-              _wsSend(ws, 'webhook:result', { workflowId, success: false, error: 'Invalid webhook secret' });
-              break;
-            }
-          }
-
-          console.log(`[Remote] webhook:trigger workflowId=${workflowId}`);
-          workflowService.trigger(workflowId, {
-            source: 'webhook',
-            triggerData: {
-              source: 'webhook',
-              payload: payload || {},
-              triggeredAt: triggeredAt || new Date().toISOString(),
-            },
-          }).catch(err => {
-            console.error(`[Remote] webhook:trigger failed for ${workflowId}:`, err.message);
-          });
-        } catch (e) {
-          console.warn('[Remote] webhook:trigger: WorkflowService not available:', e.message);
-        }
-        break;
-      }
-
-      case 'sessions:list-past': {
-        const cwd = await _resolveProjectPath(data?.projectId);
-        if (!cwd) { _wsSend(ws, 'sessions:past', { projectId: data?.projectId, sessions: [] }); break; }
-        const { getClaudeSessions } = require('../ipc/claude.ipc');
-        getClaudeSessions(cwd).then(sessions => {
-          _wsSend(ws, 'sessions:past', { projectId: data.projectId, sessions });
-        }).catch(() => {
-          _wsSend(ws, 'sessions:past', { projectId: data.projectId, sessions: [] });
-        });
-        break;
-      }
-
-      default:
-        break;
-    }
-  } catch (err) {
-    console.warn(`[Remote] Error handling ${type}: ${err.message}`);
-  }
-}
-
-// ─── Mention Resolution ──────────────────────────────────────────────────────
-
-async function _resolveMentions(mentions, cwd) {
-  if (!mentions || !mentions.length) return '';
-  const blocks = [];
-
-  for (const mention of mentions) {
-    let content = '';
-    switch (mention.type) {
-      case 'file': {
-        // Only allow relative paths resolved within cwd — no fullPath from remote clients
-        const relativePath = mention.data?.path;
-        if (!relativePath || !cwd) { content = '[No file path]'; break; }
-        const filePath = path.resolve(cwd, relativePath);
-        // Containment check: file must be within the project directory
-        const resolvedCwd = path.resolve(cwd);
-        if (!filePath.startsWith(resolvedCwd + path.sep) && filePath !== resolvedCwd) {
-          content = '[File path outside project directory]';
-          break;
-        }
-        try {
-          const stats = fs.statSync(filePath);
-          if (stats.size > MAX_MENTION_FILE_SIZE) {
-            content = `[File too large: ${(stats.size / 1024 / 1024).toFixed(1)} MB]`;
-            break;
-          }
-          const raw = fs.readFileSync(filePath, 'utf8');
-          const lines = raw.split('\n');
-          const displayPath = relativePath;
-          content = lines.length > 500
-            ? `File: ${displayPath} (first 500/${lines.length} lines)\n\n${lines.slice(0, 500).join('\n')}`
-            : `File: ${displayPath}\n\n${raw}`;
-        } catch (e) {
-          content = `[Error reading file: ${relativePath}]`;
-        }
-        break;
-      }
-
-      case 'git': {
-        if (!cwd) { content = '[No project path]'; break; }
-        try {
-          const git = require('../utils/git');
-          const status = await git.getGitStatusDetailed(cwd);
-          if (!status?.success || !status.files?.length) { content = '[No git changes]'; break; }
-          const diffs = [];
-          for (const file of status.files.slice(0, 15)) {
-            try {
-              const d = await git.getFileDiff(cwd, file.path);
-              if (d) diffs.push(`--- ${file.path} ---\n${d}`);
-            } catch (e) {}
-          }
-          content = diffs.length > 0
-            ? `Git Changes (${status.files.length} files):\n\n${diffs.join('\n\n')}`
-            : `Git Status: ${status.files.length} changed files\n${status.files.map(f => `  ${f.status || '?'} ${f.path}`).join('\n')}`;
-        } catch (e) { content = '[Error fetching git info]'; }
-        break;
-      }
-
-      case 'terminal':
-        // Terminal output can't be resolved in main process (it lives in renderer xterm)
-        // The renderer will inject terminal context via the SDK conversation
-        content = '[Terminal output is available in the active terminal on desktop]';
-        break;
-
-      case 'errors':
-        content = '[Error output is available in the active terminal on desktop]';
-        break;
-
-      case 'todos': {
-        if (!cwd) { content = '[No project path]'; break; }
-        try {
-          const { execFile } = require('child_process');
-          const { promisify } = require('util');
-          const exec = promisify(execFile);
-          const { stdout } = await exec('git', ['grep', '-n', '-E', 'TODO|FIXME|HACK|XXX', '--', '*.js', '*.ts', '*.py', '*.lua', '*.jsx', '*.tsx'], {
-            cwd, timeout: 5000, maxBuffer: 1024 * 1024,
-          });
-          const lines = stdout.split('\n').filter(Boolean).slice(0, 50);
-          content = lines.length > 0
-            ? `TODO Items (${lines.length}):\n\n${lines.join('\n')}`
-            : '[No TODOs found]';
-        } catch (e) {
-          content = '[No TODOs found or error scanning]';
-        }
-        break;
-      }
-
-      default:
-        content = `[Unknown mention: ${mention.type}]`;
-    }
-
-    blocks.push(`\n\n---\n@${mention.type}:\n${content}`);
-  }
-
-  return blocks.join('');
-}
-
-// ─── File Listing Helpers ─────────────────────────────────────────────────────
-
-async function _resolveProjectPath(projectId) {
-  if (!projectId) return null;
-  try {
-    const raw = await fs.promises.readFile(projectsFile, 'utf8');
-    const data = JSON.parse(raw);
-    const proj = (data.projects || []).find(p => p.id === projectId);
-    return proj?.path || null;
-  } catch (e) {}
-  return null;
-}
-
-async function _getProjectFiles(cwd, maxFiles = 500) {
-  const { execFile } = require('child_process');
-  const { promisify } = require('util');
-  const exec = promisify(execFile);
-  const files = [];
-
-  try {
-    // Try git ls-files first (fast, respects .gitignore)
-    const { stdout } = await exec('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
-      cwd,
-      timeout: 5000,
-      maxBuffer: 2 * 1024 * 1024,
-    });
-    const lines = stdout.split('\n').filter(Boolean);
-    for (const line of lines.slice(0, maxFiles)) {
-      files.push({ path: line });
-    }
-  } catch (e) {
-    // Fallback: simple recursive readdir (1 level)
-    try {
-      const entries = fs.readdirSync(cwd, { withFileTypes: true });
-      for (const entry of entries.slice(0, maxFiles)) {
-        if (entry.isFile() && !entry.name.startsWith('.')) {
-          files.push({ path: entry.name });
-        }
-      }
-    } catch (e2) {}
-  }
-  return files;
-}
-
-// ─── Broadcast Helpers ────────────────────────────────────────────────────────
-
-function _isMainWindowReady() {
-  return mainWindow && !mainWindow.isDestroyed();
-}
+// ─── Keepalive ────────────────────────────────────────────────────────────────
 
 /**
  * Protocol-level keepalive for one client socket.
  *
  * The common way a phone dies is not a clean close but a half-open TCP: the NAT
  * entry expires and neither side is told. Without this, `readyState` stays OPEN
- * forever on both ends and every broadcast is written into a black hole. The
+ * forever on both ends and everything said is written into a black hole. The
  * browser answers a protocol ping automatically, so this needs no client code —
  * the app-level `ping`/`pong` pair exists for the opposite direction.
  */
@@ -1091,71 +489,6 @@ function _stopAllHeartbeats() {
   _heartbeatTimers.clear();
 }
 
-function _wsSend(ws, type, data) {
-  if (ws.readyState === 1 /* OPEN */) {
-    try { ws.send(JSON.stringify({ type, data })); } catch (e) {
-      console.warn(`[Remote] Failed to send ${type}: ${e.message}`);
-    }
-  }
-}
-
-function _broadcast(type, data) {
-  // Serialize only if somebody is actually listening. Chat streaming pushes one
-  // broadcast per token, and JSON.stringify of the message payload is not free —
-  // with no remote client connected that cost would be paid for nothing.
-  const hasExternal = !!_externalTransport?.connected;
-  if (!hasExternal && _connectedClients.size === 0) return;
-
-  const msg = JSON.stringify({ type, data });
-  // Local WS clients
-  for (const ws of _connectedClients.values()) {
-    if (ws.readyState === 1) {
-      try { ws.send(msg); } catch (e) {}
-    }
-  }
-  // External transport — forward to the account's phones
-  if (hasExternal) {
-    try { _externalTransport.send(msg); } catch (e) {}
-  }
-}
-
-async function broadcastProjectsUpdate(projects) {
-  const light = (projects || []).map(p => ({
-    id: p.id, name: p.name, path: p.path, color: p.color, icon: p.icon,
-    folderId: p.folderId || null,
-  }));
-  // Read folders + rootOrder from disk for hierarchy
-  let folders = [];
-  let rootOrder = [];
-  try {
-    const raw = await fs.promises.readFile(projectsFile, 'utf8');
-    const data = JSON.parse(raw);
-    folders = (data.folders || []).map(f => ({
-      id: f.id, name: f.name, parentId: f.parentId || null,
-      children: f.children || [], color: f.color, icon: f.icon,
-    }));
-    rootOrder = data.rootOrder || [];
-  } catch (e) {}
-  _broadcast('projects:updated', { projects: light, folders, rootOrder });
-}
-
-function broadcastSessionStarted({ sessionId, projectId, tabName }) {
-  console.debug(`[Remote] → broadcast session:started sessionId=${sessionId} projectId=${projectId} tabName=${tabName}`);
-  if (projectId) _sessionProjectMap.set(sessionId, projectId);
-  if (tabName) _sessionTabNames.set(sessionId, tabName);
-  _broadcast('session:started', { sessionId, projectId, tabName: tabName || 'Chat' });
-}
-
-function broadcastTabRenamed({ sessionId, tabName }) {
-  if (tabName) _sessionTabNames.set(sessionId, tabName);
-  _broadcast('session:tab-renamed', { sessionId, tabName });
-}
-
-function setTimeData({ todayMs }) {
-  _timeData.todayMs = todayMs || 0;
-  _broadcast('time:update', { todayMs: _timeData.todayMs });
-}
-
 // ─── Auto-Start / Stop Logic ──────────────────────────────────────────────────
 
 async function _syncServerState() {
@@ -1164,210 +497,16 @@ async function _syncServerState() {
 
   if (shouldRun && !httpServer) {
     const port = settings.remotePort || 3712;
-    start(mainWindow, port);
+    start(port);
   } else if (!shouldRun && httpServer) {
     stop();
   }
 }
 
-// ─── ChatService Bridge ──────────────────────────────────────────────────────
-// The callback bridges ChatService events (chat-message, chat-idle, etc.)
-// to both local WS clients AND the external transport. It must be installed
-// whenever either the local remote server OR an external transport is active.
-
-let _chatBridgeInstalled = false;
-
-function _ensureChatBridge() {
-  if (_chatBridgeInstalled) return;
-  _chatBridgeInstalled = true;
-  console.debug('[Remote] Installing chat bridge callback');
-
-  const chatService = require('./ChatService');
-  chatService.setRemoteEventCallback((channel, data) => {
-    const relayed = ['chat-message', 'chat-idle', 'chat-done', 'chat-error', 'chat-permission-request', 'chat-permission-resolved', 'chat-user-message', 'session:closed', 'session:tab-renamed'];
-    if (!relayed.includes(channel)) return;
-    if (channel === 'chat-user-message') {
-      console.debug(`[Remote] Bridge received chat-user-message sid=${data?.sessionId} text="${(data?.text || '').slice(0, 50)}"`);
-    }
-
-    let enriched = data;
-    // Enrich chat-idle / chat-permission-request with cached projectId
-    if ((channel === 'chat-idle' || channel === 'chat-permission-request') && data?.sessionId) {
-      const cachedProjectId = _sessionProjectMap.get(data.sessionId);
-      if (cachedProjectId) {
-        enriched = { ...data, projectId: cachedProjectId };
-      }
-    }
-
-    // Buffer chat events per session for late-joining clients
-    const sid = data?.sessionId;
-    if (sid) {
-      const buffered = ['chat-message', 'chat-user-message', 'chat-permission-request', 'chat-permission-resolved', 'chat-idle', 'chat-done'];
-      if (buffered.includes(channel)) {
-        if (!_sessionMessageBuffer.has(sid)) _sessionMessageBuffer.set(sid, []);
-        const buf = _sessionMessageBuffer.get(sid);
-        if (!_mergeStreamDelta(buf, channel, enriched)) {
-          buf.push({ channel, data: enriched });
-        }
-        _trimBuffer(buf);
-        if (channel !== 'chat-message') {
-          console.debug(`[Remote] Buffered ${channel} for session ${sid} (buffer size: ${buf.length})`);
-        }
-      }
-      // Clean up maps only on explicit session close (keep buffer for reconnecting clients)
-      if (channel === 'session:closed') {
-        _sessionMessageBuffer.delete(sid);
-        _sessionProjectMap.delete(sid);
-        _sessionTabNames.delete(sid);
-        _sessionIdleSince.delete(sid);
-      }
-    }
-
-    if (channel !== 'chat-message') {
-      console.debug(`[Remote] → broadcast ${channel} sessionId=${data?.sessionId} clients=${_connectedClients.size}`);
-    }
-    _broadcast(channel, enriched);
-  });
-}
-
-// ─── Replay Buffer Compaction ─────────────────────────────────────────────────
-//
-// Every text fragment the model emits arrives as its own content_block_delta,
-// so a single turn produced several hundred buffer entries and the cap held
-// less than one answer. Consecutive deltas for the same block are folded into
-// one: the client concatenates them either way, so replaying `"hel" + "lo"` as
-// `"hello"` is indistinguishable, and the buffer goes back to measuring
-// conversation rather than packet count.
-
-/** @returns {boolean} true when the entry was folded into the previous one. */
-function _mergeStreamDelta(buf, channel, data) {
-  if (channel !== 'chat-message' || !buf.length) return false;
-  const event = data?.message?.type === 'stream_event' ? data.message.event : null;
-  if (!event || event.type !== 'content_block_delta') return false;
-
-  const prev = buf[buf.length - 1];
-  const prevEvent = prev.channel === 'chat-message' && prev.data?.message?.type === 'stream_event'
-    ? prev.data.message.event
-    : null;
-  if (!prevEvent || prevEvent.type !== 'content_block_delta') return false;
-  if (prevEvent.index !== event.index) return false;
-  if (prevEvent.delta?.type !== event.delta?.type) return false;
-
-  // Rebuild rather than mutate: the same object was already broadcast live and
-  // may still be referenced by the relay's outbound queue.
-  const key = event.delta.type === 'text_delta' ? 'text' : 'partial_json';
-  if (typeof event.delta[key] !== 'string' || typeof prevEvent.delta[key] !== 'string') return false;
-  buf[buf.length - 1] = {
-    channel,
-    data: {
-      ...prev.data,
-      message: {
-        ...prev.data.message,
-        event: {
-          ...prevEvent,
-          delta: { ...prevEvent.delta, [key]: prevEvent.delta[key] + event.delta[key] },
-        },
-      },
-    },
-  };
-  return true;
-}
-
-/** Does replaying from this entry give the client a coherent starting point? */
-function _isTurnBoundary(entry) {
-  if (entry.channel === 'chat-user-message' || entry.channel === 'chat-idle') return true;
-  const event = entry.data?.message?.type === 'stream_event' ? entry.data.message.event : null;
-  return event?.type === 'message_start';
-}
-
-/**
- * Drop the oldest entries, but only as far as a turn boundary.
- *
- * Cutting at an arbitrary offset left the replay starting mid-message, where
- * the client has no message_start to reset its block state against: tool blocks
- * could not be matched to their results and rendered as empty cards.
- */
-function _trimBuffer(buf) {
-  if (buf.length <= MAX_BUFFER_PER_SESSION) return;
-  const target = buf.length - MAX_BUFFER_PER_SESSION;
-  let cut = target;
-  while (cut < buf.length && !_isTurnBoundary(buf[cut])) cut++;
-  // No boundary ahead — the whole tail is one enormous turn. Take the plain cut
-  // rather than throw the entire history away.
-  buf.splice(0, cut < buf.length ? cut : target);
-}
-
-function _teardownChatBridge() {
-  if (!_chatBridgeInstalled) return;
-  // Only remove if neither local server nor external transport are registered
-  if (httpServer || _externalTransport) return;
-  _chatBridgeInstalled = false;
-  try {
-    const chatService = require('./ChatService');
-    chatService.setRemoteEventCallback(null);
-  } catch (e) {}
-}
-
-// ─── Stale Buffer Cleanup ─────────────────────────────────────────────────────
-
-/**
- * Age out buffers for sessions that are no longer running.
- *
- * This used to delete them the moment a session left getActiveSessions(),
- * contradicting the "keep buffer for reconnecting clients" intent above: a
- * conversation that had merely finished vanished from the phone at the next
- * tick, taking its whole transcript with it. Sessions now get a grace period,
- * and an explicit session:closed still drops them immediately.
- */
-function _cleanupStaleBuffers() {
-  try {
-    const chatService = require('./ChatService');
-    const activeSessions = chatService.getActiveSessions();
-    const activeIds = new Set(activeSessions.map(s => s.sessionId));
-    const now = Date.now();
-    let cleaned = 0;
-
-    const forget = (sid) => {
-      _sessionMessageBuffer.delete(sid);
-      _sessionProjectMap.delete(sid);
-      _sessionTabNames.delete(sid);
-      _sessionIdleSince.delete(sid);
-      cleaned++;
-    };
-
-    const known = new Set([..._sessionMessageBuffer.keys(), ..._sessionProjectMap.keys()]);
-    for (const sid of known) {
-      if (activeIds.has(sid)) { _sessionIdleSince.delete(sid); continue; }
-      const since = _sessionIdleSince.get(sid);
-      if (since === undefined) { _sessionIdleSince.set(sid, now); continue; }
-      if (now - since >= BUFFER_RETENTION_MS) forget(sid);
-    }
-    if (cleaned > 0) {
-      console.debug(`[Remote] Cleaned ${cleaned} stale session buffer(s)`);
-    }
-  } catch (e) {
-    // ChatService not available yet, skip
-  }
-}
-
-function _startCleanupTimer() {
-  if (_cleanupTimer) return;
-  _cleanupTimer = setInterval(_cleanupStaleBuffers, BUFFER_CLEANUP_INTERVAL_MS);
-  _cleanupTimer.unref?.(); // Don't prevent process exit
-}
-
-function _stopCleanupTimer() {
-  if (_cleanupTimer) {
-    clearInterval(_cleanupTimer);
-    _cleanupTimer = null;
-  }
-}
-
 // ─── Lifecycle ────────────────────────────────────────────────────────────────
 
-function start(win, port = 3712) {
+function start(port = 3712) {
   if (httpServer) return;
-  mainWindow = win;
 
   httpServer = http.createServer(_handleHttpRequest);
   wss = new WebSocketServer({
@@ -1388,12 +527,8 @@ function start(win, port = 3712) {
 
   httpServer.on('error', (e) => {
     console.error(`[Remote] Server error: ${e.message}`);
-    stop(); // Full cleanup including wss, callback, clients
+    stop();
   });
-
-  // Bridge ChatService events → connected WS clients + external transport
-  _ensureChatBridge();
-  _startCleanupTimer();
 }
 
 async function stop() {
@@ -1414,95 +549,11 @@ async function stop() {
     await new Promise(resolve => { const s = httpServer; httpServer = null; s.close(resolve); });
   }
 
-  // Only clear shared caches if no external transport is registered
-  if (!_externalTransport) {
-    _sessionProjectMap.clear();
-    _sessionMessageBuffer.clear();
-    _sessionTabNames.clear();
-    _sessionIdleSince.clear();
-  }
-
-  // Only remove chat bridge if external transport is also disconnected
-  _teardownChatBridge();
-
-  // Stop cleanup timer only if external transport is also disconnected
-  if (!_externalTransport) {
-    _stopCleanupTimer();
-  }
-
   console.debug('[Remote] Server stopped');
 }
 
-function setMainWindow(win) {
-  mainWindow = win;
-  // No auto-start — user must explicitly start the server or connect cloud
-}
-
-// ─── External Transport API ──────────────────────────────────────────────────
-
-/**
- * Inject an external transport for bridging messages beyond local Wi-Fi.
- * The transport must implement: { connected: boolean, send(data: string): void }
- * @param {{ connected: boolean, send: (data: string) => void } | null} transport
- */
-function setExternalTransport(transport) {
-  _externalTransport = transport;
-  if (transport) {
-    // Ensure chat bridge is active so events flow to external transport
-    // even if the local WS remote server isn't started
-    _ensureChatBridge();
-    _startCleanupTimer();
-  } else {
-    // Teardown bridge and cleanup timer if local server also inactive
-    _teardownChatBridge();
-    if (!httpServer) _stopCleanupTimer();
-  }
-}
-
-// ─── Phones of the account ───────────────────────────────────────────────────
-//
-// A phone signed in to the user's account reaches this computer through
-// CloudLink, which only hands over what opened with the account key. Holding
-// that key is the proof, so there is no PIN on this path.
-//
-// The list is an allowlist all the same: a handler added to the switch in
-// _handleClientMessage stays out of reach from outside the local network until
-// someone adds it here.
-const ACCOUNT_PHONE_TYPES = new Set([
-  'ping',
-  'request:init',
-  'git:status',
-  'git:pull',
-  'git:push',
-  'mention:file-list',
-  'sessions:list-past',
-  'chat:send',
-  'chat:start',
-  'chat:interrupt',
-  'chat:permission-response',
-  'settings:update',
-]);
-
-/**
- * @param {string} phoneId
- * @param {{ type: string, data?: object }} message
- * @param {{ readyState: number, send: Function }} reply answers that phone alone
- */
-function handlePhoneMessage(phoneId, message, reply) {
-  if (!ACCOUNT_PHONE_TYPES.has(message?.type)) {
-    console.debug(`[Remote] Ignored "${message?.type}" from an account phone`);
-    return;
-  }
-  return _handleClientMessage(reply, `account:${phoneId}`, Buffer.from(JSON.stringify({ type: message.type, data: message.data })));
-}
-
-/** A phone of the account just connected: send it everything. */
-function greetPhone(reply) { return _sendFullInit(reply); }
-
-/** Start a workflow from its webhook address. Refuses any workflow without a webhook trigger. */
-function triggerWebhook(workflowId, payload) {
-  return _handleClientMessage({ readyState: 3, send() {} }, 'webhook', Buffer.from(JSON.stringify({ type: 'webhook:trigger', data: { workflowId, payload } })));
-}
+/** @param {object} guests what `createPhoneGuests` returns */
+function setPhones(guests) { phones = guests; }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
@@ -1554,19 +605,11 @@ function disconnectClient(clientId) {
 module.exports = {
   start,
   stop,
-  setMainWindow,
+  setPhones,
   getPin,
   generatePin,
   getServerInfo,
   getConnectedClients,
   disconnectClient,
-  broadcastProjectsUpdate,
-  broadcastSessionStarted,
-  broadcastTabRenamed,
-  setTimeData,
-  setExternalTransport,
-  handlePhoneMessage,
-  greetPhone,
-  triggerWebhook,
   _syncServerState,
 };

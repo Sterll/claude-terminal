@@ -2920,6 +2920,7 @@ module.exports = {
   getProjectStats,
   getBranches,
   getCurrentBranch,
+  getAheadBehind,
   checkoutBranch,
   createBranch,
   deleteBranch,

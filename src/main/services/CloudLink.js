@@ -20,35 +20,39 @@ const { createBox } = require('../../shared/cloud-crypto');
 const RETRY_MS = [1000, 2000, 5000, 15_000, 30_000, 60_000];
 const HEARTBEAT_MS = 30_000;
 const MAX_FRAME = 12 * 1024 * 1024;
-const MAX_PEER = MAX_FRAME - 64 * 1024; // the server closes the socket on a larger one
+const MAX_SEALED = MAX_FRAME - 64 * 1024; // the server closes the socket on a larger one
 const PEER = 'p:'; // what tells a computer's frame from a phone's
 
 /**
  * @param {object} handlers
  * @param {(phoneId: string, message: object, reply: { readyState: number, send: Function }) => void} handlers.onMessage
  * @param {(phoneId: string, reply: object) => void} handlers.onPhone a phone opened a session
+ * @param {(phoneId: string) => void} [handlers.onPhoneGone]
  * @param {() => void} handlers.onSync
  * @param {(workflowId: string, payload: any) => void} handlers.onHook
  * @param {(state: { online: boolean, devices: object[] }) => void} handlers.onState
  * @param {(reason: 'signed-out'|'plan') => void} handlers.onRefused
  * @param {(from: string, payload: object) => void} [handlers.onPeer] opened with the key only computers have
  */
-function createCloudLink({ onMessage, onPhone, onSync, onHook, onState, onRefused, onPeer = () => {} }) {
+function createCloudLink({ onMessage, onPhone, onPhoneGone = () => {}, onSync, onHook, onState, onRefused, onPeer = () => {} }) {
   let target = null; // { url, token, box, peers }
   let ws = null, retry = null, heartbeat = null, attempts = 0, alive = false;
   let self = null, online = false, devices = [];
   let epoch = '', sent = 0;
   const sessions = new Map(); // phone id -> { sid, last }
 
-  const phones = () => devices.filter(device => device.kind === 'phone');
   const announce = () => onState({ online, devices });
 
-  function transmit(payload, to) {
+  /** @returns {boolean} false when offline. Throws `too-large` rather than lose the connection over it. */
+  function post(to, data) {
     if (!online || ws?.readyState !== WebSocket.OPEN) return false;
-    ws.send(JSON.stringify({ t: 'msg', ...(to ? { to } : {}), data: target.box.seal(payload, `${self}>${to || '*'}`) }));
+    if (data.length > MAX_SEALED) throw Object.assign(new Error('Too large to send'), { code: 'too-large' });
+    ws.send(JSON.stringify({ t: 'msg', to, data }));
     return true;
   }
-  /** What RemoteServer writes to, as if it were the phone's own socket. */
+  const transmit = (payload, to) => online && post(to, target.box.seal(payload, `${self}>${to}`));
+  function hangUp(ids = [...sessions.keys()]) { for (const id of ids) if (sessions.delete(id)) onPhoneGone(id); }
+  /** What PhoneGuests writes to, as if it were the phone's own socket. */
   const replyTo = phoneId => ({
     get readyState() { return online && sessions.has(phoneId) ? 1 : 3; },
     send(text) { transmit({ epoch, n: ++sent, m: JSON.parse(text) }, phoneId); },
@@ -93,12 +97,12 @@ function createCloudLink({ onMessage, onPhone, onSync, onHook, onState, onRefuse
       try { frame = JSON.parse(raw.toString()); } catch { return; }
       if (frame.t === 'ready') {
         self = frame.deviceId; online = true; attempts = 0;
-        epoch = crypto.randomBytes(12).toString('base64url'); sent = 0; sessions.clear();
+        epoch = crypto.randomBytes(12).toString('base64url'); sent = 0; hangUp();
         announce();
         onSync(); // whatever happened while away
       } else if (frame.t === 'online') {
         devices = Array.isArray(frame.devices) ? frame.devices.filter(device => device.id !== self) : [];
-        for (const id of sessions.keys()) if (!devices.some(device => device.id === id)) sessions.delete(id);
+        hangUp([...sessions.keys()].filter(id => !devices.some(device => device.id === id)));
         announce();
       } else if (frame.t === 'sync') onSync();
       else if (frame.t === 'msg') receive(frame);
@@ -108,7 +112,7 @@ function createCloudLink({ onMessage, onPhone, onSync, onHook, onState, onRefuse
     mine.on('close', code => {
       if (ws !== mine) return;
       clearInterval(heartbeat);
-      ws = null; online = false; devices = []; sessions.clear();
+      ws = null; online = false; devices = []; hangUp();
       announce();
       if (code === 4401 || code === 4402) { target = null; onRefused(code === 4401 ? 'signed-out' : 'plan'); return; }
       if (!target) return;
@@ -131,20 +135,11 @@ function createCloudLink({ onMessage, onPhone, onSync, onHook, onState, onRefuse
     stop() {
       target = null;
       clearTimeout(retry); clearInterval(heartbeat);
-      const old = ws; ws = null; online = false; devices = []; sessions.clear();
+      const old = ws; ws = null; online = false; devices = []; hangUp();
       if (old) { old.removeAllListeners(); old.on('error', () => {}); old.close(); }
     },
-    /** For RemoteServer: only worth calling when a phone is listening. */
-    get connected() { return online && sessions.size > 0 && phones().length > 0; },
-    send(text) { return transmit({ epoch, n: ++sent, m: JSON.parse(text) }); },
-    /** @returns {boolean} false when offline. Throws `too-large` rather than lose the connection over it. */
-    sendPeer(to, payload) {
-      if (!online || ws?.readyState !== WebSocket.OPEN) return false;
-      const data = PEER + target.peers.seal(payload, `${self}>${to}`);
-      if (data.length > MAX_PEER) throw Object.assign(new Error('Too large to send to the other computer'), { code: 'too-large' });
-      ws.send(JSON.stringify({ t: 'msg', to, data }));
-      return true;
-    },
+    /** To another computer. As `post`. */
+    sendPeer: (to, payload) => online && post(to, PEER + target.peers.seal(payload, `${self}>${to}`)),
     state: () => ({ online, devices }),
   };
 }

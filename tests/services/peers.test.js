@@ -128,12 +128,11 @@ describe('the other computers', () => {
 });
 
 describe('a driven computer', () => {
-  let host, account, pushed, done, terminals, chatView;
+  let host, pushed, done, terminals, chatView;
   beforeEach(async () => {
     jest.resetModules();
     pushed = []; done = [];
     window.electron_api = {
-      cloud: { getState: async () => ({ ok: true, result: { phase: 'ready', drivable: false } }), onChanged: fn => { account = fn; } },
       peer: { onCommand() {}, pushTabs: tabs => pushed.push(tabs), commandDone: answer => done.push(answer) },
     };
     terminals = require('../../src/renderer/state/terminals.state');
@@ -144,14 +143,17 @@ describe('a driven computer', () => {
     await host.init();
   });
 
-  test('says nothing until it is allowed, then only its chat conversations', () => {
-    expect(pushed).toEqual([]);
-    account({ phase: 'ready', drivable: true });
+  test('its chat conversations, with what was said last, and nothing when nothing changed', async () => {
     expect(pushed).toHaveLength(1);
-    expect(pushed[0].map(tab => tab.tabId)).toEqual([terminals.getTerminal('chat-1').tabId]);
-    expect(pushed[0][0]).toMatchObject({ name: 'Fix', projectName: 'Site', choices: { mode: 'default' } });
-    account({ phase: 'ready', drivable: true });
-    expect(pushed).toHaveLength(1);
+    expect(pushed[0].map(tab => tab.tabId)).toEqual(['tab_1']);
+    expect(pushed[0][0]).toMatchObject({ name: 'Fix', projectName: 'Site', choices: { mode: 'default' }, last: null });
+    terminals.seedChatMessages('chat-1', [{ role: 'user', content: 'x' }, { role: 'assistant', content: '**Done**, see `a.js`\n```js\ncode\n```' }], 5);
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(pushed.at(-1)[0].last).toEqual({ role: 'assistant', text: 'Done, see a.js', at: 5 });
+    const count = pushed.length;
+    terminals.updateTerminal('chat-1', { status: 'ready' });
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(pushed).toHaveLength(count);
   });
 
   test('a message goes in through the tab', async () => {

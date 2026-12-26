@@ -1236,7 +1236,7 @@ class TerminalManager extends BaseComponent {
     if (!termData) return;
     if (!custom && termData.nameCustom) return;
     // PTY title scraping re-emits the same name continuously; a no-op rename
-    // is not worth a remote broadcast and a session save. A custom rename
+    // is not worth a session save. A custom rename
     // still passes so an unchanged name can acquire the lock.
     if (!custom && termData.name === name) return;
 
@@ -1244,9 +1244,6 @@ class TerminalManager extends BaseComponent {
 
     if (termData.claudeSessionId && name) {
       await this._setSessionCustomName(termData.claudeSessionId, name, { custom });
-      if (this._api.remote?.notifyTabRenamed) {
-        this._api.remote.notifyTabRenamed({ sessionId: termData.claudeSessionId, tabName: name });
-      }
     }
 
     const tab = document.querySelector(`.terminal-tab[data-id="${id}"]`);

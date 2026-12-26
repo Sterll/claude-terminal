@@ -681,10 +681,6 @@ class ChatService {
    * Subscribe to every chat event this service dispatches, as raw
    * `(channel, data)` pairs — the same stream the renderer window receives.
    *
-   * Replaces the original single-callback slot, which could only ever have one
-   * owner: RemoteServer claimed it for the mobile PWA, so mirroring a session
-   * to claude.ai as well would have silently unhooked the phone.
-   *
    * @param {Function} fn - (channel, data) => void
    * @returns {Function} unsubscribe
    */
@@ -693,19 +689,6 @@ class ChatService {
     if (!this._eventListeners) this._eventListeners = new Set();
     this._eventListeners.add(fn);
     return () => this._eventListeners?.delete(fn);
-  }
-
-  /**
-   * Compatibility shim for the original single-slot API: registers `fn` as a
-   * listener and drops whichever one this setter installed before, so repeated
-   * calls keep behaving as a slot rather than stacking up.
-   */
-  setRemoteEventCallback(fn) {
-    if (this._remoteEventUnsubscribe) {
-      this._remoteEventUnsubscribe();
-      this._remoteEventUnsubscribe = null;
-    }
-    if (fn) this._remoteEventUnsubscribe = this.addEventListener(fn);
   }
 
   /**
@@ -997,7 +980,7 @@ class ChatService {
       // Relay initial user message to remote clients. The uuid travels with it:
       // it is the transcript identity of this prompt, and the claude.ai mirror
       // needs it to recognise its own write when the relay echoes it back.
-      this._emitEvent('chat-user-message', { sessionId, text: prompt, images: images.length, uuid: userMessageUuid || null });
+      this._emitEvent('chat-user-message', { sessionId, text: prompt, images: images.length, documents: documents?.length || 0, uuid: userMessageUuid || null });
     }
 
     try {
@@ -1326,7 +1309,7 @@ class ChatService {
       session.pilotTurns?.pushed(text);
       // Relay user message to remote clients so mobile sees it. See startSession
       // for why the uuid rides along.
-      this._emitEvent('chat-user-message', { sessionId, text, images: images.length, uuid: userMessageUuid || null });
+      this._emitEvent('chat-user-message', { sessionId, text, images: images.length, documents: documents?.length || 0, uuid: userMessageUuid || null });
       // Fire chat_message trigger for user prompts
       if (typeof text === 'string' && text.trim()) {
         this._emitMessage('user', text, sessionId);

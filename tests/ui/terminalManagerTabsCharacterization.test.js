@@ -186,25 +186,6 @@ describe('TerminalManager tabs (characterization)', () => {
       expect(state.getTerminal('t1').nameCustom).toBe(true);
     });
 
-    it('drops a no-op auto rename rather than re-broadcasting it', async () => {
-      // PTY title scraping re-emits the same name continuously.
-      seedTab('t1', { name: 'Same', claudeSessionId: 'sess-1' });
-
-      await manager.updateTerminalTabName('t1', 'Same');
-
-      expect(calls.some(c => c.namespace === 'remote' && c.method === 'notifyTabRenamed')).toBe(false);
-    });
-
-    it('broadcasts a rename that does change the name', async () => {
-      seedTab('t1', { name: 'Before', claudeSessionId: 'sess-1' });
-
-      await manager.updateTerminalTabName('t1', 'After');
-
-      const notified = calls.filter(c => c.namespace === 'remote' && c.method === 'notifyTabRenamed');
-      expect(notified).toHaveLength(1);
-      expect(notified[0].args[0]).toEqual({ sessionId: 'sess-1', tabName: 'After' });
-    });
-
     it('keeps the persisted session name locked too', async () => {
       // The second layer: even reaching _setSessionCustomName directly, an auto
       // rename must not clobber a custom entry.

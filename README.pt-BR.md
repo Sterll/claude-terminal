@@ -415,7 +415,7 @@ npm install
 - **Criptografia de ponta a ponta**: seus dispositivos têm a chave, o servidor guarda e repassa o que não consegue ler. Uma chave de recuperação abre a conta se você perder todos
 - **Sincronização** de projetos, configurações, skills, agentes, `CLAUDE.md`, conhecimento, workspaces, pacotes de contexto, prompts, servidores MCP e tempo, item por item: duas edições em dois computadores não se chocam. O que uma sincronização substituiu ou excluiu pode ser restaurado por 30 dias
 - O que pertence a uma máquina fica nela: caminhos de pastas, shell, portas, hooks, permissões, contas do Claude, segredos de bancos de dados, variáveis e cabeçalhos MCP. Um projeto de outro computador espera até você cloná-lo ou escolher a pasta
-- **Seu celular de qualquer lugar**: acompanhe suas sessões, responda e aprove. Um dispositivo removido é desconectado na hora
+- **Seu celular de qualquer lugar**: leia e conduza suas conversas, aprove ou recuse dizendo por quê, responda às perguntas, envie fotos e PDFs, retome uma conversa antiga, revise e faça commit das alterações. Notificações quando o Claude espera por você e você está longe. Um dispositivo removido é desconectado na hora
 - **Webhooks de workflow**: cada conta tem seu próprio endereço
 
 ### Projetos remotos SSH

@@ -413,7 +413,7 @@ npm install
 - **Cifrado de extremo a extremo**: tus dispositivos tienen la clave, el servidor guarda y transmite lo que no puede leer. Una clave de recuperación abre la cuenta si los pierdes todos
 - **Sincronización** de proyectos, ajustes, skills, agentes, `CLAUDE.md`, conocimientos, workspaces, paquetes de contexto, prompts, servidores MCP y tiempo, elemento por elemento: dos cambios en dos ordenadores no chocan. Lo que una sincronización sustituyó o eliminó se puede restaurar durante 30 días
 - Lo que pertenece a una máquina se queda en ella: rutas de carpetas, shell, puertos, hooks, permisos, cuentas de Claude, secretos de bases de datos, variables y cabeceras MCP. Un proyecto de otro ordenador espera a que lo clones o elijas su carpeta
-- **Tu teléfono desde cualquier lugar**: sigue tus sesiones, responde y aprueba. Un dispositivo retirado queda desconectado al instante
+- **Tu teléfono desde cualquier lugar**: lee y dirige tus conversaciones, aprueba o rechaza explicando por qué, responde a las preguntas, envía fotos y PDF, retoma una conversación antigua, revisa y confirma los cambios. Notificaciones cuando Claude te espera y no estás delante. Un dispositivo retirado queda desconectado al instante
 - **Webhooks de workflow**: cada cuenta tiene su propia dirección
 
 ### Proyectos remotos SSH

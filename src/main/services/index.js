@@ -36,7 +36,6 @@ function initializeServices(mainWindow) {
   chatService.setMainWindow(mainWindow);
   hookEventServer.setMainWindow(mainWindow);
   minecraftService.setMainWindow(mainWindow);
-  remoteServer.setMainWindow(mainWindow); // auto-starts if remoteEnabled
 
   // Workflow service: inject deps + init scheduler
   workflowService.setMainWindow(mainWindow);

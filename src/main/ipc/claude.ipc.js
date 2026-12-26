@@ -639,6 +639,7 @@ function collectLineMessages(obj) {
     let text = '';
     let typed = null;
     const images = [];
+    let documents = 0;
     const content = obj.message.content;
     if (typeof content === 'string') {
       text = content;
@@ -657,7 +658,7 @@ function collectLineMessages(obj) {
             base64: block.source.data,
             mediaType: block.source.media_type || 'image/png'
           });
-        }
+        } else if (block.type === 'document') documents++;
       }
     }
     // A slash command reaches the transcript as its parse, and its output as
@@ -670,6 +671,7 @@ function collectLineMessages(obj) {
       const msg = { role: 'user', text: parsed.text || '' };
       if (typed !== null) msg.typedText = interpretUserText(typed).text || '';
       if (images.length > 0) msg.images = images;
+      if (documents) msg.documents = documents;
       // Carried so a fork can name the turn it discards (resumeDropsTurn)
       if (obj.uuid) msg.uuid = obj.uuid;
       // The CLI's "[Request interrupted by user…]" line, written when the app

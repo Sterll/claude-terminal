@@ -412,14 +412,13 @@ module.exports = [
     languageOptions: { sourceType: 'module', globals: { ...BROWSER_GLOBALS, self: 'readonly' } },
   },
 
-  // remote-ui is a plain browser PWA served over HTTP, not a bundled module:
-  // no CommonJS, and no preload bridge to reach for either. `t` and `i18n` come
-  // from i18n.js and `AccountLink` from link.js, loaded as their own <script>s
-  // before app.js, so they are globals here rather than imports.
+  // remote-ui is a page served over HTTP as native ES modules: no CommonJS,
+  // and no preload bridge to reach for either. `vendor/` is generated.
+  { ignores: ['remote-ui/vendor/**'] },
   {
     files: ['remote-ui/**/*.js'],
     languageOptions: {
-      sourceType: 'script',
+      sourceType: 'module',
       globals: {
         ...BROWSER_GLOBALS,
         require: 'off',
@@ -427,9 +426,12 @@ module.exports = [
         exports: 'off',
         __dirname: 'off',
         process: 'off',
-        t: 'readonly',
-        i18n: 'readonly',
-        AccountLink: 'readonly',
+        matchMedia: 'readonly',
+        history: 'readonly',
+        addEventListener: 'readonly',
+        removeEventListener: 'readonly',
+        ResizeObserver: 'readonly',
+        createImageBitmap: 'readonly',
         CompressionStream: 'readonly',
         DecompressionStream: 'readonly',
       },
@@ -437,17 +439,11 @@ module.exports = [
     rules: { 'no-restricted-syntax': 'off' },
   },
 
-  // i18n.js and link.js are where those globals are declared, so they are the files in
-  // remote-ui that legitimately shadow them.
-  {
-    files: ['remote-ui/i18n.js', 'remote-ui/link.js'],
-    rules: { 'no-redeclare': ['error', { builtinGlobals: false }] },
-  },
-
   // The service worker has its own global scope.
   {
     files: ['remote-ui/sw.js'],
     languageOptions: {
+      sourceType: 'script',
       globals: {
         ...BROWSER_GLOBALS,
         self: 'readonly',

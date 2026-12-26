@@ -14,8 +14,8 @@ const { loadConfig } = require('../dist/config');
 const { createCloudAccount, normalizeServer } = require('../../src/main/services/CloudAccountService');
 const { createCloudLink } = require('../../src/main/services/CloudLink');
 const { createBox } = require('../../src/shared/cloud-crypto');
-// A classic script, as the phone loads it.
-const AccountLink = new Function(`${fs.readFileSync(path.join(__dirname, '../../remote-ui/link.js'), 'utf8')}\nreturn AccountLink;`)();
+// The phone's own module. Alone, it needs nothing else of the page.
+const AccountLink = new Function(`${fs.readFileSync(path.join(__dirname, '../../remote-ui/js/link.js'), 'utf8').replace('export const AccountLink', 'const AccountLink')}\nreturn AccountLink;`)();
 
 const PASSWORD = 'correct horse battery';
 let server, base, root, stops;
@@ -34,10 +34,11 @@ const until = async (check, what = 'nothing came') => {
 
 /** A computer running the app. `browser` stands for what the user does on the page that opens. */
 function computer(name, { mode = 'create', email = 'a@example.com', password = PASSWORD, keychain = new Map(), cut = false } = {}) {
-  const pc = { keychain, received: [], phones: [], opened: [], synced: 0, syncing: null, states: [] };
+  const pc = { keychain, received: [], phones: [], gone: [], opened: [], synced: 0, syncing: null, states: [] };
   pc.link = createCloudLink({
     onMessage: (phone, message, reply) => { pc.received.push(message); reply.send(JSON.stringify({ type: 'pong', data: message.data })); },
-    onPhone: (phone, reply) => { pc.phones.push(phone); reply.send(JSON.stringify({ type: 'hello', data: { pc: name } })); },
+    onPhone: (phone, reply) => { pc.phones.push(phone); pc.line = reply; reply.send(JSON.stringify({ type: 'hello', data: { pc: name } })); },
+    onPhoneGone: phone => pc.gone.push(phone),
     onSync: () => { pc.synced++; }, onHook: (id, payload) => { pc.hook = { id, payload }; },
     onState: () => pc.account.changed(), onRefused: reason => { pc.refused = reason; pc.account.refused(reason); },
   });
@@ -180,8 +181,7 @@ test('a phone drives the computer, and the server reads none of it', async () =>
   await until(() => pc.received.length === 3);
   assert.equal(pc.received[0].data.text, long); assert.deepEqual(pc.received.slice(1).map(m => m.data.n), [1, 2]);
   await until(() => mobile.messages.length === 4);
-  assert.ok(pc.link.connected);
-  pc.link.send(JSON.stringify({ type: 'chat-idle', data: { big: long } }));
+  pc.line.send(JSON.stringify({ type: 'chat-idle', data: { big: long } }));
   assert.equal((await mobile.heard('chat-idle')).data.big, long);
 });
 
@@ -237,6 +237,15 @@ test('the phone follows a computer that goes away and comes back, and can change
   await until(() => mobile.opened === 3);
   mobile.say('ping', { to: 'mac' }); await until(() => mac.received.length === 1);
   assert.equal(pc.received.length, 1);
+
+  // The one in use goes away: the phone waits for it, the other one being on.
+  mac.link.stop();
+  await until(() => mobile.current === null); assert.equal(mobile.computers.length, 1); assert.equal(mobile.socket.readyState, 0);
+  mac.link.start({ url: base, token: mac.keychain.get('token'), key: mac.syncing.key });
+  await until(() => mobile.opened === 4); assert.equal(mobile.current, mac.account.state().deviceId);
+  mac.link.stop(); await until(() => mobile.current === null);
+  mobile.socket.choose(pc.account.state().deviceId);
+  await until(() => mobile.opened === 5); mobile.say('ping', { to: 'pc' }); await until(() => pc.received.length === 2);
 });
 
 test('removing a phone cuts it off at once', async () => {
@@ -247,7 +256,7 @@ test('removing a phone cuts it off at once', async () => {
   assert.deepEqual(devices.filter(d => d.kind === 'phone').map(d => d.name), ['Pixel 9']);
   await pc.account.removeDevice(devices.find(d => d.kind === 'phone').id);
   await until(() => mobile.closed === 4401);
-  await until(() => !pc.link.connected);
+  await until(() => pc.gone.length === 1, 'the computer still counts it'); assert.equal(pc.line.readyState, 3);
 });
 
 test('a phone never gets the key of what is synced', async () => {

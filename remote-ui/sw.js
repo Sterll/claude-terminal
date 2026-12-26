@@ -1,89 +1,45 @@
 /**
- * Claude Terminal Remote — Service Worker
- * PWA with network-first strategy for automatic cache-busting on deploy.
+ * Keeps a copy of the page for when the network is slow or away, and shows
+ * the notifications the computer sends (js/push.js).
  */
+const CACHE = 'ct-phone-1';
+const SLOW_MS = 3000;
 
-const CACHE_NAME = 'ct-remote-v13';
-// '/' and '/index.html' are distinct cache entries and the fetch handler can be
-// asked for either, so both are precached. Without the icons a cold offline
-// start rendered the shell with broken images.
-const STATIC_ASSETS = [
-  '/', '/index.html', '/app.js', '/link.js', '/i18n.js', '/style.css', '/manifest.json',
-  '/icon-192.png', '/icon.png',
-];
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
-  );
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/', '/app.css', '/js/main.js', '/vendor/markdown.js', '/icon-192.png'])));
   self.skipWaiting();
 });
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
-  );
-  self.clients.claim();
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(names => Promise.all(names.filter(name => name !== CACHE).map(name => caches.delete(name)))).then(() => self.clients.claim()));
 });
 
-self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-
-  const url = new URL(event.request.url);
-
-  // Don't cache WebSocket upgrades or API requests
-  if (url.pathname.startsWith('/ws') || url.pathname.startsWith('/v2/') || url.pathname === '/health') return;
-
-  // Network-first: always try fresh version, fall back to cache offline
-  event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        // Cache the fresh response for offline use
-        if (response.ok) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
-      })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match('/')))
-  );
+self.addEventListener('fetch', event => {
+  const { request } = event, url = new URL(request.url);
+  // Files of the page only: what the server answers is never kept.
+  if (request.method !== 'GET' || url.origin !== location.origin || !(url.pathname === '/' || /\.(js|css|png|json|html)$/.test(url.pathname))) return;
+  const fresh = fetch(request).then(async response => { if (response.ok) await (await caches.open(CACHE)).put(request, response.clone()); return response; });
+  const kept = () => caches.match(request, { ignoreSearch: true });
+  event.respondWith(Promise.race([fresh, new Promise(resolve => setTimeout(resolve, SLOW_MS))])
+    .then(async response => response || await kept() || fresh)
+    .catch(async err => { const copy = await kept(); if (copy) return copy; throw err; }));
+  event.waitUntil(fresh.catch(() => {}));
 });
 
-// Listen for messages from the app to force-update
-self.addEventListener('message', (event) => {
-  if (event.data === 'skipWaiting') self.skipWaiting();
+self.addEventListener('push', event => {
+  let data = {};
+  try { data = event.data.json(); } catch { /* shown all the same: a browser that sees nothing shown stops delivering */ }
+  event.waitUntil(self.registration.showNotification(data.title || 'Claude Terminal', {
+    body: data.body || '', tag: data.tabId || 'claude-terminal', renotify: true, icon: '/icon-192.png', badge: '/icon-192.png', data: { tabId: data.tabId || null },
+  }));
 });
-
-// Handle notification click — bring app to foreground
-self.addEventListener('notificationclick', (event) => {
+self.addEventListener('notificationclick', event => {
   event.notification.close();
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if (client.url.includes(self.location.origin) && 'focus' in client) {
-          return client.focus();
-        }
-      }
-      return self.clients.openWindow('/');
-    })
-  );
-});
-
-// Future: handle push events from the account server
-self.addEventListener('push', (event) => {
-  if (!event.data) return;
-  try {
-    const data = event.data.json();
-    event.waitUntil(
-      self.registration.showNotification(data.title || 'Claude Terminal', {
-        body: data.body || '',
-        tag: data.tag || 'ct-push',
-        icon: '/icon-192.png',
-        badge: '/icon-192.png',
-        vibrate: data.vibrate || [200, 100, 200],
-      })
-    );
-  } catch (e) {}
+  const { tabId } = event.notification.data || {};
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async pages => {
+    const page = pages[0];
+    if (!page) return self.clients.openWindow(tabId ? `/#/chat/${encodeURIComponent(tabId)}` : '/');
+    await page.focus();
+    if (tabId) page.postMessage({ open: tabId });
+    return undefined;
+  }));
 });

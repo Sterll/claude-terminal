@@ -413,7 +413,7 @@ npm install
 - **Terenkripsi ujung ke ujung**: kunci ada di perangkat Anda, server menyimpan dan meneruskan apa yang tidak dapat dibacanya. Kunci pemulihan membuka akun jika semua perangkat hilang
 - **Sinkronisasi** proyek, pengaturan, skill, agen, `CLAUDE.md`, pengetahuan, workspace, paket konteks, prompt, server MCP, dan waktu, butir demi butir, sehingga dua perubahan di dua komputer tidak bertabrakan. Yang diganti atau dihapus oleh sinkronisasi dapat dipulihkan selama 30 hari
 - Yang milik satu mesin tetap di sana: jalur folder, shell, port, hook, izin, akun Claude, rahasia basis data, variabel dan header MCP. Proyek dari komputer lain menunggu sampai Anda mengklonnya atau memilih foldernya
-- **Ponsel Anda dari mana saja**: ikuti sesi, jawab, dan setujui. Perangkat yang dihapus langsung terputus
+- **Ponsel Anda dari mana saja**: baca dan kendalikan percakapan, setujui atau tolak dengan alasan, jawab pertanyaan, kirim foto dan PDF, lanjutkan percakapan lama, tinjau dan commit perubahan. Notifikasi saat Claude menunggu dan Anda sedang pergi. Perangkat yang dihapus langsung terputus
 - **Webhook workflow**: setiap akun memiliki alamat sendiri
 
 ### Proyek jarak jauh SSH

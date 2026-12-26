@@ -597,7 +597,7 @@ function appendChatMessage(td, msg) {
   td.outputCursor = cursor;
   td.chatMessages.push({
     cursor,
-    ts: Date.now(),
+    ts: msg.ts || Date.now(),
     role: msg.role || 'assistant',
     content: capChatText(typeof msg.content === 'string' ? msg.content : String(msg.content ?? '')),
     ...(typeof msg.tokensUsed === 'number' ? { tokensUsed: msg.tokensUsed } : {}),
@@ -646,8 +646,9 @@ function logChatMessage(id, msg) {
  * CLI wrote it before the history was read; that copy is dropped.
  * @param {any} id the tab's terminal id
  * @param {Array<{ role: 'user'|'assistant', content: string }>} msgs oldest first
+ * @param {number} [at] when the conversation last moved: it is no news of today
  */
-function seedChatMessages(id, msgs) {
+function seedChatMessages(id, msgs, at) {
   const td = id != null ? getTerminal(id) : null;
   if (!td || !Array.isArray(msgs)) return;
   const history = msgs
@@ -657,7 +658,7 @@ function seedChatMessages(id, msgs) {
   if (!history.length) return;
   const newer = Array.isArray(td.chatMessages) ? td.chatMessages : [];
   td.chatMessages = [];
-  for (const m of history) appendChatMessage(td, m);
+  for (const m of history) appendChatMessage(td, at ? { ...m, ts: at } : m);
   const last = td.chatMessages[td.chatMessages.length - 1];
   const first = newer[0];
   if (last && first && last.role === first.role && last.content === first.content) td.chatMessages.pop();

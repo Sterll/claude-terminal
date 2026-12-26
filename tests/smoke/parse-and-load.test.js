@@ -7,12 +7,12 @@
  * syntax + resolution gate for `src/renderer/`, `src/project-types/` and `renderer.js`.
  * NOTHING plays that role for:
  *   - `src/main/**` and `main.js`  (loaded by Electron at runtime only)
- *   - `remote-ui/*.js`             (shipped as extraResources, served to the PWA)
+ *   - `remote-ui/sw.js`            (shipped as extraResources, served to the phone)
  *   - `resources/**`               (MCP servers + hook handler, spawned as child processes)
  *   - inline `<script>` blocks in the HTML pages
  *
- * That gap is exactly how a top-level SyntaxError in `remote-ui/app.js` shipped and
- * killed the entire Remote PWA while `npm test` stayed green.
+ * That gap is exactly how a top-level SyntaxError in the phone page once shipped and
+ * killed all of it while `npm test` stayed green.
  *
  * These checks use only Node builtins (fs, path, vm) and never `require()` the files
  * under test, so nothing is executed and no heavy module (electron, node-pty, ...) loads.
@@ -96,48 +96,11 @@ const UNBUNDLED_JS_FILES = [
 
 const HTML_PAGES = ['index.html', 'quick-picker.html', 'setup-wizard.html', 'notification.html'];
 
-// ── CHECK 1 - remote-ui scripts must parse TOGETHER in one global scope ──────
+// ── CHECK 1 - the phone page ─────────────────────────────────────────────────
 //
-// `remote-ui/index.html` loads i18n.js then app.js as two CLASSIC (non-module)
-// scripts, so they share ONE global scope. The bug that shipped was a `const t`
-// in app.js colliding with a global `function t()` in i18n.js -> the whole PWA
-// died with "SyntaxError: Identifier 't' has already been declared".
-// A per-file `node --check` would NOT catch that. Only concatenation does.
-
-describe('CHECK 1 - remote-ui scripts share one global scope', () => {
-  const i18nPath = path.join(REMOTE_UI_DIR, 'i18n.js');
-  const appPath = path.join(REMOTE_UI_DIR, 'app.js');
-  const swPath = path.join(REMOTE_UI_DIR, 'sw.js');
-
-  test('index.html still loads i18n.js and app.js as classic scripts', () => {
-    const html = read(path.join(REMOTE_UI_DIR, 'index.html'));
-    // If these ever become type="module" the collision class disappears and this
-    // check should be revisited - fail loudly instead of silently passing.
-    expect(html).toMatch(/<script\s+src="\/i18n\.js"\s*>/);
-    expect(html).toMatch(/<script\s+src="\/app\.js"\s*>/);
-    expect(html).not.toMatch(/<script[^>]*type=["']module["'][^>]*src=["']\/(i18n|app)\.js/);
-  });
-
-  test('i18n.js + app.js parse together without top-level identifier collisions', () => {
-    const combined = `${read(i18nPath)};\n${read(appPath)}`;
-    const error = parseError(combined, 'remote-ui/i18n.js+app.js');
-    expect(error).toBeNull();
-  });
-
-  test('sw.js parses on its own (separate worker scope)', () => {
-    expect(parseError(read(swPath), 'remote-ui/sw.js')).toBeNull();
-  });
-
-  test('the concatenation strategy actually detects a global redeclaration', () => {
-    // Self-test: proves the mechanism above is not vacuously passing.
-    // This is the exact shape of the bug that shipped.
-    const shipped = 'function t(key) { return key; }';
-    const broken = 'const t = document.getElementById("x");';
-    expect(parseError(shipped, 'a.js')).toBeNull();
-    expect(parseError(broken, 'b.js')).toBeNull();
-    expect(parseError(`${shipped};\n${broken}`, 'a.js+b.js')).toMatch(/already been declared/);
-  });
-});
+// Its modules are joined by esbuild in tests/remote-ui/, which fails on a
+// syntax error, a missing file and a name nobody exports. Only its worker,
+// a script of its own, is checked here (CHECK 2).
 
 // ── CHECK 2 - every unbundled JS file must parse ─────────────────────────────
 //
