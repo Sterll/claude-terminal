@@ -12,6 +12,10 @@ const {
   getToolIcon: registryGetToolIcon,
   isFriendlyTool,
 } = require('../../utils/toolRegistry');
+const projectFs = require('../../utils/projectFs');
+const { splitImageSources, linkImagePaths, imageGalleryHtml, urlSafePath, FROM_TRANSCRIPT } = require('../components/chat/toolImages');
+const { createToolImageViewer } = require('../components/chat/toolImageViewer');
+const { createLightbox } = require('../components/chat/lightbox');
 
 let container = null;
 let projectsState = null;
@@ -59,6 +63,8 @@ let viewToggleEl = null;
 let timeline = null;
 let playerChatEl = null;
 let playerBarEl = null;
+let lightbox = null;
+let imageViewers = [];
 
 // Player speed → ms/step
 const PLAYER_SPEED_DELAYS = { 0.5: 2000, 1: 1000, 2: 500, 4: 250 };
@@ -369,12 +375,13 @@ function renderGroupStep(group, i) {
   // Build accordion items from individual steps
   const accordionItems = group.steps.map((step, idx) => {
     const subtitle = buildStepSubtitle(step);
-    return `<div class="sr-group-accordion-item" data-group-step="${idx}">
+    return `<div class="sr-group-accordion-item" data-group-step="${idx}" tabindex="0" role="button" aria-expanded="false">
       <div class="sr-step-icon sr-step--cat-${escapeHtml(cat)}">${icon}</div>
       <span class="sr-group-accordion-item-subtitle" title="${escapeHtml(subtitle || '')}">
         ${escapeHtml(truncate(subtitle || `${group.toolName} #${idx + 1}`, 90))}
       </span>
-    </div>`;
+    </div>
+    <div class="sr-step-body sr-group-step-body" style="display:none">${buildStepBody(step)}</div>`;
   }).join('');
 
   return `
@@ -603,11 +610,31 @@ function buildParamRow(label, value, isCode = false) {
   </div>`;
 }
 
+/** The images a call returned, read from the transcript once on screen. */
+function stepImagesHtml(step) {
+  if (!step.toolUseId || !step.imageCount) return '';
+  const { sources } = splitImageSources(step.toolOutput);
+  const images = Array.from({ length: step.imageCount }, (_, i) => ({ src: FROM_TRANSCRIPT, path: sources[i] }));
+  return `<div class="sr-step-images" data-tool-use-id="${escapeHtml(step.toolUseId)}">${imageGalleryHtml(images)}</div>`;
+}
+
+/** What a call answered: its text, image paths opening on click, then its images. */
+function outputHtml(step) {
+  const images = stepImagesHtml(step);
+  const output = step.toolOutput || '';
+  const text = images ? splitImageSources(output).text : output;
+  const base = projectFs.isRemote(currentProjectPath)
+    ? require('../../../shared/remote-path').tryParse(currentProjectPath)?.path
+    : currentProjectPath;
+  const body = text ? (base ? linkImagePaths(text, base) : escapeHtml(text)) : '(empty)';
+  return (text.trim() || !images ? `<pre class="sr-code">${body}</pre>` : '') + images;
+}
+
 function buildOutputSection(step) {
   if (step.toolOutput !== null && step.toolOutput !== undefined) {
     return `<div class="sr-body-section sr-tool-output-row">
       <div class="sr-body-label">${t('sessionReplay.output')}</div>
-      <pre class="sr-code">${escapeHtml(step.toolOutput || '(empty)')}</pre>
+      ${outputHtml(step)}
     </div>`;
   }
   return `<div class="sr-body-section sr-tool-output-row">
@@ -689,7 +716,7 @@ function buildGenericToolBody(step) {
   if (step.toolOutput !== null && step.toolOutput !== undefined) {
     parts.push(`<div class="sr-body-section">
       <div class="sr-body-label">${t('sessionReplay.output')}</div>
-      <pre class="sr-code">${escapeHtml(step.toolOutput || '(empty)')}</pre>
+      ${outputHtml(step)}
     </div>`);
   } else {
     parts.push(`<div class="sr-body-section">
@@ -735,6 +762,50 @@ function toggleStep(el) {
       other.setAttribute('aria-expanded', 'false');
     }
   });
+}
+
+/** One call of a group, whose body follows its line. */
+function toggleGroupItem(item) {
+  const body = item.nextElementSibling;
+  if (!body?.classList.contains('sr-group-step-body')) return;
+  const isOpen = body.style.display !== 'none';
+  body.style.display = isOpen ? 'none' : '';
+  item.setAttribute('aria-expanded', String(!isOpen));
+}
+
+/**
+ * Clicks and keys inside a step that are not about the step: an image, a path
+ * to one, a call of a group. Captured, since each step folds on any click.
+ */
+function bindStepContents(root) {
+  const viewer = createToolImageViewer({
+    root,
+    holders: '.sr-step-images',
+    lightbox,
+    async loadImage(which) {
+      const res = await window.electron_api.chat.loadToolImage({ projectPath: currentProjectPath, sessionId: currentSessionId, ...which });
+      return res?.success ? res.image : null;
+    },
+    async urlOf(path) {
+      const file = await projectFs.mediaPath(projectFs.toProjectUri(path, { path: currentProjectPath }));
+      return projectFs.fileUrl(urlSafePath(file), { fresh: true });
+    },
+  });
+  const onItem = (e) => {
+    const item = e.target.closest?.('.sr-group-accordion-item');
+    if (item) toggleGroupItem(item);
+    // Reading a call of a group must not fold the group.
+    return !!item || !!e.target.closest?.('.sr-group-step-body');
+  };
+  root.addEventListener('click', (e) => {
+    if (viewer.handleClick(e) || onItem(e)) e.stopPropagation();
+  }, true);
+  root.addEventListener('keydown', (e) => {
+    if ((e.key !== 'Enter' && e.key !== ' ') || !onItem(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  imageViewers.push(viewer);
 }
 
 function toggleGroupStep(el) {
@@ -866,6 +937,7 @@ async function loadReplay() {
     if (!result.success) throw new Error(result.error || 'Unknown error');
     currentSteps = result.steps || [];
     currentSummary = result.summary || {};
+    // Before the steps are drawn: their images and paths are read from there.
     currentProjectPath = projectPath;
     currentSessionId = sessionId;
     selectedStepIndex = -1;
@@ -1091,7 +1163,8 @@ function buildPlayerStepEl(step) {
           ${sub ? `<span class="sr-pstep-tc-detail" title="${escapeHtml(sub)}">${escapeHtml(truncate(sub, 60))}</span>` : ''}
         </div>
         ${badge}
-      </div>`;
+      </div>
+      ${(step.type === 'group' ? step.steps : [step]).map(stepImagesHtml).join('')}`;
   }
   return el;
 }
@@ -1469,6 +1542,9 @@ function init(containerEl, opts = {}) {
   timeline.addEventListener('scroll', maybeLoadMoreSteps);
   playerChatEl = container.querySelector('#sr-player-chat');
   playerBarEl = container.querySelector('#sr-player-bar');
+  lightbox = createLightbox();
+  bindStepContents(timeline);
+  bindStepContents(playerChatEl);
 
   const deleteBtn = container.querySelector('#sr-delete-btn');
   const exportBtn = container.querySelector('#sr-export-btn');
@@ -1634,6 +1710,9 @@ function cleanup() {
   playerCurrentStep = -1;
   if (branchSelect?.destroy) branchSelect.destroy();
   if (sessionSelect?.destroy) sessionSelect.destroy();
+  imageViewers.forEach(viewer => viewer.destroy());
+  imageViewers = [];
+  lightbox?.destroy();
 }
 
 /**

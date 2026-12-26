@@ -1611,6 +1611,20 @@ mark.chat-search-hit.current {
   margin: 0;
 }
 
+/* An image path in an output: opens the image. */
+.chat-image-link {
+  color: var(--text-primary);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.chat-image-link:hover,
+.chat-image-link:focus-visible {
+  color: var(--accent);
+  text-decoration-style: solid;
+}
+
 .chat-tool-output-empty {
   color: var(--text-tertiary);
   opacity: 0.5;
@@ -2016,6 +2030,36 @@ mark.chat-search-hit.current {
 @keyframes sa-tool-in {
   from { opacity: 0; transform: translateX(-8px); }
   to { opacity: 1; transform: translateX(0); }
+}
+
+.sa-tool.expandable {
+  cursor: pointer;
+}
+
+.sa-tool.expandable:hover,
+.sa-tool.expandable:focus-visible,
+.sa-tool.open {
+  background: var(--bg-hover);
+}
+
+.sa-tool.expandable:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.sa-tool-result,
+.chat-subagent-body > .chat-tool-output-loading,
+.chat-subagent-body > .chat-tool-output-notice {
+  padding: 8px 14px 10px 40px;
+}
+
+.sa-tool-result {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+}
+
+/* Room for the result beside the calls around it. */
+.chat-subagent-card.expanded .chat-subagent-body:has(.sa-tool-result) {
+  max-height: 520px;
 }
 
 .sa-tool-icon {

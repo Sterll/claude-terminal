@@ -2361,6 +2361,8 @@
     "toolOutputLoading": "Carregando a saída completa…",
     "toolOutputFailed": "Não foi possível carregar a saída completa — exibindo a prévia armazenada.",
     "toolOutputClipped": "Saída grande demais para ser exibida por completo.",
+    "subagentOutputMissing": "O resultado desta chamada não está mais no histórico.",
+    "subagentHistoryMissing": "O trabalho deste agente não está mais no histórico.",
     "loading": "Carregando...",
     "tabConversation": "Conversa",
     "tabChanges": "Alterações",

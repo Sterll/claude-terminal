@@ -27,7 +27,7 @@ jest.mock('os', () => ({
 
 global.__CT_TMP_HOME__ = TMP_HOME;
 
-const { loadSessionHistory, loadToolResultOutput, loadHistoryImage } = require('../../src/main/ipc/claude.ipc');
+const { loadSessionHistory, loadToolResultOutput, loadHistoryImage, loadSubagentHistory, parseSessionReplay } = require('../../src/main/ipc/claude.ipc');
 
 const PROJECT_PATH = '/tmp/tail-project';
 const SESSION_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -430,4 +430,62 @@ describe('the images of a conversation', () => {
     expect(await read({ uuid: 'nobody' })).toBeNull();
     expect(await read({})).toBeNull();
   });
+});
+
+describe('what a subagent did', () => {
+  const agentLine = (type, content) => JSON.stringify({ type, isSidechain: true, sessionId: SESSION_ID, message: { role: type, content } });
+  const agentsDir = () => path.join(sessionsDir(), SESSION_ID, 'subagents');
+
+  beforeEach(() => {
+    writeLines([userLine(1), assistantLine(1)]);
+    fs.mkdirSync(agentsDir(), { recursive: true });
+    fs.writeFileSync(path.join(agentsDir(), 'agent-x.meta.json'), '{"toolUseId":"call-x"}');
+    fs.writeFileSync(path.join(agentsDir(), 'agent-half.meta.json'), '{"toolUse');
+    fs.writeFileSync(path.join(agentsDir(), 'agent-a1.meta.json'), '{"agentType":"Explore","toolUseId":"call-1"}');
+    fs.writeFileSync(path.join(agentsDir(), 'agent-a1.jsonl'), [
+      agentLine('user', 'the brief'),
+      agentLine('assistant', [{ type: 'thinking', thinking: 'hm' }, { type: 'text', text: 'Looking.' }]),
+      agentLine('assistant', [{ type: 'tool_use', id: 'in-1', name: 'Read', input: { file_path: 'a.png' } }]),
+      agentLine('user', [{ type: 'tool_result', tool_use_id: 'in-1', content: [
+        { type: 'text', text: 'here' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+      ] }]),
+      'not json',
+      agentLine('assistant', [{ type: 'tool_use', id: 'in-2', name: 'Write', input: { content: 'z'.repeat(50000) } }]),
+    ].join('\n'));
+  });
+  afterAll(() => fs.rmSync(path.join(sessionsDir(), SESSION_ID), { recursive: true, force: true }));
+
+  test('is read from its own transcript, in order, long inputs cut', async () => {
+    const { success, steps } = await loadSubagentHistory(PROJECT_PATH, SESSION_ID, 'call-1');
+    expect(success).toBe(true);
+    expect(steps.slice(0, 2)).toEqual([
+      { type: 'text', text: 'Looking.' },
+      { type: 'tool', toolUseId: 'in-1', toolName: 'Read', toolInput: { file_path: 'a.png' }, done: true },
+    ]);
+    expect(steps[2]).toMatchObject({ toolUseId: 'in-2', done: false });
+    expect(steps[2].toolInput.content.length).toBeLessThan(21000);
+  });
+
+  test('so are the output and the images of its calls', async () => {
+    expect(await loadToolResultOutput(PROJECT_PATH, SESSION_ID, 'in-1', 'call-1')).toMatchObject({ success: true, output: 'here\n' });
+    expect(await loadHistoryImage(PROJECT_PATH, SESSION_ID, { toolUseId: 'in-1', agentCallId: 'call-1' })).toEqual({ base64: 'AAAA', mediaType: 'image/png' });
+    // The session's own transcript does not hold them.
+    expect(await loadToolResultOutput(PROJECT_PATH, SESSION_ID, 'in-1')).toMatchObject({ success: false });
+  });
+
+  test('an agent nobody knows, or whose transcript is gone, is said', async () => {
+    expect(await loadSubagentHistory(PROJECT_PATH, SESSION_ID, 'call-9')).toMatchObject({ success: false });
+    expect(await loadSubagentHistory(PROJECT_PATH, SESSION_ID, 'call-x')).toMatchObject({ success: false });
+    expect(await loadSubagentHistory(PROJECT_PATH, SESSION_ID, undefined)).toMatchObject({ success: false });
+  });
+});
+
+test('a replayed call says which it is and how many images it returned', async () => {
+  writeLines([
+    JSON.stringify({ type: 'assistant', sessionId: SESSION_ID, message: { role: 'assistant', content: [{ type: 'tool_use', id: 't-see', name: 'mcp__rbx__see', input: {} }] } }),
+    JSON.stringify({ type: 'user', sessionId: SESSION_ID, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't-see', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] }] } }),
+  ]);
+  const { steps } = await parseSessionReplay(PROJECT_PATH, SESSION_ID);
+  expect(steps).toEqual([expect.objectContaining({ toolUseId: 't-see', imageCount: 1 })]);
+  expect(JSON.stringify(steps)).not.toContain('AAAA');
 });

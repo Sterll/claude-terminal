@@ -37,6 +37,9 @@ const { createQuestionImages, imageFieldHtml, answerParts } = require('./chat/qu
 const { tagAnswer } = require('../../../shared/question-images');
 const { ensureBgTaskSubscription, ensureWakeupTicker } = require('./chat/liveCards');
 const { extractResultText, parseResultJson, parseCreatedTaskId } = require('./chat/resultParsing');
+const { resolveImagePath, splitImageSources, linkImagePaths, imageGalleryHtml, imagesOfResult, urlSafePath, FROM_TRANSCRIPT } = require('./chat/toolImages');
+const { createToolImageViewer } = require('./chat/toolImageViewer');
+const { createSubagentTools } = require('./chat/subagentTools');
 const { parseCompactReport, buildCompactReport } = require('./chat/compactReport');
 const { planRewind, rewindOutcome } = require('./chat/rewindReport');
 const { isCardFrame: isSubagentCardFrame, opensCard: opensOrphanCard, describeOrphan } = require('./chat/orphanSubagents');
@@ -230,6 +233,9 @@ class ChatView extends BaseComponent {
   // the first turn: an expanded tool card fetches its full output from that file,
   // and it is not the session the SDK goes on to write.
   const historySessionId = resumeSessionId || null;
+  // Every session this transcript was written by, oldest first: a handoff
+  // starts a new one under cards of the last.
+  const transcriptSessions = new Set(historySessionId ? [historySessionId] : []);
   let pendingForkSession = forkSession || false;
   let pendingResumeAt = resumeSessionAt || null;
   // Prompt UUID of the turn a pending fork discards — arms the CLI fork guard.
@@ -3557,17 +3563,21 @@ class ChatView extends BaseComponent {
 
   // ── Delegated click handlers ──
 
-  // `error` does not bubble, but it does reach a capturing listener, which is
-  // what lets this stand in for the per-image `onerror` injectInlineImages used
-  // to set. That was a property, so it did not survive the pruner rebuilding an
-  // entry from `outerHTML`, and a path that turned out not to be an image came
-  // back as a broken-image placeholder instead of being removed.
-  messagesEl.addEventListener('error', (e) => {
-    const img = e.target;
-    if (img && img.tagName === 'IMG' && img.classList.contains('chat-inline-img')) {
-      img.closest('.chat-inline-img-wrap')?.remove();
-    }
-  }, true);
+  const toolImages = createToolImageViewer({
+    root: messagesEl,
+    holders: '.sa-tool-result, .chat-tool-card',
+    lightbox,
+    urlOf: path => imageUrl(path),
+    async loadImage(which) {
+      const res = await fromTranscript(session => api.chat.loadToolImage({ projectPath: project.path, sessionId: session, ...which }));
+      return res?.success ? res.image : null;
+    },
+  });
+
+  // A row is a button, so the keyboard opens it too.
+  messagesEl.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList?.contains('sa-tool') && subagentTools.handleToggle(e.target)) e.preventDefault();
+  });
 
   messagesEl.addEventListener('click', (e) => {
     // Note: copy, collapse, line-toggle, sort, preview buttons are handled by MarkdownRenderer.attachInteractivity()
@@ -3742,18 +3752,9 @@ class ChatView extends BaseComponent {
       return;
     }
 
-    // Inline image lightbox. The wrapper is matched too: it carries the border
-    // and the pointer cursor, so a click landing on that 1px edge must not fall
-    // through to the tool card toggle either.
-    const inlineWrap = e.target.closest('.chat-inline-img-wrap');
-    const inlineImg = e.target.closest('.chat-inline-img') || inlineWrap?.querySelector('.chat-inline-img');
-    if (inlineImg) {
+    // Same for the images of a message or of a tool's output, and the paths to one
+    if (toolImages.handleClick(e) || subagentTools.handleToggle(e.target)) {
       e.stopPropagation();
-      const container = inlineImg.closest('.chat-inline-images');
-      const allImgs = container ? Array.from(container.querySelectorAll('.chat-inline-img')) : [inlineImg];
-      const srcs = allImgs.map(i => i.src);
-      const index = allImgs.indexOf(inlineImg);
-      lightbox.open(srcs, Math.max(0, index));
       return;
     }
 
@@ -4645,12 +4646,72 @@ class ChatView extends BaseComponent {
     return res.output;
   }
 
+  // Images a tool returned that no local file holds: the ones of a remote or
+  // peer conversation, and those the CLI did not save. By card, off the DOM,
+  // for the same reason as fullToolOutputs.
+  const toolResultImages = new WeakMap();
+
+  /** Where relative image paths of a tool's output start; null on a peer, whose paths are not ours. */
+  function imageBase() {
+    if (peer || !project.path) return null;
+    return projectFs.isRemote(project.path) ? require('../../../shared/remote-path').tryParse(project.path)?.path || null : project.path;
+  }
+
+  /** The URL of an image on the machine this conversation runs on. Rejects when its host does not give it. */
+  async function imageUrl(path) {
+    const file = await projectFs.mediaPath(projectFs.toProjectUri(path, project));
+    return projectFs.fileUrl(urlSafePath(file), { fresh: true });
+  }
+
+  /** Asks each session this transcript was written by, the latest first, until one has it. */
+  async function fromTranscript(ask) {
+    let res = null;
+    for (const session of [...transcriptSessions].reverse()) {
+      res = await ask(session).catch(() => null);
+      if (res?.success) break;
+    }
+    return res;
+  }
+
+  const subagentTools = createSubagentTools({
+    icon: getToolIcon,
+    label: formatToolName,
+    detail: getToolDisplayInfo,
+    format: formatToolContent,
+    loadOutput: which => fromTranscript(session => api.chat.loadToolOutput({ projectPath: project.path, sessionId: session, ...which })),
+    loadHistory: agentCallId => fromTranscript(session => api.chat.loadSubagentHistory({ projectPath: project.path, sessionId: session, agentCallId })),
+  });
+
+  /**
+   * A tool's output as the card shows it: its text, image paths opening on
+   * click, then the images it returned.
+   * @param {string} output
+   * @param {string[]} [images] data: URLs, when they are at hand
+   * @param {number} [maxLines]
+   */
+  function toolOutputHtml(output, images = [], maxLines = Infinity) {
+    const base = imageBase();
+    const { text, sources } = splitImageSources(output);
+    const local = base && !projectFs.isRemote(project.path);
+    const gallery = images.length ? images.map((src, i) => ({ src, path: sources[i] })) : sources.map(path => {
+      const file = local && resolveImagePath(path, base);
+      return { path, src: file ? projectFs.fileUrl(urlSafePath(file), { fresh: true }) : FROM_TRANSCRIPT };
+    });
+    const lines = text.split('\n');
+    const shown = lines.length > maxLines ? lines.slice(0, maxLines).join('\n') : text;
+    const more = lines.length > maxLines ? `\n… (${lines.length - maxLines} more lines)` : '';
+    const body = base ? linkImagePaths(shown, base) : escapeHtml(shown);
+    return (text.trim() || !gallery.length ? `<div class="chat-tool-output"><pre>${body}${more}</pre></div>` : '')
+      + imageGalleryHtml(gallery);
+  }
+
   /** A one-line notice above an expanded tool card's content. */
   function toolOutputNotice(text, modifier = '') {
     return `<div class="chat-tool-output-notice${modifier}">${escapeHtml(text)}</div>`;
   }
 
-  async function toggleToolCard(card) {
+  /** @param {string[]} [images] of a result that just came */
+  async function toggleToolCard(card, images) {
     const existing = card.querySelector('.chat-tool-content');
     if (existing) {
       card.classList.toggle('expanded');
@@ -4694,7 +4755,10 @@ class ChatView extends BaseComponent {
         if (!contentEl.isConnected) return;
       }
 
-      contentEl.innerHTML = notice + await formatToolContent(toolName, toolInput, output);
+      contentEl.innerHTML = notice + await formatToolContent(toolName, toolInput, output, {
+        images: images?.length ? images : toolResultImages.get(card),
+        done: !!card.querySelector('.chat-tool-status.complete'),
+      });
       scrollToBottom();
     } catch (e) { /* ignore */ }
   }
@@ -4748,8 +4812,18 @@ class ChatView extends BaseComponent {
     return `<button class="chat-open-file-btn" data-file-path="${escaped}" title="${t('chat.openFile') || 'Open file'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></button>`;
   }
 
-  async function formatToolContent(toolName, input, output) {
+  /**
+   * @param {{ images?: string[], done?: boolean }} [result] the images at hand, and whether the call answered
+   */
+  async function formatToolContent(toolName, input, output, { images = [], done = false } = {}) {
     const name = (toolName || '').toLowerCase();
+    // What a Read returned, rather than its file: rewritten since, that would
+    // be another image than the one Claude saw. The file stands in until the
+    // call answers, and when the transcript does not have the image.
+    const readImageHtml = (file) => {
+      const src = images[0] || (done || !file ? FROM_TRANSCRIPT : file);
+      return imageGalleryHtml([{ src, fallback: file, alt: input.file_path }]);
+    };
 
     if (name === 'write') {
       const path = input.file_path || '';
@@ -4768,13 +4842,7 @@ class ChatView extends BaseComponent {
     }
 
     if (name === 'bash') {
-      if (output) {
-        const lines = output.split('\n');
-        const maxLines = 30;
-        const truncated = lines.length > maxLines;
-        const displayLines = truncated ? lines.slice(0, maxLines) : lines;
-        return `<div class="chat-tool-output"><pre>${escapeHtml(displayLines.join('\n'))}${truncated ? `\n… (${lines.length - maxLines} more lines)` : ''}</pre></div>`;
-      }
+      if (output) return toolOutputHtml(output, images, 30);
       return `<div class="chat-tool-output"><pre class="chat-tool-output-empty">${escapeHtml('(no output)')}</pre></div>`;
     }
 
@@ -4790,23 +4858,25 @@ class ChatView extends BaseComponent {
 
       const remoteReadPath = projectFs.toProjectUri(path, project);
       // The other computer's path may well exist here too, as another file.
-      if (peer && (IMAGE_EXTS.has(ext) || !output)) return `<div class="chat-tool-content-path">${escapeHtml(path)}</div>`;
+      if (peer && (IMAGE_EXTS.has(ext) || !output)) return `<div class="chat-tool-content-path">${escapeHtml(path)}</div>${IMAGE_EXTS.has(ext) ? readImageHtml() : ''}`;
       if (IMAGE_EXTS.has(ext) && path && projectFs.isRemote(remoteReadPath)) {
         // Never a file:// URL of a host path, which would name a local file:
         // the image is downloaded into the remote-cache first.
         let localImage = null;
-        try { localImage = await projectFs.mediaPath(remoteReadPath); } catch { /* too large or host away */ }
-        if (!localImage) return `<div class="chat-tool-content-path">${escapeHtml(path)} ${_openFileBtn(path)}</div>`;
+        if (!done) {
+          try { localImage = await projectFs.mediaPath(remoteReadPath); } catch { /* too large or host away */ }
+        }
+        const file = localImage && projectFs.fileUrl(urlSafePath(localImage), { fresh: true });
         return `<div class="chat-tool-content-path">${escapeHtml(path)} ${_openFileBtn(path)}</div>
-          <div class="chat-inline-images"><div class="chat-inline-img-wrap"><img src="${escapeHtml(projectFs.fileUrl(localImage, { fresh: true }))}" class="chat-inline-img" alt="${escapeHtml(path)}" loading="lazy"></div></div>`;
+          ${readImageHtml(file)}`;
       }
 
       if (IMAGE_EXTS.has(ext) && path) {
         // Fresh URL: a Read of a file rewritten since an earlier Read must
         // show the new bytes, not Blink's cached decode of the same URL.
-        const fileUrl = projectFs.fileUrl(path, { fresh: true });
+        const fileUrl = projectFs.fileUrl(urlSafePath(path), { fresh: true });
         return `<div class="chat-tool-content-path">${escapeHtml(path)} ${_openFileBtn(path)}</div>
-          <div class="chat-inline-images"><div class="chat-inline-img-wrap"><img src="${escapeHtml(fileUrl)}" class="chat-inline-img" alt="${escapeHtml(path)}" loading="lazy"></div></div>`;
+          ${readImageHtml(fileUrl)}`;
       }
 
       if (BINARY_EXTS.has(ext)) {
@@ -4852,20 +4922,12 @@ class ChatView extends BaseComponent {
     }
 
     if (name === 'glob' || name === 'grep') {
-      if (output) {
-        const lines = output.split('\n');
-        const maxLines = 30;
-        const truncated = lines.length > maxLines;
-        const displayLines = truncated ? lines.slice(0, maxLines) : lines;
-        return `<div class="chat-tool-output"><pre>${escapeHtml(displayLines.join('\n'))}${truncated ? `\n… (${lines.length - maxLines} more lines)` : ''}</pre></div>`;
-      }
+      if (output) return toolOutputHtml(output, images, 30);
       return `<div class="chat-tool-content-path">${escapeHtml(input.file_path || input.pattern || input.path || '')}</div>`;
     }
 
     // Generic: show output if available, otherwise show input JSON
-    if (output) {
-      return `<div class="chat-tool-output"><pre>${escapeHtml(output)}</pre></div>`;
-    }
+    if (output || images.length) return toolOutputHtml(output, images);
     return `<div class="chat-diff-viewer">${renderFileLines(JSON.stringify(input, null, 2), '', 1)}</div>`;
   }
 
@@ -6242,7 +6304,7 @@ class ChatView extends BaseComponent {
 
     // Click header to expand/collapse body
     el.querySelector('.chat-subagent-header').addEventListener('click', () => {
-      el.classList.toggle('expanded');
+      if (el.classList.toggle('expanded')) subagentTools.fill(el);
     });
 
     messagesEl.appendChild(el);
@@ -6357,6 +6419,7 @@ class ChatView extends BaseComponent {
 
   /** What routing a subagent's frames into `card` needs. */
   function subagentInfo(card, toolUseId) {
+    if (toolUseId) card.dataset.agentCallId = toolUseId;
     return {
       card, toolUseId,
       bodyEl: card.querySelector('.chat-subagent-body'),
@@ -6672,8 +6735,12 @@ class ChatView extends BaseComponent {
    * Route a message from a subagent to the appropriate handler
    */
   function handleSubagentMessage(info, message) {
-    // Ignore late messages for already-completed subagents
-    if (info.completed) return;
+    // Ignore late messages for already-completed subagents. A background agent
+    // is one from its launch on: opened, its card reads them from its transcript.
+    if (info.completed) {
+      if (opensOrphanCard(message)) info.card.dataset.missedFrames = '1';
+      return;
+    }
 
     if (message.type === 'stream_event' && message.event) {
       handleSubagentStreamEvent(info, message.event);
@@ -6726,19 +6793,8 @@ class ChatView extends BaseComponent {
           if (info.subTools.size === 0 && !info.card.classList.contains('expanded')) {
             info.card.classList.add('expanded');
           }
-        } else if (block.type === 'tool_use' && block.name !== 'TodoWrite' && block.name !== 'TaskCreate' && block.name !== 'TaskUpdate' && block.name !== 'TaskList' && block.name !== 'TaskGet') {
-          // Add mini tool entry in the subagent body
-          const mini = document.createElement('div');
-          mini.className = 'sa-tool';
-          mini.dataset.toolName = block.name;
-          mini.title = block.name;
-          if (block.id) mini.dataset.toolUseId = block.id;
-          mini.innerHTML = `
-            <div class="sa-tool-icon">${getToolIcon(block.name)}</div>
-            <span class="sa-tool-name">${formatToolName(block.name)}</span>
-            <span class="sa-tool-detail"></span>
-            <div class="sa-tool-status"><div class="chat-tool-spinner"></div></div>
-          `;
+        } else if (block.type === 'tool_use' && subagentTools.shown(block.name)) {
+          const mini = subagentTools.createRow({ name: block.name, toolUseId: block.id });
           info.bodyEl.appendChild(mini);
           info.subTools.set(blockIdx, mini);
           info.subBuffers.set(blockIdx, '');
@@ -6794,20 +6850,12 @@ class ChatView extends BaseComponent {
               const toolInput = JSON.parse(jsonStr);
               const name = mini.dataset.toolName || mini.querySelector('.sa-tool-name')?.textContent || '';
               recordFileChange(name, toolInput, mini.dataset.toolUseId);
-              const detail = getToolDisplayInfo(name, toolInput);
-              const detailEl = mini.querySelector('.sa-tool-detail');
-              if (detailEl && detail) {
-                detailEl.textContent = detail.length > 60 ? '...' + detail.slice(-57) : detail;
-              }
+              subagentTools.setInput(mini, toolInput);
             } catch (e) { /* partial JSON */ }
           }
 
           // Mark mini tool as complete
-          const statusEl = mini.querySelector('.sa-tool-status');
-          if (statusEl) {
-            statusEl.classList.add('complete');
-            statusEl.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
-          }
+          subagentTools.markDone(mini);
         }
         break;
       }
@@ -6823,9 +6871,8 @@ class ChatView extends BaseComponent {
     if (!content) return;
 
     for (const block of content) {
-      if (block.type === 'tool_use' && block.name !== 'TodoWrite' && block.name !== 'TaskCreate' && block.name !== 'TaskUpdate' && block.name !== 'TaskList' && block.name !== 'TaskGet') {
+      if (block.type === 'tool_use' && subagentTools.shown(block.name)) {
         recordFileChange(block.name, block.input, block.id);
-        const detail = getToolDisplayInfo(block.name, block.input);
         info.activityEl.textContent = `${block.name}...`;
 
         // Check if we already have a mini card for this tool_use_id
@@ -6834,24 +6881,14 @@ class ChatView extends BaseComponent {
           for (const [, mini] of info.subTools) {
             if (mini.dataset.toolUseId === block.id) {
               found = true;
+              if (block.input && !mini.classList.contains('expandable')) subagentTools.setInput(mini, block.input);
               break;
             }
           }
         }
 
         if (!found) {
-          const mini = document.createElement('div');
-          mini.className = 'sa-tool has-detail';
-          mini.dataset.toolName = block.name;
-          mini.title = block.name;
-          if (block.id) mini.dataset.toolUseId = block.id;
-          const truncated = detail && detail.length > 60 ? '...' + detail.slice(-57) : (detail || '');
-          mini.innerHTML = `
-            <div class="sa-tool-icon">${getToolIcon(block.name)}</div>
-            <span class="sa-tool-name">${formatToolName(block.name)}</span>
-            <span class="sa-tool-detail">${escapeHtml(truncated)}</span>
-            <div class="sa-tool-status"><div class="chat-tool-spinner"></div></div>
-          `;
+          const mini = subagentTools.createRow({ name: block.name, toolUseId: block.id, input: block.input || {} });
           info.bodyEl.appendChild(mini);
           // Track by a unique key
           const key = block.id || `assistant-${info.subTools.size}`;
@@ -6872,13 +6909,7 @@ class ChatView extends BaseComponent {
         if (!matchedMini) {
           matchedMini = info.bodyEl.querySelector(`.sa-tool[data-tool-use-id="${CSS.escape(block.tool_use_id)}"]`);
         }
-        if (matchedMini) {
-          const statusEl = matchedMini.querySelector('.sa-tool-status');
-          if (statusEl && !statusEl.classList.contains('complete')) {
-            statusEl.classList.add('complete');
-            statusEl.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
-          }
-        }
+        if (matchedMini) subagentTools.settle(matchedMini, block);
       }
     }
     scrollToBottom();
@@ -8186,7 +8217,10 @@ class ChatView extends BaseComponent {
     // A turn that only compacts carries no assistant message, which is where
     // the tab otherwise learns its CLI id: a resumed session would not know it
     // could go back to sleep.
-    if (message.session_id && !sdkSessionId) sdkSessionId = message.session_id;
+    if (message.session_id && !sdkSessionId) {
+      sdkSessionId = message.session_id;
+      transcriptSessions.add(sdkSessionId);
+    }
     const meta = message.compact_metadata || {};
     const before = Number(meta.pre_tokens) || idleCompaction.tokens;
     const after = contextTokensFromMessage(message);
@@ -9110,6 +9144,19 @@ class ChatView extends BaseComponent {
 
     const bgName = matchedCard.dataset.toolName;
 
+    const resultImages = imagesOfResult(block.content);
+    // Here, a Read shows the file itself and the CLI names the file of the rest.
+    const onDisk = !peer && !projectFs.isRemote(project.path)
+      && (bgName === 'Read' || splitImageSources(output).sources.length >= resultImages.length);
+    if (resultImages.length && !onDisk) toolResultImages.set(matchedCard, resultImages);
+    // Opened while the tool ran, the card shows its input, or for a Read the
+    // file as it was, maybe not written yet: the result takes its place.
+    const openContent = matchedCard.querySelector('.chat-tool-content');
+    if (openContent && (output || resultImages.length) && !['Write', 'Edit'].includes(bgName)) {
+      openContent.remove();
+      if (matchedCard.classList.contains('expanded')) toggleToolCard(matchedCard, resultImages);
+    }
+
     // Bash with run_in_background: seed bgTaskStore with command + backgroundTaskId
     if (bgName === 'Bash') {
       let bashInput = {};
@@ -9226,6 +9273,7 @@ class ChatView extends BaseComponent {
     // Capture real SDK session UUID (needed for fork/resume)
     if (msg.session_id && msg.session_id !== sdkSessionId) {
       sdkSessionId = msg.session_id;
+      transcriptSessions.add(sdkSessionId);
       sessionBrief.sync();
       // The session's ticket links follow it to its real id.
       ticketsTab.onSessionId(msg.session_id);
@@ -10966,8 +11014,9 @@ class ChatView extends BaseComponent {
               </div>
               <div class="chat-subagent-body"></div>
             `;
+            if (msg.toolUseId) el.dataset.agentCallId = msg.toolUseId;
             el.querySelector('.chat-subagent-header').addEventListener('click', () => {
-              el.classList.toggle('expanded');
+              if (el.classList.toggle('expanded')) subagentTools.fill(el);
             });
             fragment.appendChild(el);
             continue;
@@ -11255,6 +11304,7 @@ class ChatView extends BaseComponent {
       parallelToolIndices.clear();
       // Clean up image data
       attachments.clear();
+      toolImages.destroy();
       lightbox.destroy();
       // Remove global listeners
       search.destroy();

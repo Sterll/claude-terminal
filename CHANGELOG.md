@@ -5,9 +5,14 @@ All notable changes to Claude Terminal are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Chat**: an image returned by a tool or an MCP server shows as an image in its card, and any image path in a tool's output opens on click. An image whose file is gone, or on another machine, is read back from the conversation
+- **Chat**: each call inside a subagent's card opens on its result, images included, and the card of a subagent is filled again in a conversation you reopen
+- **Session Replay**: images returned by a tool are shown, and each call of a group opens on its own
 - **Phone**: the images Claude reads show in the conversation, as do the ones you sent. Tap one to see it whole
 
 ### Fixed
+- **Chat**: a tool card opened while its tool was still running now shows the result once it arrives
+- **Chat**: the card of an image Claude read shows the image as it was then, not what the file became since
 - **Phone**: a conversation keeps its whole history, including what came before it was summed up, and older messages load as you scroll up
 - **Phone**: the keyboard stays open when you send a message
 - **Phone**: past conversations are listed by what you wrote, without the summary they went on from

@@ -2361,6 +2361,8 @@
     "toolOutputLoading": "Chargement de la sortie complète…",
     "toolOutputFailed": "Impossible de charger la sortie complète — aperçu enregistré affiché.",
     "toolOutputClipped": "Sortie trop volumineuse pour être affichée en entier.",
+    "subagentOutputMissing": "Le résultat de cet appel n'est plus dans l'historique.",
+    "subagentHistoryMissing": "Le travail de cet agent n'est plus dans l'historique.",
     "loading": "Chargement...",
     "tabConversation": "Conversation",
     "tabChanges": "Modifications",

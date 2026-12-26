@@ -85,7 +85,10 @@ function createPeerApi({ tabId, request, errorText, imagesText, local, onReady, 
       opened = answer;
       return { ...answer.history, success: true };
     },
-    loadToolOutput: ({ toolUseId }) => request('tool-output', { tabId, toolUseId }).catch(err => ({ success: false, error: errorText(err) })),
+    loadToolOutput: ({ toolUseId, agentCallId }) => request('tool-output', { tabId, toolUseId, agentCallId }).catch(err => ({ success: false, error: errorText(err) })),
+    loadSubagentHistory: ({ agentCallId }) => request('subagent', { tabId, agentCallId }).catch(err => ({ success: false, error: errorText(err) })),
+    loadToolImage: ({ toolUseId, agentCallId, index }) => request('image', { tabId, toolUseId, agentCallId, index, whole: true })
+      .then(image => ({ success: true, image }), err => ({ success: false, error: errorText(err) })),
     async send({ text, images, documents, mentions, userMessageUuid: uuid }) {
       if (uuid) sent.add(uuid);
       // An error of the conversation, so the view stops showing a turn that never started.

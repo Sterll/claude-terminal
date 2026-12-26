@@ -419,6 +419,26 @@ describeSh('over the real remoteFs and a real sh', () => {
     expect(await claudeIpc.parseSessionFileChanges(URI, SID_A)).toEqual(await claudeIpc.parseSessionFileChanges(LOCAL_PATH, SID_A));
   });
 
+  test('what a subagent did is read on its host', async () => {
+    useHost(realFs(), { capabilities: { home: shHome } });
+    const dir = path.join(realDir, SID_BIG, 'subagents');
+    fs.mkdirSync(dir, { recursive: true });
+    const line = (type, content) => JSON.stringify({ type, isSidechain: true, message: { role: type, content } });
+    fs.writeFileSync(path.join(dir, 'agent-1.meta.json'), '{"toolUseId":"call-1"}');
+    fs.writeFileSync(path.join(dir, 'agent-1.jsonl'), [
+      line('assistant', [{ type: 'tool_use', id: 'in-1', name: 'Bash', input: { command: 'ls' } }]),
+      line('user', [{ type: 'tool_result', tool_use_id: 'in-1', content: [{ type: 'text', text: 'été' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] }]),
+    ].join('\n') + '\n');
+    expect(await claudeIpc.loadSubagentHistory(URI, SID_BIG, 'call-1')).toEqual({ success: true, steps: [
+      { type: 'tool', toolUseId: 'in-1', toolName: 'Bash', toolInput: { command: 'ls' }, done: true },
+    ] });
+    expect(await claudeIpc.loadToolResultOutput(URI, SID_BIG, 'in-1', 'call-1')).toMatchObject({ success: true, output: 'été\n' });
+    expect(await claudeIpc.loadHistoryImage(URI, SID_BIG, { toolUseId: 'in-1', agentCallId: 'call-1' })).toMatchObject({ base64: 'AAAA' });
+    expect(await claudeIpc.loadSubagentHistory(URI, SID_BIG, 'call-2')).toMatchObject({ success: false });
+    // A session that never started one has no such directory.
+    expect(await claudeIpc.loadSubagentHistory(URI, SID_B, 'call-1')).toMatchObject({ success: false });
+  });
+
   test('a missing directory is an empty listing', async () => {
     await expect(realFs().listSessionFiles(`${shHome}/.claude/projects/nothing-here`)).rejects.toMatchObject({ code: 'ENOENT' });
   });

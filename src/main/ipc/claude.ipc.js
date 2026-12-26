@@ -1196,13 +1196,14 @@ const MAX_TOOL_OUTPUT_BYTES = 4 * 1024 * 1024;
  * @param {string} projectPath
  * @param {string} sessionId
  * @param {string} toolUseId
+ * @param {string} [agentCallId] - the Agent call of the subagent that made it
  * @returns {Promise<{success: boolean, output?: string, length?: number, truncated?: boolean, error?: string}>}
  */
-async function loadToolResultOutput(projectPath, sessionId, toolUseId) {
+async function loadToolResultOutput(projectPath, sessionId, toolUseId, agentCallId) {
   if (!toolUseId || typeof toolUseId !== 'string') return { success: false, error: 'Missing tool use id' };
-  if (isRemotePath(projectPath)) return loadRemoteToolResultOutput(projectPath, sessionId, toolUseId);
+  if (isRemotePath(projectPath)) return loadRemoteToolResultOutput(projectPath, sessionId, toolUseId, agentCallId);
 
-  const filePath = await resolveSessionFileInProject(projectPath, sessionId);
+  const filePath = await localTranscript(projectPath, sessionId, agentCallId);
   if (!filePath) return { success: false, error: 'Session not found' };
 
   return findToolResultOutput((onLine) => forEachLineFromEnd(filePath, onLine), toolUseId);
@@ -1249,23 +1250,140 @@ async function findToolResultOutput(walkFromEnd, toolUseId) {
   };
 }
 
+// ─── Subagents ──────────────────────────────────────────────────────────────
+// What a subagent did is not in its session's transcript but in one of its own,
+// `<session>/subagents/agent-<id>.jsonl`, whose `.meta.json` names the Agent
+// call that started it. A nested subagent's is in the same directory.
+
+const SUBAGENT_META_READS = 8; // at once: a session can have started dozens
+const subagentFiles = new Map(); // session file + Agent call -> transcript, which never moves
+
+/**
+ * @param {string} sessionFile
+ * @param {string} agentCallId
+ * @param {{ join: Function, list: (dir: string) => Promise<string[]>, read: (file: string) => Promise<string> }} io
+ *   the machine the transcripts are on; a rejection is a lost connection
+ * @returns {Promise<string|null>}
+ */
+async function findSubagentFile(sessionFile, agentCallId, { join, list, read }) {
+  if (typeof agentCallId !== 'string' || !agentCallId) return null;
+  const key = `${sessionFile}\n${agentCallId}`;
+  if (subagentFiles.has(key)) return subagentFiles.get(key);
+  const dir = join(sessionFile.replace(/\.jsonl$/, ''), 'subagents');
+  const metas = (await list(dir)).filter(name => name.endsWith('.meta.json'));
+  for (let i = 0; i < metas.length; i += SUBAGENT_META_READS) {
+    const batch = metas.slice(i, i + SUBAGENT_META_READS);
+    const calls = await Promise.all(batch.map(async (name) => {
+      const text = await read(join(dir, name));
+      try { return JSON.parse(text).toolUseId; } catch { return null; }
+    }));
+    const at = calls.indexOf(agentCallId);
+    if (at === -1) continue;
+    const file = join(dir, batch[at].replace(/\.meta\.json$/, '.jsonl'));
+    if (subagentFiles.size >= 500) subagentFiles.clear();
+    subagentFiles.set(key, file);
+    return file;
+  }
+  return null;
+}
+
+/** The transcript a call was written to: its session's, or its subagent's. */
+async function localTranscript(projectPath, sessionId, agentCallId) {
+  const file = await resolveSessionFileInProject(projectPath, sessionId);
+  if (!file || !agentCallId) return file;
+  return findSubagentFile(file, agentCallId, {
+    join: path.join,
+    list: dir => fs.promises.readdir(dir).catch(() => []),
+    read: name => fs.promises.readFile(name, 'utf8').catch(() => ''),
+  });
+}
+
+// Of each text of a call's input. A subagent that wrote whole files would
+// otherwise send them all to show its list of calls.
+const SUBAGENT_INPUT_TEXT = 20000;
+
+function clipInput(value) {
+  if (typeof value === 'string') return value.length > SUBAGENT_INPUT_TEXT ? `${value.slice(0, SUBAGENT_INPUT_TEXT)}…` : value;
+  if (Array.isArray(value)) return value.map(clipInput);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, clipInput(inner)]));
+  return value;
+}
+
+/** What a subagent said and called, fed one line of its transcript at a time. */
+function createSubagentCollector() {
+  const steps = [];
+  const calls = new Map();
+  return {
+    onLine(line) {
+      let obj;
+      try { obj = JSON.parse(line); } catch { return; }
+      const content = obj?.message?.content;
+      if (!Array.isArray(content)) return;
+      for (const block of content) {
+        if (obj.type === 'assistant' && block?.type === 'text' && block.text?.trim()) {
+          steps.push({ type: 'text', text: block.text });
+        } else if (obj.type === 'assistant' && block?.type === 'tool_use' && !calls.has(block.id)) {
+          const step = { type: 'tool', toolUseId: block.id, toolName: block.name, toolInput: clipInput(block.input || {}), done: false };
+          calls.set(block.id, step);
+          steps.push(step);
+        } else if (obj.type === 'user' && block?.type === 'tool_result' && calls.has(block.tool_use_id)) {
+          calls.get(block.tool_use_id).done = true;
+        }
+      }
+    },
+    result: () => ({ success: true, steps }),
+  };
+}
+
+/**
+ * What a subagent did, in order: its words and its calls. A call's output is
+ * asked for by itself (loadToolResultOutput).
+ *
+ * @param {string} projectPath
+ * @param {string} sessionId
+ * @param {string} agentCallId - the Agent call that started it
+ * @returns {Promise<{success: boolean, steps?: Array<object>, error?: string}>}
+ */
+async function loadSubagentHistory(projectPath, sessionId, agentCallId) {
+  const missing = { success: false, error: 'Subagent transcript not found' };
+  if (!agentCallId) return missing;
+  const collector = createSubagentCollector();
+  if (isRemotePath(projectPath)) {
+    return withRemoteSessions(projectPath, async (ctx) => {
+      const file = await remoteTranscript(ctx, sessionId, agentCallId);
+      if (!file) return missing;
+      await remoteReadLines(ctx, file, (line) => { collector.onLine(line); });
+      return collector.result();
+    });
+  }
+  const file = await localTranscript(projectPath, sessionId, agentCallId);
+  if (!file) return missing;
+  try {
+    const lines = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+    for await (const line of lines) collector.onLine(line);
+  } catch {
+    return missing;
+  }
+  return collector.result();
+}
+
 /**
  * One image of a conversation: the nth a tool returned, or the nth of a message
  * of the user's.
  *
  * @param {string} projectPath
  * @param {string} sessionId
- * @param {{ toolUseId?: string, uuid?: string, index?: number }} which
+ * @param {{ toolUseId?: string, uuid?: string, index?: number, agentCallId?: string }} which
  * @returns {Promise<{ base64: string, mediaType: string }|null>}
  */
 async function loadHistoryImage(projectPath, sessionId, which) {
   if (isRemotePath(projectPath)) {
     return withRemoteSessions(projectPath, async (ctx) => {
-      const file = await resolveRemoteSessionFile(ctx, sessionId);
+      const file = await remoteTranscript(ctx, sessionId, which.agentCallId);
       return file ? findHistoryImage(remoteWalkFromEnd(ctx, file), which) : null;
     });
   }
-  const filePath = await resolveSessionFileInProject(projectPath, sessionId);
+  const filePath = await localTranscript(projectPath, sessionId, which.agentCallId);
   return filePath ? findHistoryImage((onLine) => forEachLineFromEnd(filePath, onLine), which) : null;
 }
 
@@ -1440,6 +1558,8 @@ function createReplayCollector(offset, limit) {
     const out = typeof block.content === 'string' ? block.content
       : Array.isArray(block.content) ? block.content.map(b => b.text || '').join('\n') : '';
     pending.toolOutput = out.slice(0, 3000);
+    const images = imagesIn(block.content).length;
+    if (images) pending.imageCount = images;
     pending.estimatedOutputTokens = Math.ceil(out.length / 4);
     totalEstimatedTokens += pending.estimatedOutputTokens;
     pendingTools.delete(block.tool_use_id);
@@ -1485,6 +1605,7 @@ function createReplayCollector(offset, limit) {
             // and pendingTools is the only thing holding it.
             const step = {
               index, type: 'tool',
+              toolUseId: block.id,
               toolName: block.name,
               toolInput: sanitizeToolInput(block.input),
               toolOutput: null,
@@ -2466,6 +2587,21 @@ async function resolveRemoteSessionFile(ctx, sessionId) {
   return null;
 }
 
+/** localTranscript, on the host. */
+async function remoteTranscript(ctx, sessionId, agentCallId) {
+  const file = await resolveRemoteSessionFile(ctx, sessionId);
+  if (!file || !agentCallId) return file;
+  const orLost = empty => (err) => {
+    if (isTransportError(err)) throw err;
+    return empty;
+  };
+  return findSubagentFile(file, agentCallId, {
+    join: path.posix.join,
+    list: dir => ctx.sfs.readdir(dir).then(entries => entries.map(entry => entry.name), orLost([])),
+    read: name => ctx.sfs.readFile(name).then(({ data }) => data.toString('utf8'), orLost('')),
+  });
+}
+
 /** A backwards line walk over a remote transcript that only asks for the blocks it reaches. */
 function remoteWalkFromEnd(ctx, file) {
   return async (onLine) => {
@@ -2516,9 +2652,9 @@ function loadRemoteSessionHistory(projectUri, sessionId, limit, until) {
   });
 }
 
-function loadRemoteToolResultOutput(projectUri, sessionId, toolUseId) {
+function loadRemoteToolResultOutput(projectUri, sessionId, toolUseId, agentCallId) {
   return withRemoteSessions(projectUri, async (ctx) => {
-    const file = await resolveRemoteSessionFile(ctx, sessionId);
+    const file = await remoteTranscript(ctx, sessionId, agentCallId);
     if (!file) return { success: false, error: 'Session not found' };
     return findToolResultOutput(remoteWalkFromEnd(ctx, file), toolUseId);
   });
@@ -2630,11 +2766,32 @@ function registerClaudeHandlers() {
   // The full text of one tool result, for a replayed card the user expanded.
   // History only carries a preview of each; without this the rest of a tool's
   // output was simply unreachable in a resumed conversation.
-  ipcMain.handle('chat-tool-output', async (event, { projectPath, sessionId, toolUseId }) => {
+  ipcMain.handle('chat-tool-output', async (event, { projectPath, sessionId, toolUseId, agentCallId }) => {
     try {
-      return await loadToolResultOutput(projectPath, sessionId, toolUseId);
+      return await loadToolResultOutput(projectPath, sessionId, toolUseId, agentCallId);
     } catch (err) {
       console.error('[chat-tool-output] Error:', err.message);
+      return { success: false, error: err.message, ...remoteFailure(err) };
+    }
+  });
+
+  // One image a tool returned, for a card whose file is gone or on another machine
+  ipcMain.handle('chat-tool-image', async (event, { projectPath, sessionId, toolUseId, agentCallId, index }) => {
+    try {
+      const image = await loadHistoryImage(projectPath, sessionId, { toolUseId, agentCallId, index: Math.max(0, Math.trunc(Number(index)) || 0) });
+      return image ? { success: true, image } : { success: false, error: 'Image not found' };
+    } catch (err) {
+      console.error('[chat-tool-image] Error:', err.message);
+      return { success: false, error: err.message, ...remoteFailure(err) };
+    }
+  });
+
+  // What a subagent did, for its card in a conversation opened again
+  ipcMain.handle('chat-subagent-history', async (event, { projectPath, sessionId, agentCallId }) => {
+    try {
+      return await loadSubagentHistory(projectPath, sessionId, agentCallId);
+    } catch (err) {
+      console.error('[chat-subagent-history] Error:', err.message);
       return { success: false, error: err.message, ...remoteFailure(err) };
     }
   });
@@ -2781,6 +2938,7 @@ module.exports = {
   loadSessionHistory,
   loadToolResultOutput,
   loadHistoryImage,
+  loadSubagentHistory,
   parseSessionReplay,
   parseSessionFileChanges,
   deleteSession,

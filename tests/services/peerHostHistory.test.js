@@ -16,8 +16,9 @@ describe('the history of a conversation', () => {
     host = createPeerHost({
       chat: { sessions: new Map([['live', { tabId: 't1', sdkSessionId: 's3' }]]), pendingPermissions: new Map(), addEventListener: fn => { listener = fn; return () => {}; } },
       readHistory: async (_path, id, { limit }) => { const all = sessions[id] || []; return { messages: all.slice(-limit), total: all.length, truncated: all.length > limit }; },
-      readToolOutput: async (_path, id, tool) => (outputs[id]?.[tool] ? { success: true, output: outputs[id][tool] } : { success: false }),
+      readToolOutput: async (_path, id, tool, agent) => (agent ? { success: true, output: `${agent}/${tool}` } : outputs[id]?.[tool] ? { success: true, output: outputs[id][tool] } : { success: false }),
       readImage: async (_path, id, which) => images[`${id}/${which.toolUseId || which.uuid}/${which.index}`] || null,
+      readSubagent: async (_path, id, call) => (id === 's1' && call === 'agent1' ? { success: true, steps: [{ type: 'text', text: 'found' }] } : { success: false }),
       shrinkImage: image => ({ ...image, base64: `small:${image.base64}` }),
       projects: async () => [], command: async () => ({}), emit: (guest, ev, data) => emitted.push([guest, ev, data]), guests: () => [], isAllowed: () => true,
     });
@@ -45,6 +46,14 @@ describe('the history of a conversation', () => {
     outputs.s1 = { tool1: 'all of it' };
     await open();
     expect(await host.request('phone:a', 'tool-output', { tabId: 't1', toolUseId: 'tool1' })).toMatchObject({ output: 'all of it' });
+  });
+
+  test('what a subagent did is found in the session that started it, and so are its outputs', async () => {
+    await open();
+    expect(await host.request('pc:b', 'subagent', { tabId: 't1', agentCallId: 'agent1' })).toMatchObject({ success: true, steps: [{ text: 'found' }] });
+    expect(await host.request('pc:b', 'subagent', { tabId: 't1', agentCallId: 'other' })).toMatchObject({ success: false });
+    await expect(host.request('pc:b', 'subagent', { tabId: 't1' })).rejects.toMatchObject({ code: 'invalid' });
+    expect(await host.request('pc:b', 'tool-output', { tabId: 't1', toolUseId: 'in1', agentCallId: 'agent1' })).toMatchObject({ output: 'agent1/in1' });
   });
 
   test('a phone is told of the images, a computer has them', async () => {

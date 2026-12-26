@@ -584,6 +584,8 @@ contextBridge.exposeInMainWorld('electron_api', {
     generateTabName: (params) => ipcRenderer.invoke('chat-generate-tab-name', params),
     loadHistory: (params) => ipcRenderer.invoke('chat-load-history', params),
     loadToolOutput: (params) => ipcRenderer.invoke('chat-tool-output', params),
+    loadToolImage: (params) => ipcRenderer.invoke('chat-tool-image', params),
+    loadSubagentHistory: (params) => ipcRenderer.invoke('chat-subagent-history', params),
     generateSkillAgent: (params) => ipcRenderer.invoke('chat-generate-skill-agent', params),
     cancelGeneration: (params) => ipcRenderer.send('chat-cancel-generation', params),
     onGenerationProgress: createListener('chat-generation-progress'),

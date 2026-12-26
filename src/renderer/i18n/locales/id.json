@@ -2361,6 +2361,8 @@
     "toolOutputLoading": "Memuat keluaran lengkap…",
     "toolOutputFailed": "Tidak dapat memuat keluaran lengkap — menampilkan pratinjau tersimpan.",
     "toolOutputClipped": "Keluaran terlalu besar untuk ditampilkan seluruhnya.",
+    "subagentOutputMissing": "Keluaran panggilan ini tidak ada lagi di riwayat.",
+    "subagentHistoryMissing": "Pekerjaan agen ini tidak ada lagi di riwayat.",
     "loading": "Memuat...",
     "tabConversation": "Percakapan",
     "tabChanges": "Perubahan",

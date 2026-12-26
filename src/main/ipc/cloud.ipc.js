@@ -136,6 +136,7 @@ function buildPeers() {
     readHistory: (...args) => history().loadSessionHistory(...args),
     readToolOutput: (...args) => history().loadToolResultOutput(...args),
     readImage: (...args) => history().loadHistoryImage(...args),
+    readSubagent: (...args) => history().loadSubagentHistory(...args),
     shrinkImage,
     projects: async () => (await readProjects()).map(({ id, name, color, icon, folderId, remote }) => ({ id, name, color: color || null, icon: icon || null, folderId: folderId || null, host: remote?.hostLabel || null })),
     about: describeComputer,

@@ -46,7 +46,7 @@ function createLightbox() {
     images = srcs;
     index = startIndex;
     updateImage();
-    requestAnimationFrame(() => el.classList.add('active'));
+    requestAnimationFrame(() => el?.classList.add('active'));
     document.addEventListener('keydown', keyHandler);
   }
 

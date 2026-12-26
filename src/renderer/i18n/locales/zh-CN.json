@@ -2361,6 +2361,8 @@
     "toolOutputLoading": "正在加载完整输出…",
     "toolOutputFailed": "无法加载完整输出 — 显示已保存的预览。",
     "toolOutputClipped": "输出过大，无法完整显示。",
+    "subagentOutputMissing": "此调用的输出已不在历史记录中。",
+    "subagentHistoryMissing": "此代理的工作记录已不在历史记录中。",
     "loading": "正在加载...",
     "tabConversation": "对话",
     "tabChanges": "变化",

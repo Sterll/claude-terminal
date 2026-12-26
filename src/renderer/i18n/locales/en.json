@@ -2361,6 +2361,8 @@
     "toolOutputLoading": "Loading the full output…",
     "toolOutputFailed": "Could not load the full output — showing the stored preview.",
     "toolOutputClipped": "Output too large to display in full.",
+    "subagentOutputMissing": "The output of this call is no longer in the history.",
+    "subagentHistoryMissing": "What this agent did is no longer in the history.",
     "loading": "Loading...",
     "tabConversation": "Conversation",
     "tabChanges": "Changes",
