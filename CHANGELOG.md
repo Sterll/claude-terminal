@@ -4,7 +4,15 @@ All notable changes to Claude Terminal are documented in this file.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-26
+
 ### Added
+- **Devices**: one account for all your computers and phones. Sign in once in your browser, add the next device with a single link or QR code, remove one and it is cut off at once
+- **Sync**: end-to-end encrypted. Your devices hold the key and the server cannot read anything. A recovery key opens the account if you lose them all
+- **Sync**: what a sync replaced or deleted can be restored for 30 days, and a large disappearance asks before it is deleted everywhere
+- **Projects**: a project of another computer waits until you clone it or choose its folder, instead of arriving with a path that does not exist
+- **Time tracking**: hours worked on your computers add up
+- **Chat**: attach images to your answer when Claude asks a question, asks you to do something, or when you turn down a plan or a tool call: paste them, drop them on the card or pick them, up to five
 - **Devices**: drive one computer from another. Read the chat conversations open on it, answer Claude, approve what it asks, stop it, change the model or start a new conversation. Off until you allow it on that computer, and end-to-end encrypted like the rest
 - **Phone**: the page is new from end to end. Conversations that wait for you come first and are answered from the list. Inside: Claude's work grouped by step, clear requests for commands, edits, questions and plans, stop, model, effort and permission mode, photos, PDFs and project files
 - **Phone**: resume a past conversation, start one with its own model and mode, close one
@@ -14,25 +22,10 @@ All notable changes to Claude Terminal are documented in this file.
 - **Devices**: a count on the tab says how many conversations on your other computers are waiting for you
 
 ### Changed
-- **Phone**: the page and the app have to be of the same generation. Update the app on your computer, and your own server if you have one: the page says which one is behind
-
-### Fixed
-- **Chat**: stopping Claude from a phone no longer leaves an internal error code in the conversation
-
-## [1.5.0] - 2026-12-25
-
-### Added
-- **Devices**: one account for all your computers and phones. Sign in once in your browser, add the next device with a single link or QR code, remove one and it is cut off at once
-- **Sync**: end-to-end encrypted. Your devices hold the key and the server cannot read anything. A recovery key opens the account if you lose them all
-- **Sync**: what a sync replaced or deleted can be restored for 30 days, and a large disappearance asks before it is deleted everywhere
-- **Projects**: a project of another computer waits until you clone it or choose its folder, instead of arriving with a path that does not exist
-- **Time tracking**: hours worked on your computers add up
-- **Chat**: attach images to your answer when Claude asks a question: paste them, drop them on the card or pick them, up to five
-
-### Changed
 - **Devices** replaces Connectivity and its three tabs. A phone on the same Wi-Fi still works without an account
 - **Server**: rewritten as an account server, with one install command, HTTPS included. Existing servers start with no account and most no longer update by themselves: run the install command again on the server, update the app, then sign in once on each device
 - **Workflows**: the webhook address shown in the trigger is now the one that works. Copy it again from the workflow
+- **Phone**: the page and the app have to be of the same generation. Update the app on your computer, and your own server if you have one: the page says which one is behind
 
 ### Removed
 - **Cloud**: Claude sessions running on the server, project uploads, API keys, the admin interface and the per-item sync checkboxes. Remote SSH projects and claude.ai/code cover working on another machine
@@ -42,6 +35,7 @@ All notable changes to Claude Terminal are documented in this file.
 - **Security**: cloning a project on the server left the GitHub token in its git configuration, and a persistent Wi-Fi PIN was sent to the relay
 - **Accounts**: the summary stays preselected in every account switch dialog (#374)
 - **Workspaces**: a workspace written by another window or by the sync is no longer overwritten
+- **Chat**: stopping Claude from a phone no longer leaves an internal error code in the conversation
 
 ## [1.4.5] - 2026-12-22
 
