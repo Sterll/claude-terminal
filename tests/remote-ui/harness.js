@@ -16,7 +16,8 @@ const bundles = new Map();
 /** A fresh copy of a module and all it imports: `load('js/format.js')`. */
 function load(entry, names = {}) {
   if (!bundles.has(entry)) {
-    bundles.set(entry, execFileSync(process.execPath, [path.join(ROOT, 'node_modules', 'esbuild', 'bin', 'esbuild'), path.join(PAGE, entry), '--bundle', '--format=cjs', '--log-level=error'], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }));
+    const build = `process.stdout.write(require('esbuild').buildSync({ entryPoints: [${JSON.stringify(path.join(PAGE, entry))}], bundle: true, format: 'cjs', write: false, logLevel: 'error' }).outputFiles[0].text)`;
+    bundles.set(entry, execFileSync(process.execPath, ['-e', build], { cwd: ROOT, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }));
   }
   const module = { exports: {} };
   new Function('module', 'exports', ...Object.keys(names), bundles.get(entry))(module, module.exports, ...Object.values(names));
