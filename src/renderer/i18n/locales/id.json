@@ -2363,6 +2363,18 @@
     "toolOutputClipped": "Keluaran terlalu besar untuk ditampilkan seluruhnya.",
     "subagentOutputMissing": "Keluaran panggilan ini tidak ada lagi di riwayat.",
     "subagentHistoryMissing": "Pekerjaan agen ini tidak ada lagi di riwayat.",
+    "toolFailed": "Gagal",
+    "toolRefused": "Ditolak",
+    "toolStopped": "Terhenti",
+    "toolsFailed": "{count} gagal",
+    "questionUnanswered": "Pertanyaan tidak dijawab",
+    "retryConnection": "Koneksi ke Claude terputus",
+    "retryAuth": "Login akun Claude ditolak",
+    "retryLimit": "Batas penggunaan tercapai",
+    "retryOverloaded": "Claude kelebihan beban",
+    "retryServer": "Claude tidak merespons",
+    "retryAttempt": "{reason}. Mencoba lagi dalam {seconds} dtk ({attempt}/{max})",
+    "writesLost": "Disk penuh: sebagian percakapan ini tidak tersimpan. Kosongkan ruang sebelum melanjutkan.",
     "loading": "Memuat...",
     "tabConversation": "Percakapan",
     "tabChanges": "Perubahan",
@@ -6006,7 +6018,8 @@
     "otherSession": "sesi lain",
     "otherTab": "tab lain",
     "fromPilot": "Pilot",
-    "fromLead": "Dibuka oleh"
+    "fromLead": "Dibuka oleh",
+    "agent": "Agen"
   },
   "voice": {
     "openSettings": "Atur",

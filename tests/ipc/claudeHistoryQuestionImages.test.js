@@ -43,7 +43,7 @@ test.each([
   }
 });
 
-test('any other queued message is still left out', async () => {
+test('any other queued message is a message, not the images of a question', async () => {
   const messages = await replay({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'and then this' } });
-  expect(messages.map((m) => m.text)).toEqual(['go']);
+  expect(messages.map((m) => [m.role, m.text])).toEqual([['user', 'go'], ['user', 'and then this']]);
 });

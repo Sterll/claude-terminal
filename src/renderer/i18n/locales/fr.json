@@ -2363,6 +2363,18 @@
     "toolOutputClipped": "Sortie trop volumineuse pour être affichée en entier.",
     "subagentOutputMissing": "Le résultat de cet appel n'est plus dans l'historique.",
     "subagentHistoryMissing": "Le travail de cet agent n'est plus dans l'historique.",
+    "toolFailed": "Échec",
+    "toolRefused": "Refusé",
+    "toolStopped": "Interrompu",
+    "toolsFailed": "{count} en échec",
+    "questionUnanswered": "Question restée sans réponse",
+    "retryConnection": "Connexion à Claude perdue",
+    "retryAuth": "Connexion au compte Claude refusée",
+    "retryLimit": "Limite d'utilisation atteinte",
+    "retryOverloaded": "Claude est surchargé",
+    "retryServer": "Claude ne répond pas",
+    "retryAttempt": "{reason}. Nouvel essai dans {seconds} s ({attempt}/{max})",
+    "writesLost": "Disque plein : une partie de cette conversation n'a pas été enregistrée. Libérez de l'espace avant de continuer.",
     "loading": "Chargement...",
     "tabConversation": "Conversation",
     "tabChanges": "Modifications",
@@ -6006,7 +6018,8 @@
     "otherSession": "une autre session",
     "otherTab": "un autre onglet",
     "fromPilot": "Pilote",
-    "fromLead": "Ouverte par"
+    "fromLead": "Ouverte par",
+    "agent": "Agent"
   },
   "voice": {
     "openSettings": "Configurer",

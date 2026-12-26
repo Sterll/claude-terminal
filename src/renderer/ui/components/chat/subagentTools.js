@@ -14,6 +14,8 @@ const { escapeHtml } = require('../../../utils/dom');
 const { t } = require('../../../i18n');
 const { extractResultText } = require('./resultParsing');
 const { imagesOfResult } = require('./toolImages');
+const { setToolStatus } = require('./toolStatus');
+const { toolOutcome } = require('../../../../shared/tool-outcome');
 
 /** Calls drawn elsewhere than in a card. */
 const HIDDEN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet']);
@@ -21,14 +23,12 @@ const HIDDEN_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList
 const INPUT_ONLY = new Set(['Write', 'Edit']);
 const DETAIL_LENGTH = 60;
 
-const DONE_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
-
 /**
  * @param {object} deps
  * @param {(name: string) => string} deps.icon HTML
  * @param {(name: string) => string} deps.label HTML
  * @param {(name: string, input: object) => string} deps.detail text
- * @param {(name: string, input: object, output: string, result: { images?: string[], done?: boolean }) => Promise<string>} deps.format HTML
+ * @param {(name: string, input: object, output: string, result: { images?: string[], done?: boolean, outcome?: string }) => Promise<string>} deps.format HTML
  * @param {(which: { toolUseId: string, agentCallId: string }) => Promise<{ success: boolean, output?: string }>} deps.loadOutput
  * @param {(agentCallId: string) => Promise<{ success: boolean, steps?: Array<object> }>} deps.loadHistory
  */
@@ -65,11 +65,9 @@ function createSubagentTools({ icon, label, detail, format, loadOutput, loadHist
     row.setAttribute('aria-expanded', 'false');
   }
 
-  function markDone(row) {
-    const status = row.querySelector('.sa-tool-status');
-    if (!status || status.classList.contains('complete')) return;
-    status.classList.add('complete');
-    status.innerHTML = DONE_ICON;
+  function markDone(row, outcome = 'done') {
+    row.dataset.outcome = outcome;
+    setToolStatus(row.querySelector('.sa-tool-status'), outcome);
   }
 
   const panelOf = row => (row.nextElementSibling?.classList.contains('sa-tool-result') ? row.nextElementSibling : null);
@@ -100,7 +98,8 @@ function createSubagentTools({ icon, label, detail, format, loadOutput, loadHist
     let output = result?.output || '';
     let done = !!result;
     let failed = '';
-    if (!result && !INPUT_ONLY.has(name)) {
+    // A write that did not go through has its reason to show.
+    if (!result && (!INPUT_ONLY.has(name) || (row.dataset.outcome || 'done') !== 'done')) {
       panel.innerHTML = loading();
       const res = await loadOutput({ toolUseId: row.dataset.toolUseId, agentCallId: panel.dataset.agentCallId }).catch(() => null);
       done = !!res?.success;
@@ -108,15 +107,16 @@ function createSubagentTools({ icon, label, detail, format, loadOutput, loadHist
       // A call still running has no result yet, and that is no failure.
       if (!done && card?.classList.contains('done')) failed = notice(t('chat.subagentOutputMissing'));
     }
-    const html = failed + await format(name, input, output, { images: result?.images, done });
+    const html = failed + await format(name, input, output, { images: result?.images, done, outcome: row.dataset.outcome });
     // Closed, or its result came, while this was read.
     if (panel.isConnected) panel.innerHTML = html;
   }
 
   /** A call's result, as the subagent got it. */
   function settle(row, block) {
-    markDone(row);
-    if (panelOf(row) && !INPUT_ONLY.has(row.dataset.toolName)) {
+    const outcome = toolOutcome(block.is_error, extractResultText(block));
+    markDone(row, outcome);
+    if (panelOf(row) && (outcome !== 'done' || !INPUT_ONLY.has(row.dataset.toolName))) {
       open(row, { output: extractResultText(block), images: imagesOfResult(block.content) });
     }
   }
@@ -146,7 +146,7 @@ function createSubagentTools({ icon, label, detail, format, loadOutput, loadHist
         drawn.appendChild(text);
       } else if (shown(step.toolName)) {
         const row = createRow({ name: step.toolName, toolUseId: step.toolUseId, input: step.toolInput });
-        if (step.done || card.classList.contains('done')) markDone(row);
+        if (step.done || card.classList.contains('done')) markDone(row, step.outcome);
         drawn.appendChild(row);
       }
     }

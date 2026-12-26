@@ -2363,6 +2363,18 @@
     "toolOutputClipped": "输出过大，无法完整显示。",
     "subagentOutputMissing": "此调用的输出已不在历史记录中。",
     "subagentHistoryMissing": "此代理的工作记录已不在历史记录中。",
+    "toolFailed": "失败",
+    "toolRefused": "已拒绝",
+    "toolStopped": "已中断",
+    "toolsFailed": "{count} 个失败",
+    "questionUnanswered": "问题未得到回答",
+    "retryConnection": "与 Claude 的连接已断开",
+    "retryAuth": "Claude 账户登录被拒绝",
+    "retryLimit": "已达到使用上限",
+    "retryOverloaded": "Claude 负载过高",
+    "retryServer": "Claude 没有响应",
+    "retryAttempt": "{reason}。{seconds} 秒后重试（{attempt}/{max}）",
+    "writesLost": "磁盘已满：此对话的部分内容未保存。请先释放空间再继续。",
     "loading": "正在加载...",
     "tabConversation": "对话",
     "tabChanges": "变化",
@@ -6006,7 +6018,8 @@
     "otherSession": "另一个会话",
     "otherTab": "另一个标签页",
     "fromPilot": "领航会话",
-    "fromLead": "打开者"
+    "fromLead": "打开者",
+    "agent": "代理"
   },
   "voice": {
     "openSettings": "去设置",

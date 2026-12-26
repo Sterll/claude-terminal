@@ -8,9 +8,15 @@ All notable changes to Claude Terminal are documented in this file.
 - **Chat**: an image returned by a tool or an MCP server shows as an image in its card, and any image path in a tool's output opens on click. An image whose file is gone, or on another machine, is read back from the conversation
 - **Chat**: each call inside a subagent's card opens on its result, images included, and the card of a subagent is filled again in a conversation you reopen
 - **Session Replay**: images returned by a tool are shown, and each call of a group opens on its own
+- **Chat**: when Claude's API does not answer, the chat says so and which attempt is running, instead of looking like it is thinking
+- **Chat**: Claude Code's own warnings are shown, a full disk included
 - **Phone**: the images Claude reads show in the conversation, as do the ones you sent. Tap one to see it whole
 
 ### Fixed
+- **Chat**, **Session Replay**: a tool that failed no longer wears a green check. It is marked failed, refused or interrupted, a group says how many of its calls failed, and an edit that did not go through says why and is not counted as a change
+- **Chat**: a tool's check appears once it has answered, not as soon as it starts
+- **Chat**: a reopened conversation keeps the messages received while Claude was working, PDFs sent without text and the questions you turned down, and shows the files you cited by name instead of their whole content
+- **Chat**: scrolling back through a conversation no longer loses the result of a tool
 - **Chat**: a tool card opened while its tool was still running now shows the result once it arrives
 - **Chat**: the card of an image Claude read shows the image as it was then, not what the file became since
 - **Phone**: a conversation keeps its whole history, including what came before it was summed up, and older messages load as you scroll up

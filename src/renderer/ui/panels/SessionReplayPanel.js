@@ -15,6 +15,7 @@ const {
 const projectFs = require('../../utils/projectFs');
 const { splitImageSources, linkImagePaths, imageGalleryHtml, urlSafePath, FROM_TRANSCRIPT } = require('../components/chat/toolImages');
 const { createToolImageViewer } = require('../components/chat/toolImageViewer');
+const { toolStatusHtml } = require('../components/chat/toolStatus');
 const { createLightbox } = require('../components/chat/lightbox');
 
 let container = null;
@@ -356,6 +357,7 @@ function renderNormalStep(step, i) {
           ${subtitle ? `<span class="sr-step-subtitle" title="${escapeHtml(subtitle)}">${escapeHtml(truncate(subtitle, 80))}</span>` : ''}
         </div>
         <div class="sr-step-right">
+          ${toolStatusHtml(step.outcome)}
           ${tokens > 0 ? `<span class="sr-step-tokens">${formatTokens(tokens)}</span>` : ''}
           <svg class="sr-step-chevron" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
         </div>
@@ -371,6 +373,7 @@ function renderGroupStep(group, i) {
   const cat = getToolCategory(group.toolName);
   const tokens = (group.estimatedInputTokens || 0) + (group.estimatedOutputTokens || 0);
   const icon = getToolIcon(group.toolName);
+  const failed = group.steps.filter(step => step.outcome === 'failed').length;
 
   // Build accordion items from individual steps
   const accordionItems = group.steps.map((step, idx) => {
@@ -380,6 +383,7 @@ function renderGroupStep(group, i) {
       <span class="sr-group-accordion-item-subtitle" title="${escapeHtml(subtitle || '')}">
         ${escapeHtml(truncate(subtitle || `${group.toolName} #${idx + 1}`, 90))}
       </span>
+      ${toolStatusHtml(step.outcome)}
     </div>
     <div class="sr-step-body sr-group-step-body" style="display:none">${buildStepBody(step)}</div>`;
   }).join('');
@@ -399,6 +403,7 @@ function renderGroupStep(group, i) {
           <span class="sr-step-subtitle">${t('sessionReplay.groupedCalls', { count: group.count }) || `${group.count} calls`}</span>
         </div>
         <div class="sr-step-right">
+          ${failed ? `<span class="chat-tool-group-failed">${escapeHtml(t('chat.toolsFailed', { count: failed }))}</span>` : ''}
           ${tokens > 0 ? `<span class="sr-step-tokens">${formatTokens(tokens)}</span>` : ''}
           <span class="sr-step-group-badge">${group.count}</span>
           <svg class="sr-step-chevron" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>

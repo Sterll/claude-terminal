@@ -34,6 +34,7 @@
 
 const { isWaitTool, futureDatesIn } = require('../../shared/session-wait');
 const { cronToolOf, isCronDeleteTool, RECURRING_TTL_MS, cronsOf } = require('../../shared/session-cron');
+const { HANDLED_BY_APP } = require('../../shared/tool-outcome');
 const { waitsOnUser, tailOf } = require('./UserWaitGuard');
 
 // What the session is told about the tool is in UserWaitGuard's PROMPT, with
@@ -67,7 +68,7 @@ const CRON_ERRORS = {
 };
 
 /** Said with every answer: a declined call that did its work is not a failure. */
-const HANDLED = 'Claude Terminal handles scheduled jobs for this conversation itself, so this call shows as declined: that is expected, the operation above is done. Do not call the tool again for it.';
+const HANDLED = `${HANDLED_BY_APP}, so this call shows as declined: that is expected, the operation above is done. Do not call the tool again for it.`;
 /** How a job is cancelled: CronDelete cannot see the jobs the app keeps. */
 const HOW_TO_CANCEL = 'To cancel a job, call the cron_delete tool with its id: CronDelete cannot see the jobs Claude Terminal keeps.';
 

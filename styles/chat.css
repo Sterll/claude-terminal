@@ -1010,6 +1010,19 @@ mark.chat-search-hit.current {
   margin: 4px 0;
 }
 
+.chat-system-notice.warning {
+  border-left-color: var(--warning);
+}
+
+.chat-system-notice.warning .chat-system-notice-icon {
+  color: var(--warning);
+}
+
+/* Claude's API did not answer and the CLI tries again (chat/apiRetry.js) */
+.chat-api-retry .chat-tool-spinner {
+  flex-shrink: 0;
+}
+
 .chat-system-notice-icon {
   font-size: 14px;
   opacity: 0.7;
@@ -1569,6 +1582,40 @@ mark.chat-search-hit.current {
   height: 15px;
 }
 
+/* How a call that did not go through ended (chat/toolStatus.js) */
+.chat-tool-status.complete.failed,
+.chat-tool-group-status.complete.failed,
+.chat-subagent-status.complete.failed,
+.sa-tool-status.complete.failed,
+.tool-outcome.failed {
+  color: var(--danger);
+}
+
+.chat-tool-status.complete:is(.refused, .stopped),
+.chat-tool-group-status.complete:is(.refused, .stopped),
+.chat-subagent-status.complete:is(.refused, .stopped),
+.sa-tool-status.complete:is(.refused, .stopped),
+.tool-outcome:is(.refused, .stopped) {
+  color: var(--text-muted);
+}
+
+.tool-outcome {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.tool-outcome svg {
+  width: 14px;
+  height: 14px;
+}
+
+.chat-tool-group-failed {
+  flex-shrink: 0;
+  color: var(--danger);
+  font-size: var(--font-2xs);
+  font-weight: 600;
+}
+
 .chat-tool-spinner {
   width: 13px;
   height: 13px;
@@ -1650,6 +1697,19 @@ mark.chat-search-hit.current {
 
 .chat-tool-output-notice.error {
   color: var(--warning);
+}
+
+/* Why a call did not go through, in the tool's own words */
+.chat-tool-output-notice.failed,
+.chat-subagent-error {
+  color: var(--danger);
+  font-size: var(--font-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-subagent-error {
+  padding: 0 14px 10px 40px;
 }
 
 .chat-tool-content-path {
@@ -1864,6 +1924,20 @@ mark.chat-search-hit.current {
 
 .chat-subagent-card.done .chat-subagent-icon {
   color: rgba(34, 197, 94, 0.7);
+}
+
+/* An agent that did not finish its work is not green */
+.chat-subagent-card.done:has(> .chat-subagent-header .chat-subagent-status:is(.failed, .refused, .stopped)) {
+  background: rgba(255, 255, 255, 0.02);
+  border-color: var(--border-color);
+}
+
+.chat-subagent-card.done:has(> .chat-subagent-header .chat-subagent-status.failed) {
+  border-left-color: var(--danger);
+}
+
+.chat-subagent-card.done:has(> .chat-subagent-header .chat-subagent-status:is(.failed, .refused, .stopped)) .chat-subagent-icon {
+  color: var(--text-muted);
 }
 
 .chat-subagent-icon svg {

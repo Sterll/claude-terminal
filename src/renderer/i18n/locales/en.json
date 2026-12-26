@@ -2363,6 +2363,18 @@
     "toolOutputClipped": "Output too large to display in full.",
     "subagentOutputMissing": "The output of this call is no longer in the history.",
     "subagentHistoryMissing": "What this agent did is no longer in the history.",
+    "toolFailed": "Failed",
+    "toolRefused": "Refused",
+    "toolStopped": "Interrupted",
+    "toolsFailed": "{count} failed",
+    "questionUnanswered": "Question left unanswered",
+    "retryConnection": "Connection to Claude lost",
+    "retryAuth": "Claude account sign-in refused",
+    "retryLimit": "Usage limit reached",
+    "retryOverloaded": "Claude is overloaded",
+    "retryServer": "Claude is not responding",
+    "retryAttempt": "{reason}. Trying again in {seconds}s ({attempt}/{max})",
+    "writesLost": "Disk full: part of this conversation was not saved. Free some space before going on.",
     "loading": "Loading...",
     "tabConversation": "Conversation",
     "tabChanges": "Changes",
@@ -6006,7 +6018,8 @@
     "otherSession": "another session",
     "otherTab": "another tab",
     "fromPilot": "Pilot",
-    "fromLead": "Opened by"
+    "fromLead": "Opened by",
+    "agent": "Agent"
   },
   "voice": {
     "openSettings": "Set up",

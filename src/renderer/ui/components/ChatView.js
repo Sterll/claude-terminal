@@ -40,6 +40,10 @@ const { extractResultText, parseResultJson, parseCreatedTaskId } = require('./ch
 const { resolveImagePath, splitImageSources, linkImagePaths, imageGalleryHtml, imagesOfResult, urlSafePath, FROM_TRANSCRIPT } = require('./chat/toolImages');
 const { createToolImageViewer } = require('./chat/toolImageViewer');
 const { createSubagentTools } = require('./chat/subagentTools');
+const { setToolStatus, syncGroupStatus } = require('./chat/toolStatus');
+const { createApiRetry } = require('./chat/apiRetry');
+const { toolOutcome } = require('../../../shared/tool-outcome');
+const { cliNoticeText } = require('../../../shared/cli-notices');
 const { parseCompactReport, buildCompactReport } = require('./chat/compactReport');
 const { planRewind, rewindOutcome } = require('./chat/rewindReport');
 const { isCardFrame: isSubagentCardFrame, opensCard: opensOrphanCard, describeOrphan } = require('./chat/orphanSubagents');
@@ -63,7 +67,7 @@ const { createTicketsTab } = require('./chat/ticketsTab');
 const { createTicketsWiring } = require('./chat/ticketsWiring');
 const { formatTokenCount, contextSummaryText, contextSummaryHtml, compactionLineText, compactionLineHtml, contextUsageRows } = require('./chat/contextUsage');
 const { createContextHandoff, normalizeHandoffThreshold, autoCompactWindowFor, buildHandoffSeed, parseHandoffSeed, parseHandoffRequest } = require('./chat/contextHandoff');
-const { parseMessages, promptText: messagePromptText, messagesHtml } = require('./chat/sessionMessages');
+const { parseMessages, parseAgentMessage, promptText: messagePromptText, messagesHtml } = require('./chat/sessionMessages');
 const { parseReports, promptText: reportPromptText, reportsHtml } = require('./chat/relayedReports');
 const { carryWorthOffering } = require('./accountSwitchCarry');
 const { createIdleHibernation, hibernateDelayMs } = require('./chat/idleHibernation');
@@ -122,16 +126,21 @@ function renderMarkdown(text) {
  * the reports a topic's sessions sent their pilot (chat/relayedReports.js),
  * folded. Null for anything the user typed.
  * @param {string} text
+ * @param {{ midTurn?: boolean }} [options] midTurn: it came in during a turn, the
+ *   only way one of the session's own agents writes to it
  * @returns {string|null}
  */
-function relayedHtml(text) {
+function relayedHtml(text, { midTurn = false } = {}) {
   if (!text) return null;
   const deps = { escapeHtml, renderMarkdown, t };
-  const messages = parseMessages(text);
+  const messages = parseMessages(text) || (midTurn ? parseAgentMessage(text) : null);
   if (messages) return messagesHtml(messages, deps);
   const reports = parseReports(text);
   return reports ? reportsHtml(reports, deps) : null;
 }
+
+/** What a message cited, on its chip once the conversation is opened again. */
+const CITED_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
 
 /** What a user message asked, for naming its tab: without the frame another session's text comes in. */
 function promptText(text) {
@@ -324,6 +333,11 @@ class ChatView extends BaseComponent {
   let reportedCompaction = { sessionId: null, model: '', value: null };
   let compactionFetchBusy = false;
   const toolCards = new Map(); // content_block index -> element
+  // Tool use id -> card, for a call whose message is over and whose result is
+  // still to come. Block indices start again with the next message.
+  const runningTools = new Map();
+  // Calls turned down here or by a rule: their result reads like any failure
+  const refusedCalls = new Set();
   const toolInputBuffers = new Map(); // content_block index -> accumulated JSON string
   const todoToolIndices = new Map(); // block index -> { kind: 'TaskCreate'|'TaskUpdate'|'TaskList'|'TaskGet'|'TodoWrite', toolUseId }
   const taskToolIndices = new Map(); // block index -> { card, toolUseId } for Task (subagent) tools
@@ -4486,6 +4500,7 @@ class ChatView extends BaseComponent {
       if (actionCard) settled = { outcome: 'cannot', note: feedback || '', images };
       card.querySelector('.chat-perm-btn.deny')?.classList.add('chosen');
       card.classList.add('resolved', 'denied');
+      if (card.dataset.callId) refusedCalls.add(card.dataset.callId);
       result = { behavior: 'deny', message };
     }
 
@@ -4758,6 +4773,7 @@ class ChatView extends BaseComponent {
       contentEl.innerHTML = notice + await formatToolContent(toolName, toolInput, output, {
         images: images?.length ? images : toolResultImages.get(card),
         done: !!card.querySelector('.chat-tool-status.complete'),
+        outcome: card.dataset.toolDone,
       });
       scrollToBottom();
     } catch (e) { /* ignore */ }
@@ -4815,8 +4831,14 @@ class ChatView extends BaseComponent {
   /**
    * @param {{ images?: string[], done?: boolean }} [result] the images at hand, and whether the call answered
    */
-  async function formatToolContent(toolName, input, output, { images = [], done = false } = {}) {
+  async function formatToolContent(toolName, input, output, { images = [], done = false, outcome = 'done' } = {}) {
     const name = (toolName || '').toLowerCase();
+    // These show their input or their file, neither of which says that the
+    // call did not go through, or why.
+    const reason = output && ['failed', 'refused', 'stopped'].includes(outcome) && ['write', 'edit', 'read'].includes(name)
+      ? `<div class="chat-tool-output-notice failed">${escapeHtml(output.replace(/<\/?tool_use_error>/g, '').trim())}</div>`
+      : '';
+    if (reason && name === 'read') return `<div class="chat-tool-content-path">${escapeHtml(input.file_path || '')}</div>${reason}`;
     // What a Read returned, rather than its file: rewritten since, that would
     // be another image than the one Claude saw. The file stands in until the
     // call answers, and when the transcript does not have the image.
@@ -4828,7 +4850,7 @@ class ChatView extends BaseComponent {
     if (name === 'write') {
       const path = input.file_path || '';
       const content = input.content || '';
-      return `<div class="chat-tool-content-path">${escapeHtml(path)}</div>
+      return `<div class="chat-tool-content-path">${escapeHtml(path)}</div>${reason}
         <div class="chat-diff-viewer">${renderFileLines(content, '+', 1)}</div>`;
     }
 
@@ -4837,7 +4859,7 @@ class ChatView extends BaseComponent {
       const oldStr = input.old_string || '';
       const newStr = input.new_string || '';
       const startLine = path ? await getLineOffset(path, oldStr) : 1;
-      return `<div class="chat-tool-content-path">${escapeHtml(path)}</div>
+      return `<div class="chat-tool-content-path">${escapeHtml(path)}</div>${reason}
         <div class="chat-diff-viewer">${renderDiffLines(oldStr, newStr, startLine)}</div>`;
     }
 
@@ -4956,6 +4978,16 @@ class ChatView extends BaseComponent {
         <span>${escapeHtml(t('chat.questionAnswered') || 'Answered')}</span>
       </div>
       <div class="chat-qa-summary">${pairsHtml}</div>
+    `;
+  }
+
+  /** Questions the user turned down, or that a stop left open. */
+  function unansweredQuestionHtml(questions) {
+    return `
+      <div class="chat-question-header resolved">
+        <span>${escapeHtml(t('chat.questionUnanswered'))}</span>
+      </div>
+      <div class="chat-qa-summary">${questions.map(question => `<div class="chat-qa-pair"><span class="chat-qa-question">${escapeHtml(question)}</span></div>`).join('')}</div>
     `;
   }
 
@@ -5314,6 +5346,7 @@ class ChatView extends BaseComponent {
       command: '&#9889;',   // ⚡
       model: '&#10022;',    // ✦
       handoff: '&#8644;',   // ⇄
+      warning: '&#9888;',   // ⚠
     };
     // /compact's output lists every hook it ran, each with its whole command
     // line: fold that under one summary line (live and replayed alike)
@@ -5322,7 +5355,7 @@ class ChatView extends BaseComponent {
       if (report) return buildCompactReport(report, { t, escapeHtml, icon: icons.command });
     }
     const el = document.createElement('div');
-    el.className = 'chat-system-notice';
+    el.className = icon === 'warning' ? 'chat-system-notice warning' : 'chat-system-notice';
     el.innerHTML = `<span class="chat-system-notice-icon">${icons[icon] || icons.info}</span><span class="chat-system-notice-text">${escapeHtml(text)}</span>`;
     return el;
   }
@@ -5536,6 +5569,7 @@ class ChatView extends BaseComponent {
       const card = _makeToolCard(toolName, truncated);
       last.querySelector('.chat-tool-group-items').appendChild(card);
       _updateGroupBadge(last);
+      syncGroupStatus(last);
       scrollToBottom();
       return card;
     }
@@ -5551,6 +5585,7 @@ class ChatView extends BaseComponent {
       const card = _makeToolCard(toolName, truncated);
       items.appendChild(card);
       _updateGroupBadge(group);
+      syncGroupStatus(group);
       scrollToBottom();
       return card;
     }
@@ -5562,31 +5597,22 @@ class ChatView extends BaseComponent {
     return el;
   }
 
-  function completeToolCard(el) {
+  /** @param {'done'|'failed'|'refused'|'stopped'} [outcome] */
+  function completeToolCard(el, outcome = 'done') {
     if (!el) return;
     // A custom card (CronCreate, ScheduleWakeup...) replaces its status pill
     // with its own markup: the group below reads this instead.
-    el.dataset.toolDone = '1';
-    const status = el.querySelector('.chat-tool-status');
-    if (status) {
-      status.classList.remove('running');
-      status.classList.add('complete');
-      status.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
-    }
-    // If inside a group, check if all items are done → mark group complete
+    el.dataset.toolDone = outcome;
+    setToolStatus(el.querySelector('.chat-tool-status'), outcome);
     const group = el.closest('.chat-tool-group');
-    if (group) {
-      const cards = group.querySelectorAll('.chat-tool-group-items > .chat-tool-card');
-      const allComplete = [...cards].every(c => c.dataset.toolDone === '1' || c.querySelector('.chat-tool-status.complete'));
-      if (allComplete) {
-        const gs = group.querySelector('.chat-tool-group-status');
-        if (gs) {
-          gs.classList.remove('running');
-          gs.classList.add('complete');
-          gs.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
-        }
-      }
-    }
+    if (group) syncGroupStatus(group);
+  }
+
+  /** Closes the cards no result came for, so none spins for good. */
+  function settleToolCards(outcome) {
+    for (const card of new Set([...toolCards.values(), ...runningTools.values()])) completeToolCard(card, outcome);
+    toolCards.clear();
+    runningTools.clear();
   }
 
   // ── Session changes tab (files modified during this session) ──
@@ -5598,6 +5624,7 @@ class ChatView extends BaseComponent {
   // A subagent tool_use arrives twice, once streamed and once in the full
   // assistant message, so count it by id.
   const recordedToolUseIds = new Set();
+  const editedBy = new Map(); // tool use id -> the file it was counted for
 
   // Artifacts this session produced. Session-scoped like the tally below, and
   // fed from the same recordFileChange() the tool stream already drives.
@@ -5688,8 +5715,19 @@ class ChatView extends BaseComponent {
     const cur = sessionFileTally.get(path) || { edits: 0 };
     cur.edits += 1;
     sessionFileTally.set(path, cur);
+    if (toolUseId) editedBy.set(toolUseId, path);
     // The transcript now has one more edit than we last read.
     liveChangesStale = true;
+    updateChangesTab();
+  }
+
+  /** An edit that did not go through changed nothing: it was counted as it was asked for. */
+  function forgetFileChange(toolUseId) {
+    const path = editedBy.get(toolUseId);
+    if (!path) return;
+    editedBy.delete(toolUseId);
+    const cur = sessionFileTally.get(path);
+    if (cur && --cur.edits <= 0) sessionFileTally.delete(path);
     updateChangesTab();
   }
 
@@ -6334,20 +6372,16 @@ class ChatView extends BaseComponent {
     if (descEl && desc) descEl.textContent = desc;
   }
 
-  function completeSubagentCard(el, stats = null) {
+  function completeSubagentCard(el, stats = null, outcome = 'done') {
     if (!el) return;
-    const status = el.querySelector('.chat-subagent-status');
-    if (status) {
-      status.classList.remove('running');
-      status.classList.add('complete');
-      status.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
+    // Closed already, by its own frames or its result: a sweep has nothing to
+    // say about how it ended, only a result that says it failed does.
+    if (!el.classList.contains('done') || outcome === 'failed' || outcome === 'refused') {
+      setToolStatus(el.querySelector('.chat-subagent-status'), outcome);
     }
     el.classList.add('done');
-    // Mark all remaining mini-tools as complete
-    el.querySelectorAll('.sa-tool-status:not(.complete)').forEach(s => {
-      s.classList.add('complete');
-      s.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
-    });
+    // Mark all remaining mini-tools as over
+    el.querySelectorAll('.sa-tool-status:not(.complete)').forEach(s => setToolStatus(s, outcome === 'done' ? 'done' : 'stopped'));
     // Clear live activity text
     const activityEl = el.querySelector('.chat-subagent-activity');
     if (activityEl) activityEl.textContent = '';
@@ -6383,6 +6417,16 @@ class ChatView extends BaseComponent {
         el.appendChild(footer);
       }
     }
+  }
+
+  /** Why an agent did not run, under its line: its card has no output to open. */
+  function noteSubagentFailure(card, output) {
+    const said = String(output || '').replace(/<\/?tool_use_error>/g, '').trim();
+    if (!said || card.querySelector('.chat-subagent-error')) return;
+    const el = document.createElement('div');
+    el.className = 'chat-subagent-error';
+    el.textContent = said.length > 600 ? `${said.slice(0, 600)}…` : said;
+    card.querySelector('.chat-subagent-header').after(el);
   }
 
   /**
@@ -6446,8 +6490,8 @@ class ChatView extends BaseComponent {
   }
 
   /** Close every adopted card, for a turn or session that ended badly. */
-  function settleOrphanSubagents() {
-    for (const [, info] of orphanSubagents) completeSubagentCard(info.card);
+  function settleOrphanSubagents(outcome = 'done') {
+    for (const [, info] of orphanSubagents) completeSubagentCard(info.card, null, outcome);
     orphanSubagents.clear();
   }
 
@@ -6853,9 +6897,6 @@ class ChatView extends BaseComponent {
               subagentTools.setInput(mini, toolInput);
             } catch (e) { /* partial JSON */ }
           }
-
-          // Mark mini tool as complete
-          subagentTools.markDone(mini);
         }
         break;
       }
@@ -6910,6 +6951,7 @@ class ChatView extends BaseComponent {
           matchedMini = info.bodyEl.querySelector(`.sa-tool[data-tool-use-id="${CSS.escape(block.tool_use_id)}"]`);
         }
         if (matchedMini) subagentTools.settle(matchedMini, block);
+        if (block.is_error) forgetFileChange(block.tool_use_id);
       }
     }
     scrollToBottom();
@@ -7173,6 +7215,7 @@ class ChatView extends BaseComponent {
     const el = document.createElement('div');
     el.className = 'chat-perm-card';
     el.dataset.requestId = requestId;
+    if (data.toolUseID) el.dataset.callId = data.toolUseID;
     el.dataset.toolName = toolName;
     el.dataset.toolInput = JSON.stringify(input || {});
     el.dataset.suggestions = JSON.stringify(suggestions || []);
@@ -8447,12 +8490,15 @@ class ChatView extends BaseComponent {
     canSerialize: (el) => el.dataset?.serializable === '1',
   });
   transcriptPruner.observe();
+  const apiRetry = createApiRetry({ messagesEl, onShow: (text) => { removeThinkingIndicator(); setStatus('thinking', text); scrollToBottom(); } });
 
   // ── IPC: SDK Messages ──
 
   const unsubMessage = api.chat.onMessage(({ sessionId: sid, message }) => {
     if (sid !== sessionId) return;
     noteActivity();
+    // Any frame of a reply or a result says the API answered
+    if (message.type !== 'system') apiRetry.clear();
     // The main loop's calls are what keep its prompt cache alive
     if (isMainApiCall(message)) warmCompaction?.noteApiCall();
 
@@ -8493,6 +8539,15 @@ class ChatView extends BaseComponent {
         if (message.slash_commands && Array.isArray(message.slash_commands)) {
           slashCommands = message.slash_commands;
         }
+      } else if (message.subtype === 'api_retry') {
+        apiRetry.show(message);
+      } else if (message.subtype === 'permission_denied') {
+        // Its result follows, and says why on the call's own card
+        if (message.tool_use_id) refusedCalls.add(message.tool_use_id);
+      } else if (message.subtype === 'session_writes_lost') {
+        appendSystemNotice(t('chat.writesLost'), 'warning');
+      } else if (cliNoticeText(message)) {
+        appendSystemNotice(cliNoticeText(message), 'warning');
       } else if (message.subtype === 'status' && message.status === 'compacting') {
         removeThinkingIndicator();
         appendCompactingIndicator();
@@ -8642,6 +8697,8 @@ class ChatView extends BaseComponent {
     // Result — update stats. Also detect SDK errors.
     if (message.type === 'result') {
       superseded.onFrame(message);
+      // Whatever stopped the turn stopped its calls
+      settleToolCards('stopped');
       // No gauge update here: `message.usage` is the turn's total across every
       // API call it made, not what occupies the window. The assistant frames
       // above carry that.
@@ -8925,13 +8982,14 @@ class ChatView extends BaseComponent {
       case 'message_stop':
         removeThinkingIndicator();
         finalizeStreamBlock();
-        // Always complete any remaining tool cards — if a tool_result was missed
-        // or matching failed, this prevents spinners from staying stuck forever
-        for (const [, card] of toolCards) {
-          completeToolCard(card);
-        }
+        // The message that asks for the tools is over, not the tools: each card
+        // stays at work until its own result.
+        for (const [, card] of toolCards) runningTools.set(card.dataset.toolUseId, card);
         toolCards.clear();
         if (!currentMsgHasToolUse) {
+          // A reply without tools ends the turn: a card still at work missed
+          // its result, and would spin for good.
+          settleToolCards('done');
           // Turn is complete (no tool use) — reset streaming
           // The `result` message is what confirms the turn; until then a
           // parked model/effort switch stays parked.
@@ -8951,7 +9009,7 @@ class ChatView extends BaseComponent {
    */
   function findNextUserUuid(messages, fromIdx) {
     for (let i = fromIdx + 1; i < messages.length; i++) {
-      if (messages[i]?.role === 'user') return messages[i].uuid || null;
+      if (messages[i]?.role === 'user' && !messages[i].midTurn) return messages[i].uuid || null;
     }
     return null;
   }
@@ -9059,6 +9117,12 @@ class ChatView extends BaseComponent {
     scrollToBottom();
   }
 
+  /** How a call ended, a refusal given here included whatever its words. */
+  function outcomeOf(block, output) {
+    const outcome = toolOutcome(block.is_error, output);
+    return outcome === 'failed' && refusedCalls.has(block.tool_use_id) ? 'refused' : outcome;
+  }
+
   function processToolResultBlock(block) {
     // Any tool may have committed, pushed or edited: the Git tab re-reads soon.
     gitTab.markStale();
@@ -9114,7 +9178,9 @@ class ChatView extends BaseComponent {
         const raw = typeof block.content === 'string' ? block.content
           : Array.isArray(block.content) ? block.content.map(b => b.text || '').join('\n') : '';
         const stats = parseResultJson(raw);
-        completeSubagentCard(info.card, stats);
+        const outcome = outcomeOf(block, raw);
+        completeSubagentCard(info.card, stats, outcome);
+        if (outcome !== 'done') noteSubagentFailure(info.card, raw);
         info.completed = true;
         break;
       }
@@ -9126,6 +9192,7 @@ class ChatView extends BaseComponent {
     for (const [idx, card] of toolCards) {
       if (card.dataset.toolUseId === block.tool_use_id) { matchedCard = card; matchedIdx = idx; break; }
     }
+    if (!matchedCard) matchedCard = runningTools.get(block.tool_use_id) || null;
     if (!matchedCard && block.tool_use_id) {
       try {
         matchedCard = messagesEl.querySelector(`.chat-tool-card[data-tool-use-id="${CSS.escape(block.tool_use_id)}"]`);
@@ -9143,6 +9210,9 @@ class ChatView extends BaseComponent {
     if (output) matchedCard.dataset.toolOutput = output;
 
     const bgName = matchedCard.dataset.toolName;
+    const outcome = outcomeOf(block, output);
+    if (outcome !== 'done') forgetFileChange(block.tool_use_id);
+    completeToolCard(matchedCard, outcome);
 
     const resultImages = imagesOfResult(block.content);
     // Here, a Read shows the file itself and the CLI names the file of the rest.
@@ -9152,7 +9222,7 @@ class ChatView extends BaseComponent {
     // Opened while the tool ran, the card shows its input, or for a Read the
     // file as it was, maybe not written yet: the result takes its place.
     const openContent = matchedCard.querySelector('.chat-tool-content');
-    if (openContent && (output || resultImages.length) && !['Write', 'Edit'].includes(bgName)) {
+    if (openContent && (output || resultImages.length) && (outcome !== 'done' || !['Write', 'Edit'].includes(bgName))) {
       openContent.remove();
       if (matchedCard.classList.contains('expanded')) toggleToolCard(matchedCard, resultImages);
     }
@@ -9174,8 +9244,9 @@ class ChatView extends BaseComponent {
       }
     }
 
-    // Result-enriched renderers (CronList etc.)
-    if (bgName) {
+    // Result-enriched renderers (CronList etc.). An error is not theirs to
+    // read, except for a message to another tab, which says it was not sent.
+    if (bgName && (outcome === 'done' || /__tab_send$/.test(bgName))) {
       let inputForResult = {};
       try { inputForResult = JSON.parse(matchedCard.dataset.toolInput || '{}'); } catch (_) { /* ignore */ }
       const parsedForResult = parseResultJson(output);
@@ -9187,7 +9258,15 @@ class ChatView extends BaseComponent {
       }
     }
 
-    if (bgName === 'Monitor' || bgName === 'TaskOutput' || bgName === 'TaskStop') {
+    // A custom card has no mark and no output to open: its reason goes under it.
+    if (outcome !== 'done' && !matchedCard.querySelector('.chat-tool-status, .chat-relayed-report') && output) {
+      const said = document.createElement('div');
+      said.className = 'chat-tool-output-notice failed';
+      said.textContent = output.replace(/<\/?tool_use_error>/g, '').trim();
+      matchedCard.appendChild(said);
+    }
+
+    if (outcome === 'done' && (bgName === 'Monitor' || bgName === 'TaskOutput' || bgName === 'TaskStop')) {
       let toolInput = {};
       try { toolInput = JSON.parse(matchedCard.dataset.toolInput || '{}'); } catch (_) { /* ignore */ }
       const taskId = toolInput.task_id || toolInput.shell_id;
@@ -9221,8 +9300,10 @@ class ChatView extends BaseComponent {
       }
     }
 
-    completeToolCard(matchedCard);
+    // Again for a card just redrawn by its result
+    completeToolCard(matchedCard, outcome);
     if (matchedIdx !== null) toolCards.delete(matchedIdx);
+    runningTools.delete(block.tool_use_id);
   }
 
   /**
@@ -9451,18 +9532,18 @@ class ChatView extends BaseComponent {
     if (sid !== sessionId) return;
     // A remote session that lost its host: picked up again once it is back
     const turnWasRunning = isStreaming;
+    apiRetry.clear();
     if (errorType === 'connection_lost') remoteChat.onConnectionLost({ turnWasRunning });
     removeThinkingIndicator();
     finalizeStreamBlock();
     resolveAllPendingCards();
     // Complete all pending tool/subagent cards so spinners don't stay stuck
-    for (const [, card] of toolCards) completeToolCard(card);
-    toolCards.clear();
+    settleToolCards('stopped');
     for (const [idx, info] of taskToolIndices) {
-      completeSubagentCard(info.card);
+      completeSubagentCard(info.card, null, 'stopped');
       taskToolIndices.delete(idx);
     }
-    settleOrphanSubagents();
+    settleOrphanSubagents('stopped');
     // The dedicated chat-account-limit handler will surface the switch modal
     // and replay the turn — suppress the generic error banner in that case.
     if (!isAborting && !switchingAccount && errorType !== 'usage_limit') {
@@ -9922,17 +10003,17 @@ class ChatView extends BaseComponent {
     isAborting = false;
     finalizeStreamBlock();
     resolveAllPendingCards();
-    for (const [, card] of toolCards) completeToolCard(card);
-    toolCards.clear();
+    settleToolCards('stopped');
     for (const [idx, info] of taskToolIndices) {
-      completeSubagentCard(info.card);
+      completeSubagentCard(info.card, null, 'stopped');
       taskToolIndices.delete(idx);
     }
-    settleOrphanSubagents();
+    settleOrphanSubagents('stopped');
   }
 
   const unsubDone = api.chat.onDone(({ sessionId: sid, interrupted }) => {
     if (sid !== sessionId) return;
+    apiRetry.clear();
     // A limit reported in-band leaves the session alive, so the switch has to
     // close it — and that abort comes back as an interrupted `done` under the
     // same handle. It is our own doing, not a turn ending: the interrupted
@@ -9959,18 +10040,16 @@ class ChatView extends BaseComponent {
 
     setStreaming(false);
     // Complete all tool cards
-    for (const [, card] of toolCards) {
-      completeToolCard(card);
-    }
-    toolCards.clear();
+    const leftover = wasInterrupted ? 'stopped' : 'done';
+    settleToolCards(leftover);
     // Complete all subagent cards
     for (const [idx, info] of taskToolIndices) {
-      completeSubagentCard(info.card);
+      completeSubagentCard(info.card, null, leftover);
       taskToolIndices.delete(idx);
     }
     // `chat-done` closes the stream, not a turn (a turn ends on its result):
     // no frame reaches an adopted card after it, so it would spin for good.
-    settleOrphanSubagents();
+    settleOrphanSubagents(leftover);
     sessionBrief.onTurnEnd();
   });
   unsubscribers.push(unsubDone);
@@ -10579,7 +10658,7 @@ class ChatView extends BaseComponent {
     /** UUID of the first user prompt in a window, for the fork guard. */
     function firstUserUuid(list) {
       for (const msg of list) {
-        if (msg.role === 'user') return msg.uuid || null;
+        if (msg.role === 'user' && !msg.midTurn) return msg.uuid || null;
       }
       return null;
     }
@@ -10681,6 +10760,7 @@ class ChatView extends BaseComponent {
         renderHistoryMessages(older, {
           anchor,
           nextUserUuid,
+          window: msgs,
           onComplete: () => {
             messagesEl.scrollTop = beforeTop + (messagesEl.scrollHeight - beforeHeight);
             syncHistoryTop(result, msgs.length);
@@ -10788,10 +10868,12 @@ class ChatView extends BaseComponent {
    *   this page. `messages` is only one page of the session, so the last assistant
    *   messages have no user prompt after them *within the page* — without this the
    *   fork guard would read them as forks off the tail and stay unarmed.
+   * @param {Array} [options.window] - Everything read so far, `messages` included: a call
+   *   at the end of this page may have its result at the start of the next one.
    * @param {Function} [options.onComplete] - Called once every batch is in the DOM.
    */
   function renderHistoryMessages(messages, options = {}) {
-    const { anchor = null, nextUserUuid = null, onComplete = null } = options;
+    const { anchor = null, nextUserUuid = null, window: known = messages, onComplete = null } = options;
 
     // Build a map of tool_use_id -> tool_result output for enriching tool cards
     const toolResults = new Map();
@@ -10800,14 +10882,25 @@ class ChatView extends BaseComponent {
     const clippedResults = new Map();
     const questionAnswers = new Map();
     const answerImages = new Map();
-    for (const msg of messages) {
+    const failedResults = new Set();
+    // Questions the app's quit cut off and the user answered since, in a message
+    const answeredLater = new Set();
+    // The one it ends on comes back as a card to answer (restoreShutdownQuestion)
+    const openQuestion = findShutdownQuestion(known)?.toolUseId;
+    for (const msg of known) {
+      if (msg.role === 'user') for (const question of Object.keys(parseAnswerText(msg.typedText ?? msg.text) || {})) answeredLater.add(question);
       if (msg.role === 'question_images') answerImages.set(msg.toolUseId, msg.images);
       if (msg.role === 'tool_result' && msg.toolUseId) {
         toolResults.set(msg.toolUseId, msg.output || '');
         if (msg.outputTruncated) clippedResults.set(msg.toolUseId, msg.outputLength || 0);
         if (msg.answers) questionAnswers.set(msg.toolUseId, msg.answers);
+        if (msg.isError) failedResults.add(msg.toolUseId);
       }
     }
+    // A call without a result was cut short, unless the other computer is still at it.
+    const outcomeFor = (toolUseId) => (toolResults.has(toolUseId)
+      ? toolOutcome(failedResults.has(toolUseId), toolResults.get(toolUseId))
+      : peer?.running ? 'running' : 'stopped');
 
     // Time-sliced rendering: build DOM in a fragment and yield once the frame
     // budget is spent, so a long replay never freezes the UI.
@@ -10885,15 +10978,17 @@ class ChatView extends BaseComponent {
         } else if (msg.role === 'user') {
           // A session opened by a context handoff: the summary is drawn as the
           // divider it was, and the bubble keeps only what the user typed.
-          const handoff = parseHandoffSeed(msg.text);
+          // What was typed, not the files it cited, which come as chips
+          const written = msg.typedText ?? msg.text;
+          const handoff = parseHandoffSeed(written);
           if (handoff) {
             const divider = buildHandoffDivider(handoff, { withSummary: true });
             divider.classList.add('history');
             fragment.appendChild(divider);
-            if (!handoff.text && !(msg.images && msg.images.length)) continue;
+            if (!handoff.text && !msg.images?.length && !msg.mentions?.length && !msg.documents) continue;
           }
-          const shownText = handoff ? handoff.text : msg.text;
-          const fromSession = relayedHtml(shownText);
+          const shownText = handoff ? handoff.text : written;
+          const fromSession = relayedHtml(shownText, { midTurn: msg.midTurn });
           // The answer to a question the quit cut off: the card it answered.
           // Read after the handoff seed, since an idle conversation's new
           // session opens on the answer followed by the summary (the divider
@@ -10909,7 +11004,11 @@ class ChatView extends BaseComponent {
           const el = document.createElement('div');
           el.className = 'chat-msg chat-msg-user history';
           el.dataset.serializable = '1';
-          let userHtml = '';
+          const chips = [...(msg.mentions || [])];
+          if (msg.documents) chips.push(msg.documents > 1 ? `${msg.documents} PDF` : 'PDF');
+          let userHtml = chips.length
+            ? `<div class="chat-msg-mentions">${chips.map(label => `<span class="chat-msg-mention-tag">${CITED_ICON}<span>${escapeHtml(label)}</span></span>`).join('')}</div>`
+            : '';
           if (msg.images && msg.images.length > 0) {
             userHtml += `<div class="chat-msg-images">${msg.images.map(img => {
               const dataUrl = `data:${img.mediaType || 'image/png'};base64,${img.base64}`;
@@ -10981,6 +11080,15 @@ class ChatView extends BaseComponent {
               el.className = 'chat-question-card resolved history';
               el.innerHTML = resolvedQuestionHtml(answers, answerImages.get(msg.toolUseId));
               fragment.appendChild(el);
+            } else if (msg.toolUseId !== openQuestion && toolResults.has(msg.toolUseId) && ['refused', 'stopped'].includes(outcomeFor(msg.toolUseId))) {
+              const asked = (Array.isArray(msg.toolInput?.questions) ? msg.toolInput.questions : [])
+                .map(q => q?.question).filter(q => typeof q === 'string' && !answeredLater.has(q));
+              if (asked.length) {
+                const el = document.createElement('div');
+                el.className = 'chat-question-card resolved unanswered history';
+                el.innerHTML = unansweredQuestionHtml(asked);
+                fragment.appendChild(el);
+              }
             }
             continue;
           }
@@ -11015,6 +11123,9 @@ class ChatView extends BaseComponent {
               <div class="chat-subagent-body"></div>
             `;
             if (msg.toolUseId) el.dataset.agentCallId = msg.toolUseId;
+            const outcome = outcomeFor(msg.toolUseId);
+            setToolStatus(el.querySelector('.chat-subagent-status'), outcome);
+            if (outcome === 'failed' || outcome === 'refused') noteSubagentFailure(el, toolResults.get(msg.toolUseId));
             el.querySelector('.chat-subagent-header').addEventListener('click', () => {
               if (el.classList.toggle('expanded')) subagentTools.fill(el);
             });
@@ -11038,7 +11149,8 @@ class ChatView extends BaseComponent {
             continue;
           }
 
-          recordFileChange(msg.toolName, msg.toolInput || {}, msg.toolUseId);
+          const outcome = outcomeFor(msg.toolUseId);
+          if (!failedResults.has(msg.toolUseId)) recordFileChange(msg.toolName, msg.toolInput || {}, msg.toolUseId);
           const detail = getToolDisplayInfo(msg.toolName, msg.toolInput || {});
           const el = document.createElement('div');
           el.className = 'chat-tool-card history';
@@ -11051,10 +11163,10 @@ class ChatView extends BaseComponent {
               <span class="chat-tool-name">${formatToolName(msg.toolName)}</span>
               <span class="chat-tool-detail">${truncated ? escapeHtml(truncated) : ''}</span>
             </div>
-            <div class="chat-tool-status complete">
-              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
-            </div>
+            <div class="chat-tool-status"></div>
           `;
+          if (outcome !== 'running') el.dataset.toolDone = outcome;
+          setToolStatus(el.querySelector('.chat-tool-status'), outcome);
 
           applyToolColor(el, msg.toolName);
           if (msg.toolUseId) el.dataset.toolUseId = msg.toolUseId;
@@ -11080,16 +11192,15 @@ class ChatView extends BaseComponent {
           if (fragLast?.classList.contains('chat-tool-group') && fragLast.dataset.toolName === msg.toolName) {
             fragLast.querySelector('.chat-tool-group-items').appendChild(el);
             _updateGroupBadge(fragLast);
+            syncGroupStatus(fragLast);
           } else if (fragLast?.classList.contains('chat-tool-card') &&
               fragLast.dataset.toolName === msg.toolName) {
             const group = _makeToolGroup(msg.toolName);
-            const gs = group.querySelector('.chat-tool-group-status');
-            gs.classList.remove('running'); gs.classList.add('complete');
-            gs.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
             fragLast.replaceWith(group);
             group.querySelector('.chat-tool-group-items').appendChild(fragLast);
             group.querySelector('.chat-tool-group-items').appendChild(el);
             _updateGroupBadge(group);
+            syncGroupStatus(group);
           } else {
             fragment.appendChild(el);
           }
@@ -11284,6 +11395,7 @@ class ChatView extends BaseComponent {
       if (_scrollRafId) { cancelAnimationFrame(_scrollRafId); _scrollRafId = null; }
       // Clean up Maps and Sets to free memory
       toolCards.clear();
+      runningTools.clear();
       toolInputBuffers.clear();
       todoToolIndices.clear();
       taskToolIndices.clear();

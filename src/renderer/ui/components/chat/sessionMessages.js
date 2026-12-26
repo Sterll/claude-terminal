@@ -117,6 +117,24 @@ function parseMessages(text) {
   return messages.length && !rest.trim() ? messages : null;
 }
 
+// What the CLI frames itself: one of the session's own agents writing to it, or
+// another Claude Code session on this machine.
+const AGENT_BLOCK = /^\s*<(agent-message|cross-session-message)((?:\s(?:[^>"]|"[^"]*")*)?)>\n?([\s\S]*?)\n?<\/\1>\s*$/;
+
+/**
+ * A message the CLI delivered from an agent, in the shape messagesHtml draws.
+ * Only for a message known to have come in that way: typed, it is just text.
+ * @param {string} text
+ * @returns {Array<{ from: string, tab: string, body: string, agent?: true }>|null}
+ */
+function parseAgentMessage(text) {
+  const m = AGENT_BLOCK.exec(String(text || ''));
+  if (!m) return null;
+  // An agent's `from` is an internal id, no name to show
+  const name = /\sfrom-name="([^"]*)"/.exec(m[2])?.[1] || '';
+  return [{ from: name, tab: '', body: m[3].trim(), ...(m[1] === 'agent-message' ? { agent: true } : {}) }];
+}
+
 /*
  * A slash command: a slash, a name (`compact`, `plugin:install`) and nothing
  * else in that first word. A message opening on a path ("/tmp/x.log shows
@@ -206,7 +224,7 @@ function messagesHtml(messages, { escapeHtml, renderMarkdown, t }) {
   return messages.map((m) => `<details class="chat-relayed-report" data-kind="message"${m.pilot ? ' data-sender="pilot"' : ''} open><summary>`
     + INCOMING_ICON
     + `<span class="chat-relayed-kind">${escapeHtml(t(m.lead ? 'sessionMessages.fromLead' : m.pilot ? 'sessionMessages.fromPilot' : 'sessionMessages.from'))}</span>`
-    + `<span class="chat-relayed-from">${escapeHtml(m.from || t('sessionMessages.otherSession'))}</span>`
+    + `<span class="chat-relayed-from">${escapeHtml(m.from || t(m.agent ? 'sessionMessages.agent' : 'sessionMessages.otherSession'))}</span>`
     + CHEVRON
     + `</summary><div class="chat-msg-content">${renderMarkdown(m.body)}</div></details>`).join('');
 }
@@ -245,4 +263,4 @@ function sentHtml({ to = '', text = '', error = '' }, { escapeHtml, renderMarkdo
     + '</details>';
 }
 
-module.exports = { formatMessage, parseMessages, framed, messageForTab, promptText, messagesHtml, sentHtml, sentToName };
+module.exports = { formatMessage, parseMessages, parseAgentMessage, framed, messageForTab, promptText, messagesHtml, sentHtml, sentToName };

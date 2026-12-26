@@ -52,6 +52,14 @@ describe('images in Session Replay', () => {
     await new Promise(r => requestAnimationFrame(r));
   });
 
+  it('marks the calls that failed, alone and in a group', async () => {
+    await load([see('a'), see('b', { outcome: 'failed' }), see('d'), { type: 'prompt', text: 'ok' }, see('c', { outcome: 'refused' })]);
+    const steps = [...container.querySelectorAll('.sr-step')];
+    expect(steps[0].querySelector('.chat-tool-group-failed').textContent).toContain('1');
+    expect(steps[0].querySelectorAll('.tool-outcome.failed')).toHaveLength(1);
+    expect(steps.at(-1).querySelector('.tool-outcome.refused')).not.toBeNull();
+  });
+
   it('opens each call of a group without folding it', async () => {
     await load([see('a'), see('b'), see('c')]);
     const group = container.querySelector('.sr-step--grouped');

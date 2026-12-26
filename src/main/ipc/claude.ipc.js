@@ -12,6 +12,8 @@ const { contextTokensFromMessage } = require('../../shared/context-usage');
 const { isApiErrorMessage } = require('../../shared/api-error');
 const { supersededUuids } = require('../../shared/superseded-messages');
 const { parseQuestionImagesText } = require('../../shared/question-images');
+const { toolOutcome } = require('../../shared/tool-outcome');
+const { cliNoticeText } = require('../../shared/cli-notices');
 const {
   encodeProjectPath,
   getProjectSessionsDir,
@@ -617,6 +619,52 @@ function questionImagesOf(obj) {
   return { role: 'question_images', toolUseId: found.toolUseId, images };
 }
 
+/** The label of each mention resolved into a message (ChatService._buildContent). */
+function mentionLabels(texts) {
+  return texts
+    .filter(text => typeof text === 'string' && text.startsWith(MENTION_BLOCK_PREFIX))
+    .map(text => /^\[Context: ([^\n]*)\]/.exec(text)?.[1] || '')
+    .filter(Boolean);
+}
+
+/**
+ * What a message's content holds for the chat: its text, what was typed when
+ * mentions were resolved beside it, its images and its number of PDFs.
+ * @param {string|Array<object>} content
+ */
+function readUserContent(content) {
+  if (typeof content === 'string') return { text: content, typed: null, mentions: [], images: [], documents: 0 };
+  const blocks = Array.isArray(content) ? content : [];
+  const texts = blocks.filter(b => b.type === 'text').map(b => b.text);
+  // A resolved mention is a text block of its own ahead of the typed one
+  // (ChatService._buildContent), carrying the whole file or project it
+  // names. Joined, the two cannot be told apart, so what the user typed
+  // is kept beside the joined text for whoever needs only that.
+  const own = texts.filter(t => typeof t !== 'string' || !t.startsWith(MENTION_BLOCK_PREFIX));
+  return {
+    text: texts.join('\n'),
+    typed: own.length !== texts.length ? own.join('\n') : null,
+    mentions: mentionLabels(texts),
+    images: imagesIn(blocks).map(b => ({ base64: b.source.data, mediaType: b.source.media_type || 'image/png' })),
+    documents: blocks.filter(b => b.type === 'document').length,
+  };
+}
+
+/**
+ * A message that reached the session while a turn ran. The CLI hands it to the
+ * model beside a tool's result and records it only as this attachment, never as
+ * a user line. Task notices and reminders come the same way and are not messages.
+ * @param {object} obj - A parsed transcript line
+ * @returns {string|Array<object>|null} its content
+ */
+function queuedPromptOf(obj) {
+  const queued = obj.type === 'attachment' && obj.attachment?.type === 'queued_command' ? obj.attachment : null;
+  if (!queued || (queued.commandMode && queued.commandMode !== 'prompt')) return null;
+  const from = queued.origin?.kind || 'human';
+  if (from !== 'peer' && (from !== 'human' || queued.isMeta)) return null;
+  return typeof queued.prompt === 'string' || Array.isArray(queued.prompt) ? queued.prompt : null;
+}
+
 /**
  * The simplified chat messages one transcript line becomes, in order.
  *
@@ -640,45 +688,25 @@ function collectLineMessages(obj) {
   if (attached) return [attached];
 
   // User message
-  if (obj.type === 'user' && obj.message && !isTranscriptOnlyLine(obj)) {
-    let text = '';
-    let typed = null;
-    const images = [];
-    let documents = 0;
-    const content = obj.message.content;
-    if (typeof content === 'string') {
-      text = content;
-    } else if (Array.isArray(content)) {
-      const texts = content.filter(b => b.type === 'text').map(b => b.text);
-      text = texts.join('\n');
-      // A resolved mention is a text block of its own ahead of the typed one
-      // (ChatService._buildContent), carrying the whole file or project it
-      // names. Joined, the two cannot be told apart, so what the user typed
-      // is kept beside the joined text for whoever needs only that.
-      const own = texts.filter(t => typeof t !== 'string' || !t.startsWith(MENTION_BLOCK_PREFIX));
-      if (own.length !== texts.length) typed = own.join('\n');
-      for (const block of content) {
-        if (block.type === 'image' && block.source?.type === 'base64') {
-          images.push({
-            base64: block.source.data,
-            mediaType: block.source.media_type || 'image/png'
-          });
-        } else if (block.type === 'document') documents++;
-      }
-    }
+  const queued = queuedPromptOf(obj);
+  if (queued !== null || (obj.type === 'user' && obj.message && !isTranscriptOnlyLine(obj))) {
+    const { text, typed, mentions, images, documents } = readUserContent(queued !== null ? queued : obj.message.content);
     // A slash command reaches the transcript as its parse, and its output as
     // another user line. On screen the first was a prompt and the second a
     // notice, so replaying either verbatim showed markup the user never saw.
     const parsed = interpretUserText(text);
     if (parsed.kind === 'output') {
       push({ role: 'notice', icon: 'command', text: parsed.text });
-    } else if (parsed.text || images.length > 0) {
+    } else if (parsed.text || images.length > 0 || documents) {
       const msg = { role: 'user', text: parsed.text || '' };
       if (typed !== null) msg.typedText = interpretUserText(typed).text || '';
+      if (mentions.length) msg.mentions = mentions;
       if (images.length > 0) msg.images = images;
       if (documents) msg.documents = documents;
+      // Read in the middle of a turn, so it opens none: nothing pages or forks on it
+      if (queued !== null) msg.midTurn = true;
       // Carried so a fork can name the turn it discards (resumeDropsTurn)
-      if (obj.uuid) msg.uuid = obj.uuid;
+      else if (obj.uuid) msg.uuid = obj.uuid;
       // The CLI's "[Request interrupted by user…]" line, written when the app
       // quit under the turn rather than when the user stopped it.
       if (obj.interruptedByShutdown === true) msg.interruptedByShutdown = true;
@@ -709,6 +737,12 @@ function collectLineMessages(obj) {
       preTokens: meta.preTokens || meta.pre_tokens || 0,
       postTokens: meta.postTokens || meta.post_tokens || 0,
     });
+  }
+
+  // A word from the CLI itself, as the chat shows it live
+  if (obj.type === 'system') {
+    const said = cliNoticeText(obj);
+    if (said) push({ role: 'notice', icon: 'warning', text: said });
   }
 
   // Newer CLIs record a command's output here rather than as a user line
@@ -751,7 +785,9 @@ function collectLineMessages(obj) {
   }
 
   // Tool result
-  if (obj.type === 'tool_result' || (obj.message?.role === 'user' && Array.isArray(obj.message?.content))) {
+  // Not every line with a user message is one: the CLI also logs the requests it
+  // sends, whose copies of the results only took room in the window.
+  if (obj.type === 'tool_result' || ((!obj.type || obj.type === 'user') && obj.message?.role === 'user' && Array.isArray(obj.message?.content))) {
     const content = obj.message?.content;
     if (Array.isArray(content)) {
       for (const block of content) {
@@ -769,6 +805,7 @@ function collectLineMessages(obj) {
             msg.outputTruncated = true;
             msg.outputLength = output.length;
           }
+          if (toolOutcome(block.is_error, output) !== 'done') msg.isError = true;
           // What the user picked in an AskUserQuestion card, question by
           // question — the card replays as the answered summary it became,
           // rather than as a tool call named after nothing the user saw.
@@ -1003,7 +1040,7 @@ async function loadHistoryTailFrom(walkFromEnd, limit) {
   if (messages.length > limit) {
     let start = messages.length - limit;
     for (let i = start; i < messages.length; i++) {
-      if (messages[i].role === 'user') { start = i; break; }
+      if (messages[i].role === 'user' && !messages[i].midTurn) { start = i; break; }
     }
     window = messages.slice(start);
     truncated = true;
@@ -1143,7 +1180,7 @@ function createSequentialHistory(limit, until) {
     if (limit && (messages.length > limit || dropped > 0)) {
       let start = Math.max(0, messages.length - limit);
       for (let i = start; i < messages.length; i++) {
-        if (messages[i].role === 'user') { start = i; break; }
+        if (messages[i].role === 'user' && !messages[i].midTurn) { start = i; break; }
       }
       droppedTotal += start;
       window = messages.slice(start);
@@ -1327,7 +1364,10 @@ function createSubagentCollector() {
           calls.set(block.id, step);
           steps.push(step);
         } else if (obj.type === 'user' && block?.type === 'tool_result' && calls.has(block.tool_use_id)) {
-          calls.get(block.tool_use_id).done = true;
+          const step = calls.get(block.tool_use_id);
+          step.done = true;
+          const outcome = toolOutcome(block.is_error, toolResultText(block));
+          if (outcome !== 'done') step.outcome = outcome;
         }
       }
     },
@@ -1558,6 +1598,8 @@ function createReplayCollector(offset, limit) {
     const out = typeof block.content === 'string' ? block.content
       : Array.isArray(block.content) ? block.content.map(b => b.text || '').join('\n') : '';
     pending.toolOutput = out.slice(0, 3000);
+    const outcome = toolOutcome(block.is_error, out);
+    if (outcome !== 'done') pending.outcome = outcome;
     const images = imagesIn(block.content).length;
     if (images) pending.imageCount = images;
     pending.estimatedOutputTokens = Math.ceil(out.length / 4);
@@ -1586,6 +1628,13 @@ function createReplayCollector(offset, limit) {
             if (text.trim()) addTextStep('prompt', text, 5000);
           }
         }
+      }
+
+      // ── Message that arrived during a turn ──────────────────────────────
+      const queued = questionImagesOf(obj) ? null : queuedPromptOf(obj);
+      if (queued !== null) {
+        const { text } = readUserContent(queued);
+        if (text.trim()) addTextStep('prompt', text, 5000);
       }
 
       // ── Assistant message ───────────────────────────────────────────────
@@ -2333,7 +2382,7 @@ function formatSessionExport(sessionId, { steps, summary }, format) {
       lines.push('</details>');
       lines.push('');
     } else if (step.type === 'tool') {
-      lines.push(`### Tool: ${step.toolName}${step.filePath ? ` — \`${step.filePath}\`` : ''}`);
+      lines.push(`### Tool: ${step.toolName}${step.filePath ? ` — \`${step.filePath}\`` : ''}${step.outcome ? ` (${step.outcome})` : ''}`);
       lines.push('');
       if (step.toolInput && !step.toolInput._truncated) {
         lines.push('```json');
