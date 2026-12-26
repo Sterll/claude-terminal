@@ -2,7 +2,7 @@
 
 All notable changes to Claude Terminal are documented in this file.
 
-## [Unreleased]
+## [1.5.1] - 2026-12-26
 
 ### Added
 - **Chat**: an image returned by a tool or an MCP server shows as an image in its card, and any image path in a tool's output opens on click. An image whose file is gone, or on another machine, is read back from the conversation
