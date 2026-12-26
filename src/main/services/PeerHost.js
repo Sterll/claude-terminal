@@ -17,6 +17,11 @@
  * Opening a conversation that is being written gives its transcript, plus what
  * the transcript does not hold yet: the last messages are kept here as the
  * events that drew them, and those already written are left out by uuid.
+ *
+ * A conversation that went on in a new session, on a summary of the one before
+ * (chat/contextHandoff.js), is one conversation: its history goes on into the
+ * session before. A phone gets no image with the history nor as Claude reads
+ * one, only that it is there, and asks for those it shows.
  */
 
 const { isUserActionTool, cannotMessage } = require('../../shared/user-action');
@@ -27,6 +32,11 @@ const FORWARDED = new Set(['chat-message', 'chat-idle', 'chat-done', 'chat-error
 const MAX_TEXT = 1024 * 1024;
 const MAX_ATTACHMENTS = 20;
 const MAX_ASK_TEXT = 2000; // of each text of a request, in the list
+const IMAGE_TRIES_MS = [0, 400, 1500]; // an image just read is written to the transcript a moment later
+/** The session a conversation goes on from, named by its opening prompt. */
+const CONTINUES = /<context-handoff previous-session="([A-Za-z0-9_-]+)"/;
+const isPhone = guest => !guest.startsWith('pc:');
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const refuse = (code, message) => Object.assign(new Error(message), { code });
 
 /** What a tool is asked to do, short enough for a list. `cut` says something is missing. */
@@ -35,6 +45,16 @@ function shorten(value, state) {
   if (Array.isArray(value)) { if (value.length > 40) state.cut = true; return value.slice(0, 40).map(item => shorten(item, state)); }
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shorten(item, state)]));
   return value;
+}
+
+/** An event without the weight a phone would not show. */
+function lighten(event) {
+  const message = event.channel === 'chat-message' && event.data?.message;
+  if (!message || message.type !== 'user') return event;
+  const { tool_use_result: _whole, ...rest } = message;
+  const content = message.message?.content;
+  const light = part => (part?.type === 'image' ? { type: 'image' } : part?.type === 'tool_result' && Array.isArray(part.content) ? { ...part, content: part.content.map(light) } : part);
+  return { ...event, data: { ...event.data, message: { ...rest, message: { ...message.message, content: Array.isArray(content) ? content.map(light) : content } } } };
 }
 
 /** Two text fragments of one block are one fragment, for whoever draws them. */
@@ -56,6 +76,8 @@ function foldDelta(events, data) {
  * @param {object} deps.chat ChatService
  * @param {(projectPath: string, sessionId: string, options: object) => Promise<object>} deps.readHistory
  * @param {(projectPath: string, sessionId: string, toolUseId: string) => Promise<object>} deps.readToolOutput
+ * @param {(projectPath: string, sessionId: string, which: object) => Promise<{ base64: string, mediaType: string }|null>} [deps.readImage]
+ * @param {(image: { base64: string, mediaType: string }) => { base64: string, mediaType: string }} [deps.shrinkImage] for a thumbnail
  * @param {() => Promise<{ id: string, name: string }[]>} deps.projects
  * @param {() => Promise<object>} [deps.about] this computer, for a phone
  * @param {object} [deps.operations] what can be asked about a project (peerProjects.js)
@@ -65,10 +87,11 @@ function foldDelta(events, data) {
  * @param {(guest: string) => boolean} deps.isAllowed
  * @param {(tabs: object[]) => void} [deps.onTabs] as a guest sees them, whenever they change
  */
-function createPeerHost({ chat, readHistory, readToolOutput, projects, about = async () => ({}), operations = {}, command, emit, guests, isAllowed, onTabs = () => {} }) {
+function createPeerHost({ chat, readHistory, readToolOutput, readImage = async () => null, shrinkImage = image => image, projects, about = async () => ({}), operations = {}, command, emit, guests, isAllowed, onTabs = () => {} }) {
   let tabs = new Map(); // tabId -> what the renderer says of it, paths included
   const watching = new Map(); // guest -> Set of tabIds
   const recent = new Map(); // sessionId -> { tabId, groups, asks, running }
+  const before = new Map(); // tabId -> the sessions it went on from, as last read
   let unsubscribe = null;
 
   // ── What the transcript does not hold yet ──
@@ -107,7 +130,9 @@ function createPeerHost({ chat, readHistory, readToolOutput, projects, about = a
     if (channel === 'session:closed') { recent.delete(data?.sessionId); return; }
     const tabId = record(channel, data);
     if (!tabId) return;
-    for (const [guest, open] of watching) if (open.has(tabId) && isAllowed(guest)) emit(guest, 'chat', { tabId, channel, data });
+    for (const [guest, open] of watching) {
+      if (open.has(tabId) && isAllowed(guest)) emit(guest, 'chat', { tabId, ...(isPhone(guest) ? lighten({ channel, data }) : { channel, data }) });
+    }
   }
 
   // ── Asked from elsewhere ──
@@ -137,10 +162,33 @@ function createPeerHost({ chat, readHistory, readToolOutput, projects, about = a
     const sessionId = cliIdOf(tabId), { projectPath } = tabOf(tabId);
     const empty = { success: true, messages: [], total: 0, truncated: false, contextTokens: 0, contextAt: 0 };
     if (!sessionId || !projectPath) return empty;
-    const history = await readHistory(projectPath, sessionId, { limit: Math.min(Math.max(Number(limit) || 400, 1), 20_000), until: typeof until === 'string' ? until : undefined })
-      .catch(err => { console.warn('[Peer] History unreadable:', err.message); return null; });
-    return history ? { ...empty, ...history, success: true } : empty;
+    const most = Math.min(Math.max(Number(limit) || 400, 1), 20_000), stop = typeof until === 'string' ? until : undefined;
+    const read = (id, options) => readHistory(projectPath, id, options).catch(err => { console.warn('[Peer] History unreadable:', err.message); return null; });
+    const last = await read(sessionId, { limit: most, until: stop });
+    if (!last) return empty;
+    const history = { ...empty, ...last, success: true }, sessions = [sessionId];
+    while (!stop && !history.truncated) {
+      const previous = CONTINUES.exec(history.messages.find(message => message.role === 'user')?.text || '')?.[1];
+      if (!previous || sessions.includes(previous)) break;
+      const room = most - history.messages.length;
+      if (room <= 0) { history.truncated = true; break; }
+      const older = await read(previous, { limit: room });
+      if (!older?.messages.length) break; // deleted since
+      sessions.push(previous);
+      Object.assign(history, { messages: [...older.messages, ...history.messages], truncated: !!older.truncated });
+    }
+    if (sessions.length > 1) history.total = history.truncated ? null : history.messages.length;
+    before.set(tabId, sessions.slice(1));
+    return history;
   }
+  /** The sessions something of this conversation may be in, the last one first. */
+  function sessionsOf(tabId) {
+    const current = cliIdOf(tabId);
+    if (!current) throw refuse('invalid', 'This conversation has no history yet');
+    return [current, ...(before.get(tabId) || [])];
+  }
+  /** What a guest is sent of a history: a phone asks for the images it shows. */
+  const historyFor = (guest, history) => (!isPhone(guest) ? history : { ...history, messages: history.messages.map(message => (Array.isArray(message.images) ? { ...message, images: message.images.map(() => ({})) } : message)) });
 
   const content = ({ text, images, documents, mentions }) => {
     if (typeof text !== 'string' || text.length > MAX_TEXT) throw refuse('invalid', 'This message cannot be sent');
@@ -191,13 +239,32 @@ function createPeerHost({ chat, readHistory, readToolOutput, projects, about = a
       if (!watching.has(guest)) watching.set(guest, new Set());
       watching.get(guest).add(tabId);
       seen(tabId);
-      return { tab: shown(tab), history, events, running: entry ? entry.running : tab.column === 'working' };
+      return { tab: shown(tab), history: historyFor(guest, history), events: isPhone(guest) ? events.map(lighten) : events, running: entry ? entry.running : tab.column === 'working' };
     },
-    async history(_guest, { tabId, limit, until }) { return historyOf(tabId, { limit, until }); },
+    async history(guest, { tabId, limit, until }) { return historyFor(guest, await historyOf(tabId, { limit, until })); },
     async 'tool-output'(_guest, { tabId, toolUseId }) {
-      const { projectPath } = tabOf(tabId), sessionId = cliIdOf(tabId);
-      if (!sessionId || typeof toolUseId !== 'string') throw refuse('invalid', 'No such output');
-      return readToolOutput(projectPath, sessionId, toolUseId);
+      const { projectPath } = tabOf(tabId);
+      if (typeof toolUseId !== 'string') throw refuse('invalid', 'No such output');
+      let answer;
+      for (const sessionId of sessionsOf(tabId)) {
+        answer = await readToolOutput(projectPath, sessionId, toolUseId);
+        if (answer?.success) break;
+      }
+      return answer;
+    },
+    /** One image: the nth a tool returned, or the nth of a message. Small unless asked whole. */
+    async image(_guest, { tabId, toolUseId, uuid, index, whole }) {
+      const { projectPath } = tabOf(tabId), named = value => typeof value === 'string' && /^[\w-]{1,100}$/.test(value);
+      if (!(named(toolUseId) || named(uuid))) throw refuse('invalid', 'No such image');
+      const which = { ...(named(toolUseId) ? { toolUseId } : { uuid }), index: Math.min(Math.max(Math.trunc(Number(index)) || 0, 0), 99) };
+      for (const pause of IMAGE_TRIES_MS) {
+        if (pause) await wait(pause);
+        for (const sessionId of sessionsOf(tabId)) {
+          const image = await readImage(projectPath, sessionId, which);
+          if (image) return whole === true ? image : shrinkImage(image);
+        }
+      }
+      throw refuse('no-image', 'This image is no longer in the history');
     },
     async leave(guest, { tabId }) { if (watching.get(guest)?.delete(tabId)) seen(tabId); },
 
@@ -264,6 +331,7 @@ function createPeerHost({ chat, readHistory, readToolOutput, projects, about = a
     /** The renderer's tabs, whenever they change. */
     setTabs(list) {
       tabs = new Map((Array.isArray(list) ? list : []).filter(tab => typeof tab?.tabId === 'string').map(tab => [tab.tabId, tab]));
+      for (const tabId of before.keys()) if (!tabs.has(tabId)) before.delete(tabId);
       const now = listed();
       for (const guest of guests()) if (isAllowed(guest)) emit(guest, 'tabs', { tabs: now });
       onTabs(now);

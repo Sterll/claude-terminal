@@ -19,7 +19,26 @@ test('the history: prompts, answers, and what was done in between as one block',
     { role: 'assistant', type: 'text', text: 'Done.' },
   ] }, false);
   expect(shown()).toEqual(['user:fix it', ['Thought:done', 'Read:done', 'Bash:failed'], 'text:Done.']);
-  expect(talk.blocks[0]).toMatchObject({ images: 2, pdfs: 1 });
+  expect(talk.blocks[0]).toMatchObject({ images: [{ index: 0 }, { index: 1 }], pdfs: 1 });
+});
+
+test('a conversation that went on from a summary says so, and keeps what was typed', () => {
+  const seed = text => `${text}\n\n<context-handoff previous-session="s1" tokens="9" reason="idle">\nnote\n\n## Goal\n</context-handoff>`;
+  talk.load({ messages: [
+    { role: 'user', text: 'before', uuid: 'u1' }, { role: 'user', text: '<context-handoff-request tokens="9" />\nWrite it', uuid: 'u2' },
+    { role: 'user', text: seed('go on'), uuid: 'u3' }, { role: 'user', text: '/compact Automatic compaction: this conversation sat idle, and', uuid: 'u4' }, { role: 'notice', icon: 'compact' },
+  ] }, false);
+  expect(shown()).toEqual(['user:before', '(chat.summing)', '(chat.resumed)', 'user:go on', '(chat.compacted)']);
+  talk.sending({ text: 'later', uuid: 'u5' }); talk.apply('chat-user-message', { text: seed('later'), uuid: 'u5' });
+  expect(shown().slice(-2)).toEqual(['(chat.resumed)', 'user:later']);
+});
+
+test('images a tool returned: here when they came with it, else asked for by their place', () => {
+  const use = id => ({ role: 'assistant', type: 'tool_use', toolUseId: id, toolName: 'Read', toolInput: {} });
+  talk.load({ messages: [use('a'), { role: 'tool_result', toolUseId: 'a', output: '', imageCount: 1 }, use('b')] }, true);
+  const image = source => talk.apply('chat-message', { message: { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'b', content: [{ type: 'text', text: 'x' }, { type: 'image', ...source }] }] } } });
+  image({}); expect(talk.blocks[0].items.map(item => item.images)).toEqual([[{ index: 0 }], [{ index: 0 }]]);
+  image({ source: { type: 'base64', data: 'AAAA', media_type: 'image/png' } }); expect(talk.blocks[0].items[1].images).toEqual([{ base64: 'AAAA', mediaType: 'image/png' }]);
 });
 
 test('a call without a result was cut short, unless the turn still runs', () => {

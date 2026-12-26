@@ -144,6 +144,56 @@ test('a conversation closed at the computer says so', async () => {
   expect(document.querySelector('.composer')).toBeNull();
 });
 
+const PNG = { base64: 'iVBORw0KGgo=', mediaType: 'image/png' };
+const readImage = [{ role: 'assistant', type: 'tool_use', toolName: 'Read', toolInput: { file_path: 'C:\\shop\\logo.png' }, toolUseId: 'r9' }, { role: 'tool_result', toolUseId: 'r9', output: '', imageCount: 1 }];
+
+test('the field is never taken out of the page while one types, so the keyboard stays', async () => {
+  await start({ hash: '#/chat/t1' });
+  const field = document.querySelector('.composer textarea'), send = document.querySelector('.send');
+  const gone = jest.fn(); field.addEventListener('blur', gone);
+  field.focus(); type(field, 'one');
+  const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true }); send.dispatchEvent(press);
+  expect(press.defaultPrevented).toBe(true);
+  send.click(); await settle();
+  chat('chat-user-message', { text: 'one', uuid: last('send').uuid });
+  for (const event of [{ type: 'message_start', message: { id: 'm' } }, { type: 'content_block_start', index: 0, content_block: { type: 'text' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Going' } }]) { chat('chat-message', { message: { type: 'stream_event', event } }); await settle(); }
+  expect(field.isConnected).toBe(true); expect(document.activeElement).toBe(field); expect(gone).not.toHaveBeenCalled();
+});
+
+test('an image Claude read is in the conversation, and whole when touched', async () => {
+  await start({ hash: '#/chat/t1', open: opened({ history: { messages: readImage, truncated: false } }), image: PNG });
+  expect(last('image')).toEqual({ tabId: 't1', toolUseId: 'r9', index: 0 });
+  const shown = document.querySelector('.picture');
+  expect(shown.getAttribute('aria-label')).toBe('logo.png');
+  expect(shown.querySelector('img').src).toBe('data:image/png;base64,iVBORw0KGgo=');
+  shown.click(); await settle();
+  expect(document.querySelector('.viewer img')).not.toBeNull();
+  expect(last('image')).toEqual({ tabId: 't1', toolUseId: 'r9', index: 0, whole: true });
+});
+
+test('an image that is gone says so and can be asked for again', async () => {
+  let there = false;
+  await start({ hash: '#/chat/t1', open: opened({ history: { messages: readImage.map(entry => ({ ...entry, toolUseId: 'r10' })), truncated: false } }), image: () => { if (!there) throw refused('no-image'); return PNG; } });
+  expect(document.querySelector('.picture.gone')).not.toBeNull();
+  there = true; document.querySelector('.picture').click(); await settle();
+  expect(document.querySelector('.picture img')).not.toBeNull();
+});
+
+test('near the top, what came before is read without being asked, and a message on its way stays', async () => {
+  const all = Array.from({ length: 30 }, (_, i) => ({ role: 'user', text: `m${i}`, uuid: `u${i}` }));
+  let sizes = 0;
+  await start({ hash: '#/chat/t1', open: ({ limit }) => { sizes++; return opened({ history: limit > 200 ? { messages: all, truncated: false } : { messages: all.slice(-5), truncated: true } }); }, send: () => new Promise(() => {}) });
+  type(document.querySelector('.composer textarea'), 'on its way'); document.querySelector('.send').click(); await settle();
+  const scroll = document.querySelector('.talk');
+  Object.defineProperties(scroll, { scrollHeight: { value: 5000 }, clientHeight: { value: 500 } });
+  scroll.scrollTop = 100; scroll.dispatchEvent(new Event('scroll')); scroll.dispatchEvent(new Event('scroll')); await settle();
+  expect(sizes).toBe(2);
+  expect(document.querySelectorAll('.bubble')).toHaveLength(31);
+  expect([...document.querySelectorAll('.bubble')].at(-1).textContent).toBe('on its way');
+  expect(document.querySelector('.failed')).toBeNull();
+  scroll.dispatchEvent(new Event('scroll')); await settle(); expect(sizes).toBe(2);
+});
+
 test('a new conversation goes to its project with the choices made for it', async () => {
   await start({ hash: '#/new/p2', start: { tabId: 't1' } });
   type(document.querySelector('.composer textarea'), 'begin'); document.querySelector('.send').click(); await settle();

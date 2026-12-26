@@ -3,15 +3,17 @@ import { h, icon, replace } from '../dom.js';
 import { t } from '../i18n.js';
 import { ask, state, tabOf, isOnline, errorText, onEvent } from '../store.js';
 import { createTranscript } from '../transcript.js';
-import { describeTool, editRows, ICONS, isAction } from '../format.js';
+import { describeTool, editRows, ICONS, isAction, fileName } from '../format.js';
 import { markdown } from '../markdown.js';
 import { go, back, paths } from '../router.js';
 import { topBar, iconButton, sheet, spinner, toast, busyButton } from '../ui.js';
+import { picture } from './picture.js';
 import { composer } from './composer.js';
 import { askPanel } from './ask.js';
 import { diffView } from './diff.js';
 
-const PAGE = 80;
+const PAGE = 200; // entries of the history, a tool call and its result being two
+const NEAR_TOP = 900; // px from the start of what is loaded where the rest is asked for
 const PINNED = 80; // px from the end that still count as the end
 const outbox = new Map(); // uuid -> the message, until the computer has it
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, c => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
@@ -23,7 +25,7 @@ export function conversationView(root, { tabId }) {
   const lines = h('div.lines'), older = h('div.older'), scroll = h('main.scroll.talk', { tabIndex: -1 }, older, lines);
   const latest = h('button.latest', { hidden: true, 'aria-label': t('chat.latest'), onclick: () => { pinned = true; toEnd('smooth'); } }, icon('down'));
   const doing = h('div.doing', { role: 'status', hidden: true }), suggestion = h('div.suggestion', { hidden: true }), panel = h('div.dock');
-  let ready = false, waitingEvents = [], limit = PAGE, truncated = false, pinned = true, queued = false, destroyed = false, asked = null, closed = false, left = false;
+  let ready = false, waitingEvents = [], limit = PAGE, truncated = false, pinned = true, queued = false, destroyed = false, docked = null, closed = false, left = false, reading = false, whole = false, loaded = 0;
 
   const write = composer({
     draft: tabId, projectId: () => tabOf(tabId)?.projectId || null,
@@ -78,6 +80,11 @@ export function conversationView(root, { tabId }) {
     const el = h('details.tools', { open: opened.has(block.id), ontoggle: event => { if (event.target !== el) return; if (el.open) opened.add(block.id); else opened.delete(block.id); } }, h('summary', null, head), h('div.tools-list', null, items.map(item => drawTool(item, block))));
     return el;
   }
+  /** What a tool returned to look at stays in view: nobody unfolds a list to find an image. */
+  function withImages(block, el) {
+    const shown = block.items.flatMap(item => (item.images || []).map((image, i) => picture({ tabId, toolUseId: item.id, index: i, image, name: fileName(item.input.file_path) || describeTool(item.name, item.input).subject || t('chat.image') })));
+    return shown.length ? h('div.tools-seen', null, el, h('div.pictures', null, shown)) : el;
+  }
   /** "Lire 3, Modifier": what kind of work it was. */
   function summary(items) {
     const counts = new Map();
@@ -86,11 +93,12 @@ export function conversationView(root, { tabId }) {
   }
   const DRAW = {
     user: block => h(`div.said${block.from ? '.from' : ''}`, null, block.from ? h('small', null, `${t('chat.fromSession')} · ${block.from}`) : null,
-      block.text ? h('div.bubble', null, block.text) : null, block.images || block.pdfs ? h('small', null, [block.images && t('chat.images', { count: block.images }), block.pdfs && t('chat.pdfs', { count: block.pdfs })].filter(Boolean).join(', ')) : null,
+      block.images.length ? h('div.pictures', null, block.images.map((image, i) => picture({ tabId, uuid: block.uuid, index: i, image, name: t('chat.image') }))) : null,
+      block.text ? h('div.bubble', null, block.text) : null, block.pdfs ? h('small', null, t('chat.pdfs', { count: block.pdfs })) : null,
       block.status === 'queued' && transcript.running ? h('small', null, t('chat.queued')) : null,
       block.status === 'failed' ? h('span.failed', null, t('chat.notSent'), h('button.link', { onclick: () => again(block) }, t('common.retry'))) : null),
     text: block => { const el = markdown(block.text, { live: block.live }); if (block.aborted) el.append(h('p.notice', null, t('chat.interrupted'))); return el; },
-    tools: drawTools,
+    tools: block => withImages(block, drawTools(block)),
     notice: block => (block.icon === 'command' && !block.text ? h('p.notice', null, block.plain) : h('p.notice', null, block.text ? t(block.text) : block.plain)),
     error: block => h('div.error', { role: 'alert' }, icon('alert'), h('div', null, h('strong', null, t('chat.error')), block.text ? h('p', null, block.text) : null)),
   };
@@ -127,15 +135,17 @@ export function conversationView(root, { tabId }) {
     const item = transcript.asks[0], idea = !item && !transcript.running ? transcript.suggestion : null;
     suggestion.hidden = !idea;
     if (idea) replace(suggestion, h('button', { onclick: () => { suggestion.hidden = true; write.insert(idea); write.field.focus(); } }, idea));
-    // The same request keeps its card: what is being typed in it stays.
-    if (item?.requestId === asked && panel.firstChild) return;
-    asked = item?.requestId ?? null;
+    // What is there stays in place: taking a field out, even to put it back,
+    // closes the keyboard on whoever types in it.
+    const key = closed ? 'closed' : item ? `ask:${item.requestId}` : 'write';
+    if (key === docked && panel.firstChild) return;
+    docked = key;
     if (closed) { replace(panel, h('p.none', null, t('chat.closed'))); return; }
     replace(panel, item ? askPanel(tabId, item, () => { transcript.settleAsk(item.requestId); }) : write.el);
     write.fit();
   }
   const toEnd = (behavior = 'instant') => scroll.scrollTo({ top: scroll.scrollHeight, behavior });
-  scroll.addEventListener('scroll', () => { pinned = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < PINNED; latest.hidden = pinned; }, { passive: true });
+  scroll.addEventListener('scroll', () => { pinned = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < PINNED; latest.hidden = pinned; if (!pinned && truncated && !whole && scroll.scrollTop < NEAR_TOP) more(); }, { passive: true });
   // The keyboard, a card or a longer message takes room: the end stays in view.
   const sizes = new ResizeObserver(() => { if (pinned) toEnd(); });
   sizes.observe(scroll); sizes.observe(lines);
@@ -153,33 +163,57 @@ export function conversationView(root, { tabId }) {
     waitingEvents = []; ready = false;
     if (!lines.childNodes.length) replace(older, spinner(t('chat.loading')));
     try {
-      const { history, events, running } = await read('open', limit);
+      const answer = await read('open', limit);
       if (destroyed) return;
-      const mine = transcript.blocks.filter(block => block.status);
-      drawn.clear(); replace(lines);
-      truncated = !!history.truncated;
-      transcript.load(history, running);
-      for (const { channel, data } of [...events, ...waitingEvents]) transcript.apply(channel, data);
-      // Not confirmed when the line dropped: the computer has it, or it never left.
-      for (const { uuid: id, text, images, pdfs } of mine) {
-        if (transcript.blocks.some(block => block.uuid === id)) outbox.delete(id);
-        else if (outbox.has(id)) { transcript.sending({ text, images, pdfs, uuid: id }); transcript.status(id, 'failed'); }
-      }
-      ready = true; asked = null; closed = false;
-      paint();
+      whole = false;
+      show(answer);
     } catch (err) {
       if (destroyed) return;
-      if (err.code === 'no-tab') { closed = true; ready = true; replace(older); paintFoot(); return; }
+      if (err.code === 'no-tab') { closed = true; truncated = false; ready = true; replace(older); paintFoot(); return; }
       if (err.code === 'offline') return; // the banner says it, and it comes back by itself
       replace(older, h('p.none', null, errorText(err)), h('button.quiet', { onclick: load }, t('common.retry')));
     }
   }
+  /** `still`: the line did not drop, so what was on its way still is. */
+  function show({ history, events, running }, { still = false } = {}) {
+    const mine = transcript.blocks.filter(block => block.status).map(block => ({ ...block }));
+    drawn.clear(); replace(lines);
+    truncated = !!history.truncated;
+    transcript.load(history, running);
+    for (const { channel, data } of [...events, ...waitingEvents]) transcript.apply(channel, data);
+    // Not confirmed when the line dropped: the computer has it, or it never left.
+    for (const { uuid: id, text, images, pdfs, status } of mine) {
+      if (transcript.blocks.some(block => block.uuid === id)) outbox.delete(id);
+      else if (still && status !== 'failed') { transcript.sending({ text, images, pdfs, uuid: id }); if (status === 'queued') transcript.status(id, status); }
+      else if (outbox.has(id)) { transcript.sending({ text, images, pdfs, uuid: id }); transcript.status(id, 'failed'); }
+    }
+    ready = true; closed = false;
+    paint();
+    loaded = history.messages.length;
+  }
+  /** What came before, asked for as the user gets near it. The screen does not move under them. */
   async function more() {
-    limit *= 3;
-    const height = scroll.scrollHeight, top = scroll.scrollTop;
+    if (reading || !ready || !isOnline()) return;
+    reading = true;
     pinned = false;
-    await load();
-    scroll.scrollTop = top + scroll.scrollHeight - height;
+    const size = limit * 3;
+    waitingEvents = []; ready = false;
+    try {
+      const answer = await read('open', size);
+      if (destroyed) return;
+      limit = size;
+      // As much as one message carries: asking again would bring the same.
+      whole = answer.history.messages.length <= loaded;
+      const height = scroll.scrollHeight, top = scroll.scrollTop;
+      show(answer, { still: true });
+      scroll.scrollTop = top + scroll.scrollHeight - height;
+    } catch (err) {
+      if (destroyed) return;
+      ready = true; whole = true; // the button is there to try again
+      for (const { channel, data } of waitingEvents) transcript.apply(channel, data);
+      paint();
+      if (err.code !== 'offline') toast(errorText(err), { bad: true });
+    } finally { reading = false; }
   }
 
   async function deliver(id, message) {
@@ -199,7 +233,7 @@ export function conversationView(root, { tabId }) {
     };
     outbox.set(id, message);
     pinned = true;
-    transcript.sending({ text, images: message.images.length, pdfs: message.documents.length, uuid: id });
+    transcript.sending({ text, images: message.images, pdfs: message.documents.length, uuid: id });
     deliver(id, message);
   }
   function again(block) { const message = outbox.get(block.uuid); if (message) deliver(block.uuid, message); }
@@ -228,10 +262,10 @@ export function conversationView(root, { tabId }) {
       title.querySelector('h1').textContent = tab.name || tab.projectName;
       title.querySelector('p').textContent = [tab.projectName, tab.topic].filter(Boolean).join(' · ');
       write.update();
-    } else if (state.listed && isOnline() && ready && !closed && !left) { closed = true; asked = null; replace(panel); paintFoot(); }
+    } else if (state.listed && isOnline() && ready && !closed && !left) { closed = true; paintFoot(); }
   }
   update();
-  if (isOnline()) load(); else { replace(older, spinner(t('chat.loading'))); panel.append(write.el); write.fit(); }
+  if (isOnline()) load(); else { replace(older, spinner(t('chat.loading'))); panel.append(write.el); docked = 'write'; write.fit(); }
   return {
     update, online: load,
     destroy() { destroyed = true; unlisten(); sizes.disconnect(); if (isOnline()) ask('leave', { tabId }).catch(() => {}); },

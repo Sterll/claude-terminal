@@ -19,6 +19,9 @@ const SLOW_MS = 120_000; // a push over a slow line, a commit that runs hooks
 const refuse = (code, message) => Object.assign(new Error(message), { code });
 /** From the root of the repository, and as it is written: `[id].js` is a name, not a pattern. */
 const spec = file => `:(top,literal)${file}`;
+/** A prompt as its author wrote it: without the summary a conversation went on from, nor where an image was read. */
+const spoken = text => String(text || '').replace(/<context-handoff[\s\S]*?(?:<\/context-handoff(?:-request)?>|$)|\[Image: source: [^\]\n]*(?:\]|$)/g, '').trim().slice(0, 200);
+const titleOf = session => spoken(session.title) || spoken(session.summary) || spoken(session.firstPrompt);
 
 /**
  * @param {object} deps
@@ -70,7 +73,7 @@ function createProjectOperations({ projectOf, git, sessionsOf, proposeMessage, c
       const sessions = (await sessionsOf(project.path)).filter(session => !open.has(session.sessionId));
       return {
         sessions: sessions.slice(0, MAX_SESSIONS).map(session => ({
-          sessionId: session.sessionId, title: String(session.title || session.summary || session.firstPrompt || '').slice(0, 200),
+          sessionId: session.sessionId, title: titleOf(session),
           at: Date.parse(session.modified) || 0, messages: session.messageCount || 0, branch: session.gitBranch || null,
         })),
       };
@@ -79,7 +82,7 @@ function createProjectOperations({ projectOf, git, sessionsOf, proposeMessage, c
       const project = await projectOf(projectId);
       const session = (await sessionsOf(project.path)).find(entry => entry.sessionId === sessionId);
       if (!session) throw refuse('no-session', 'This conversation is no longer there');
-      return command({ type: 'resume', projectId, sessionId, title: String(session.title || '').slice(0, 200) || null, cwd: session.worktree && !session.worktreeMissing ? session.cwd : null });
+      return command({ type: 'resume', projectId, sessionId, title: spoken(session.title) || null, cwd: session.worktree && !session.worktreeMissing ? session.cwd : null });
     },
 
     async git(_guest, { projectId }) {

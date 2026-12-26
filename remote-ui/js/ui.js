@@ -34,6 +34,20 @@ export function sheet(title, build, { tall = false } = {}) {
   return { close: () => close(), panel };
 }
 
+/** An image over the whole screen: small at first, whole once it is here. A tap brings it to its real size. */
+export function viewer(name, small, whole) {
+  const before = document.activeElement;
+  const img = h('img', { src: small, alt: name, onclick: () => { stage.classList.toggle('close-up'); } }), stage = h('div.stage', null, img);
+  const el = h('div.viewer', { role: 'dialog', 'aria-modal': 'true', 'aria-label': name, tabIndex: -1 }, h('header', null, h('span', null, name), iconButton('close', t('common.close'), () => close())), stage);
+  const inert = document.getElementById('app'), onKey = event => { if (event.key === 'Escape') close(); };
+  const close = layer(() => { removeEventListener('keydown', onKey); inert.inert = false; el.remove(); before?.focus?.({ preventScroll: true }); });
+  addEventListener('keydown', onKey);
+  document.body.append(el);
+  inert.inert = true;
+  el.focus({ preventScroll: true });
+  whole().then(src => { img.src = src; }, () => { /* the small one stays */ });
+}
+
 let toastTimer = null;
 /** One line at the top, gone by itself. `onclick` makes it somewhere to go. */
 export function toast(text, { onclick, bad = false } = {}) {

@@ -71,6 +71,8 @@ export function composer({ draft, projectId, choices, onPick, onSend, onStop, pl
     const { close } = sheet(t('chat.attach'), () => h('div.rows', null, option('image', t('chat.photo'), () => choose('image/*')), option('file', t('chat.pdf'), () => choose('application/pdf')), projectId() ? option('at', t('chat.file'), () => setTimeout(pickFile, 60)) : null));
   }
 
+  // The field keeps the focus, so the keyboard stays up for the next message.
+  send.addEventListener('mousedown', event => event.preventDefault());
   send.addEventListener('click', async () => {
     // A PDF alone is named: a message without a word is not kept in the history.
     const text = field.value.trim() || (files.some(file => file.kind === 'image') ? '' : files.map(file => file.name).join(', '));

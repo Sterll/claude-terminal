@@ -24,7 +24,7 @@ beforeEach(() => {
   commands = []; open = new Set();
   operations = createProjectOperations({
     git, projectOf: async id => { if (id !== 'p1') throw Object.assign(new Error('no'), { code: 'no-project' }); return { id, path: dir }; },
-    sessionsOf: async () => [{ sessionId: 's1', title: 'One', modified: '2026-12-01T00:00:00Z', messageCount: 3 }, { sessionId: 's2', firstPrompt: 'Two', worktree: 'w', cwd: 'C:\\w' }],
+    sessionsOf: async () => [{ sessionId: 's1', title: 'One', modified: '2026-12-01T00:00:00Z', messageCount: 3 }, { sessionId: 's2', firstPrompt: 'Two <context-handoff previous-session="x"> a cut summ', worktree: 'w', cwd: 'C:\\w' }],
     proposeMessage: async (_path, files) => ({ success: true, message: `feat: ${files.map(file => file.path).join()}` }),
     command: async command => { commands.push(command); return { tabId: 't' }; }, openSessions: () => open,
   });

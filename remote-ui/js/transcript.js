@@ -12,10 +12,18 @@
  * What was sent during a turn stays below it until the computer reads it.
  * Tool calls and thoughts in a row are one block: a turn is what Claude says,
  * with what it did in between.
+ * An image, of a message or returned by a tool, is { base64, mediaType } when
+ * it is here, else { index }: its place, to ask the computer for it.
  */
 const FRAME = /^\s*<([a-z][\w-]*)(?:\s[^>]*)?>([\s\S]*)<\/\1>\s*$/;
 const NAME = /^\s*<[a-z][\w-]*[^>]*\sfrom="([^"]*)"/;
 const OUTPUT_KEPT = 4000;
+/** Where a conversation went on in a new session, on a summary (contextHandoff.js in the app). */
+const SUMMARY = /<context-handoff previous-session="[^"]*"[^>]*>[\s\S]*<\/context-handoff>\s*$/;
+const SUMMARY_ASKED = /^\s*<context-handoff-request[\s/>]/;
+const COMPACTED_ALONE = /^\s*\/compact Automatic compaction:/; // idleCompact.js: its own notice follows
+const imagesOf = list => list.map((image, index) => (image?.base64 ? { base64: image.base64, mediaType: image.mediaType } : { index }));
+const places = count => Array.from({ length: Number(count) || 0 }, (_, index) => ({ index }));
 
 export function createTranscript({ onChange = () => {} } = {}) {
   let blocks = [], serial = 0, running = false, prompt = null;
@@ -52,9 +60,16 @@ export function createTranscript({ onChange = () => {} } = {}) {
     if (there) { there.item.input = input; there.item.uuid = uuid || there.item.uuid; touch(there.block); return there; }
     return addItem({ id, name, input: input || {}, state: 'running', output: null }, uuid);
   }
-  function addUser({ text = '', images = 0, pdfs = 0, uuid = null, status = null }) {
+  function addUser({ text = '', images = [], pdfs = 0, uuid = null, status = null }) {
     if (uuid && known.has(uuid)) return null;
     if (uuid) known.add(uuid);
+    if (COMPACTED_ALONE.test(text)) return null;
+    if (SUMMARY_ASKED.test(text)) return add({ kind: 'notice', icon: 'compact', text: 'chat.summing' });
+    if (SUMMARY.test(text)) {
+      add({ kind: 'notice', icon: 'compact', text: 'chat.resumed' });
+      text = text.replace(SUMMARY, '').trim();
+      if (!text && !images.length && !pdfs) return null;
+    }
     // What the CLI writes in the transcript when a turn is stopped.
     if (/^\[Request interrupted by user/.test(text)) return add({ kind: 'notice', icon: 'stop', text: 'chat.interrupted' });
     const frame = FRAME.exec(text);
@@ -65,16 +80,16 @@ export function createTranscript({ onChange = () => {} } = {}) {
   function readAnswers(body) {
     try { return Object.entries(JSON.parse(body)).map(([question, answer]) => `${question}\n${answer}`).join('\n\n'); } catch { return body.trim(); }
   }
-  function finish(id, { output, failed = false, cut = false, length = 0, answers = null }) {
+  function finish(id, { output, failed = false, cut = false, length = 0, answers = null, images = [] }) {
     const there = tools.get(id);
     if (!there) return;
-    Object.assign(there.item, { state: failed ? 'failed' : 'done', output: output ?? '', cut, length, answers });
+    Object.assign(there.item, { state: failed ? 'failed' : 'done', output: output ?? '', cut, length, answers, images });
     touch(there.block);
   }
   const contentText = content => (typeof content === 'string' ? content : Array.isArray(content) ? content.filter(part => part?.type === 'text').map(part => part.text).join('\n') : '');
   function finishFrom(part) {
     const text = contentText(part.content);
-    finish(part.tool_use_id, { output: text.slice(0, OUTPUT_KEPT), cut: text.length > OUTPUT_KEPT, length: text.length, failed: part.is_error === true });
+    finish(part.tool_use_id, { output: text.slice(0, OUTPUT_KEPT), cut: text.length > OUTPUT_KEPT, length: text.length, failed: part.is_error === true, images: Array.isArray(part.content) ? imagesOf(part.content.filter(entry => entry?.type === 'image').map(({ source }) => ({ base64: source?.data, mediaType: source?.media_type }))) : [] });
   }
 
   // ── The saved history ──
@@ -82,11 +97,11 @@ export function createTranscript({ onChange = () => {} } = {}) {
   function load({ messages = [] }, isRunning) {
     blocks = []; tools = new Map(); stream = null; known = new Set(); asks.clear(); prompt = null;
     for (const message of messages) {
-      if (message.role === 'user') addUser({ text: message.typedText ?? message.text ?? '', images: Array.isArray(message.images) ? message.images.length : 0, pdfs: Number(message.documents) || 0, uuid: message.uuid });
+      if (message.role === 'user') addUser({ text: message.typedText ?? message.text ?? '', images: Array.isArray(message.images) ? imagesOf(message.images) : [], pdfs: Number(message.documents) || 0, uuid: message.uuid });
       else if (message.role === 'assistant' && message.type === 'text') { if (message.text?.trim()) add({ kind: 'text', text: message.text, uuid: message.uuid, aborted: !!message.aborted }); }
       else if (message.role === 'assistant' && message.type === 'thinking') { if (message.text?.trim()) addItem({ name: 'Thought', input: {}, state: 'done', output: message.text }, message.uuid); }
       else if (message.role === 'assistant' && message.type === 'tool_use') addTool(message.toolUseId, message.toolName, message.toolInput, message.uuid);
-      else if (message.role === 'tool_result') finish(message.toolUseId, { output: message.output, cut: !!message.outputTruncated, length: message.outputLength || 0, answers: message.answers || null, failed: message.isError === true });
+      else if (message.role === 'tool_result') finish(message.toolUseId, { output: message.output, cut: !!message.outputTruncated, length: message.outputLength || 0, answers: message.answers || null, failed: message.isError === true, images: places(message.imageCount) });
       else if (message.role === 'notice') add({ kind: 'notice', icon: message.icon, text: message.icon === 'compact' ? 'chat.compacted' : null, plain: message.text });
       else if (message.role === 'error') add({ kind: 'error', text: message.text || '' });
     }
@@ -183,9 +198,10 @@ export function createTranscript({ onChange = () => {} } = {}) {
     'chat-user-message'(data) {
       running = true; prompt = null;
       const mine = data.uuid && blocks.find(block => block.uuid === data.uuid && block.kind === 'user');
-      if (!mine) { addUser({ text: data.text || '', images: Number(data.images) || 0, pdfs: Number(data.documents) || 0, uuid: data.uuid }); return; }
+      if (!mine) { addUser({ text: data.text || '', images: places(data.images), pdfs: Number(data.documents) || 0, uuid: data.uuid }); return; }
       blocks.splice(blocks.indexOf(mine), 1);
       mine.status = null;
+      if (SUMMARY.test(data.text || '')) add({ kind: 'notice', icon: 'compact', text: 'chat.resumed' });
       blocks.splice(end(), 0, mine);
       touch(mine);
     },

@@ -126,6 +126,11 @@ comes from the server and can be newer than the app, and says which to update.
 A phone never sends back what it approves. It names the request and the
 decision, and the computer answers from its own copy.
 
+A phone's history does not stop where a conversation was summed up: `open` and
+`history` go on into the sessions it continues, read from the note that opens
+each one. Images are left out of what a phone receives and only counted. It asks
+for each with `image`, small first, whole once it is opened.
+
 ## Notifications
 
 The computer sends them itself, to the push service of the phone's browser

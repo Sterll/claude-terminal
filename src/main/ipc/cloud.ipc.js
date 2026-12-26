@@ -116,6 +116,17 @@ function isAway() {
   try { return require('electron').powerMonitor.getSystemIdleState(60) !== 'active'; } catch { return false; }
 }
 
+/** An image as a phone shows it in the conversation. One Electron cannot read goes as it is. */
+const THUMB_PX = 900;
+function shrinkImage(image) {
+  const small = require('electron').nativeImage.createFromBuffer(Buffer.from(image.base64, 'base64'));
+  const { width, height } = small.getSize();
+  if (!width || image.base64.length < 120_000) return image;
+  const ratio = Math.min(1, THUMB_PX / Math.max(width, height));
+  const jpeg = small.resize({ width: Math.max(1, Math.round(width * ratio)), quality: 'good' }).toJPEG(80);
+  return jpeg.length ? { base64: jpeg.toString('base64'), mediaType: 'image/jpeg' } : image;
+}
+
 function buildPeers() {
   const chat = require('../services/ChatService');
   // Lazily: claude.ipc is large, and most launches never need it from here.
@@ -124,6 +135,8 @@ function buildPeers() {
     chat,
     readHistory: (...args) => history().loadSessionHistory(...args),
     readToolOutput: (...args) => history().loadToolResultOutput(...args),
+    readImage: (...args) => history().loadHistoryImage(...args),
+    shrinkImage,
     projects: async () => (await readProjects()).map(({ id, name, color, icon, folderId, remote }) => ({ id, name, color: color || null, icon: icon || null, folderId: folderId || null, host: remote?.hostLabel || null })),
     about: describeComputer,
     operations: {

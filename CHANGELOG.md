@@ -4,6 +4,14 @@ All notable changes to Claude Terminal are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Phone**: the images Claude reads show in the conversation, as do the ones you sent. Tap one to see it whole
+
+### Fixed
+- **Phone**: a conversation keeps its whole history, including what came before it was summed up, and older messages load as you scroll up
+- **Phone**: the keyboard stays open when you send a message
+- **Phone**: past conversations are listed by what you wrote, without the summary they went on from
+
 ## [1.5.0] - 2026-12-26
 
 ### Added

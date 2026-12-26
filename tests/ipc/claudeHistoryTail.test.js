@@ -27,7 +27,7 @@ jest.mock('os', () => ({
 
 global.__CT_TMP_HOME__ = TMP_HOME;
 
-const { loadSessionHistory, loadToolResultOutput } = require('../../src/main/ipc/claude.ipc');
+const { loadSessionHistory, loadToolResultOutput, loadHistoryImage } = require('../../src/main/ipc/claude.ipc');
 
 const PROJECT_PATH = '/tmp/tail-project';
 const SESSION_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
@@ -403,5 +403,31 @@ describe('a prompt sent with mentions', () => {
     ]);
     const { messages } = await loadSessionHistory(PROJECT_PATH, SESSION_ID, { limit: 50 });
     expect(messages.map((m) => m.typedText)).toEqual(['', undefined, undefined]);
+  });
+});
+
+describe('the images of a conversation', () => {
+  const image = (data, media_type) => ({ type: 'image', source: { type: 'base64', media_type, data } });
+  const line = (uuid, content) => JSON.stringify({ type: 'user', uuid, sessionId: SESSION_ID, message: { role: 'user', content } });
+
+  beforeEach(() => writeLines([
+    line('u-img', [image('AAAA', 'image/jpeg'), { type: 'text', text: 'look' }]),
+    line('u-read', [{ type: 'tool_result', tool_use_id: 't-read', content: [image('BBBB', 'image/png'), image('CCCC', 'image/webp')] }]),
+    userLine(1, 'it says t-read and u-img'),
+  ]));
+
+  test('a tool result says how many it holds, not what they are', async () => {
+    const { messages } = await loadSessionHistory(PROJECT_PATH, SESSION_ID, { limit: 50 });
+    expect(messages.find((m) => m.toolUseId === 't-read')).toMatchObject({ imageCount: 2 });
+    expect(JSON.stringify(messages)).not.toContain('CCCC');
+  });
+
+  test('each is read by its place', async () => {
+    const read = (which) => loadHistoryImage(PROJECT_PATH, SESSION_ID, which);
+    expect(await read({ toolUseId: 't-read', index: 1 })).toEqual({ base64: 'CCCC', mediaType: 'image/webp' });
+    expect(await read({ uuid: 'u-img' })).toEqual({ base64: 'AAAA', mediaType: 'image/jpeg' });
+    expect(await read({ toolUseId: 't-read', index: 2 })).toBeNull();
+    expect(await read({ uuid: 'nobody' })).toBeNull();
+    expect(await read({})).toBeNull();
   });
 });

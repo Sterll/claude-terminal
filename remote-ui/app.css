@@ -173,6 +173,19 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--accent);
 .said small, .failed { font-size: 13px; color: var(--faint); }
 .failed { color: var(--bad); display: flex; align-items: center; gap: 10px; }
 .bubble { background: var(--press); border-radius: 18px 18px 5px 18px; padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow-y: auto; }
+.pictures { display: flex; gap: 8px; overflow-x: auto; max-width: 100%; border-radius: 12px; scrollbar-width: none; }
+.said .pictures { justify-content: safe flex-end; }
+.tools-seen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.picture { flex: none; height: 168px; min-width: 96px; max-width: 78vw; display: grid; place-items: center; align-content: center; gap: 6px; border-radius: 12px; overflow: hidden; background: var(--raised); border: 1px solid var(--line); color: var(--faint); }
+.picture img { display: block; max-height: 166px; max-width: 78vw; }
+.picture.gone { width: 168px; padding: 12px; text-align: center; }
+.viewer { position: fixed; inset: 0; z-index: 15; background: #000; color: #fff; display: grid; grid-template-rows: auto minmax(0, 1fr); padding: var(--top) 0 var(--bottom); animation: fade 0.16s; outline: none; }
+.viewer header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 6px 6px var(--side); }
+.viewer .icon-button { color: inherit; }
+.viewer header span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.stage { display: grid; place-items: safe center; overflow: auto; touch-action: pan-x pan-y pinch-zoom; }
+.stage img { max-width: 100vw; max-height: 100%; object-fit: contain; }
+.stage.close-up img { max-width: none; max-height: none; }
 .said.from { justify-self: start; justify-items: start; }
 .said.from .bubble { background: none; border: 1px solid var(--line); border-radius: 14px; max-height: 14em; font-size: 15px; }
 .notice { text-align: center; font-size: 13px; color: var(--faint); overflow-wrap: anywhere; }

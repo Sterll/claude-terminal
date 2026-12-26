@@ -576,6 +576,11 @@ function toolResultText(block) {
   return '';
 }
 
+/** The images among a message's or a tool result's blocks. */
+function imagesIn(content) {
+  return Array.isArray(content) ? content.filter(b => b?.type === 'image' && b.source?.type === 'base64') : [];
+}
+
 /**
  * The block a message ends on, skipping empty text blocks, which say nothing
  * about where a reply stopped.
@@ -769,6 +774,9 @@ function collectLineMessages(obj) {
           // rather than as a tool call named after nothing the user saw.
           const answers = obj.toolUseResult?.answers;
           if (answers && typeof answers === 'object' && !Array.isArray(answers)) msg.answers = answers;
+          // Counted, not carried: whoever shows them asks for each (loadHistoryImage).
+          const images = imagesIn(block.content).length;
+          if (images) msg.imageCount = images;
           // Refused because the app quit while it waited, not by the user: a
           // question cut off that way is asked again (chat/interruptedQuestion.js).
           if (obj.interruptedByShutdown === true) msg.interruptedByShutdown = true;
@@ -1239,6 +1247,53 @@ async function findToolResultOutput(walkFromEnd, toolUseId) {
     length,
     truncated: clipped
   };
+}
+
+/**
+ * One image of a conversation: the nth a tool returned, or the nth of a message
+ * of the user's.
+ *
+ * @param {string} projectPath
+ * @param {string} sessionId
+ * @param {{ toolUseId?: string, uuid?: string, index?: number }} which
+ * @returns {Promise<{ base64: string, mediaType: string }|null>}
+ */
+async function loadHistoryImage(projectPath, sessionId, which) {
+  if (isRemotePath(projectPath)) {
+    return withRemoteSessions(projectPath, async (ctx) => {
+      const file = await resolveRemoteSessionFile(ctx, sessionId);
+      return file ? findHistoryImage(remoteWalkFromEnd(ctx, file), which) : null;
+    });
+  }
+  const filePath = await resolveSessionFileInProject(projectPath, sessionId);
+  return filePath ? findHistoryImage((onLine) => forEachLineFromEnd(filePath, onLine), which) : null;
+}
+
+/** The search behind loadHistoryImage, over any backwards line walk. */
+async function findHistoryImage(walkFromEnd, { toolUseId, uuid, index = 0 }) {
+  const id = toolUseId || uuid;
+  if (!id || typeof id !== 'string') return null;
+  const needle = Buffer.from(id, 'utf8');
+  let found = null;
+  await walkFromEnd((raw) => {
+    if (raw.indexOf(needle) === -1) return false;
+    let obj;
+    try {
+      obj = JSON.parse(decodeLine(raw));
+    } catch {
+      return false;
+    }
+    const content = obj.message?.content;
+    if (!Array.isArray(content)) return false;
+    const holder = toolUseId
+      ? content.find(b => b?.type === 'tool_result' && b.tool_use_id === toolUseId)?.content
+      : obj.uuid === uuid ? content : null;
+    if (!holder) return false;
+    const image = imagesIn(holder)[index];
+    if (image) found = { base64: image.source.data, mediaType: image.source.media_type || 'image/png' };
+    return true;
+  });
+  return found;
 }
 
 /**
@@ -2725,6 +2780,7 @@ module.exports = {
   getRemoteSessionsListing,
   loadSessionHistory,
   loadToolResultOutput,
+  loadHistoryImage,
   parseSessionReplay,
   parseSessionFileChanges,
   deleteSession,
