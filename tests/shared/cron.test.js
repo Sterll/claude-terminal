@@ -80,10 +80,14 @@ describe('nextRunAt', () => {
 
   it('skips impossible days cheaply rather than scanning every minute', () => {
     // Guards the day-skipping optimisation: a naive scan would walk ~527k
-    // minutes here before giving up.
-    const started = process.hrtime.bigint();
-    nextRunAt('0 0 30 2 *', new Date(2026, 0, 1));
-    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
-    expect(elapsedMs).toBeLessThan(50);
+    // minutes here before giving up. Counted, not timed: a loaded machine is
+    // slow without scanning anything.
+    const minutes = jest.spyOn(Date.prototype, 'setMinutes');
+    try {
+      nextRunAt('0 0 30 2 *', new Date(2026, 0, 1));
+      expect(minutes.mock.calls.length).toBeLessThan(10);
+    } finally {
+      minutes.mockRestore();
+    }
   });
 });
