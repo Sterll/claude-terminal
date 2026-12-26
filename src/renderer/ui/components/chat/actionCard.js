@@ -15,6 +15,8 @@
 const { escapeHtml } = require('../../../utils');
 const { t } = require('../../../i18n');
 const { readUserActionResult } = require('../../../../shared/user-action');
+const { readTaggedAnswer } = require('../../../../shared/question-images');
+const { answerImagesHtml } = require('./questionImages');
 
 const OUTCOMES = ['done', 'cannot', 'interrupted', 'none'];
 
@@ -49,13 +51,15 @@ function actionFromInput(input) {
 }
 
 /**
- * @param {{ title?: string, steps?: string, outcome?: string, note?: string }} action
+ * @param {{ title?: string, steps?: string, outcome?: string, note?: string, images?: Array<{ base64: string, mediaType: string }> }} action
  * @param {(markdown: string) => string} renderMarkdown
  * @returns {string}
  */
 function settledActionHtml(action, renderMarkdown) {
   const outcome = OUTCOMES.includes(action.outcome) ? action.outcome : 'none';
-  const { title = '', steps = '', note = '' } = action;
+  const { title = '', steps = '', images = [] } = action;
+  // One field, so every image is the note's: its tags are for the model
+  const note = readTaggedAnswer(action.note || '', images).text;
   const replyLabel = outcome === 'cannot' ? t('chat.userActionReplyReason') : t('chat.userActionReplyNote');
   return `
     <button type="button" class="chat-action-summary" aria-expanded="false"${steps ? ` title="${escapeHtml(t('chat.userActionShowSteps'))}"` : ' disabled'}>
@@ -65,6 +69,7 @@ function settledActionHtml(action, renderMarkdown) {
       ${steps ? CHEVRON : ''}
     </button>
     ${note ? `<div class="chat-action-reply"><span class="chat-action-reply-label">${escapeHtml(replyLabel)}</span><span class="chat-action-reply-text">${escapeHtml(note)}</span></div>` : ''}
+    ${answerImagesHtml(images)}
     ${steps ? `<div class="chat-action-steps chat-msg-content" hidden>${renderMarkdown(steps)}</div>` : ''}
   `;
 }
@@ -93,12 +98,13 @@ function settleActionCard(card, action, renderMarkdown) {
  * @param {object} input the tool input
  * @param {string|null|undefined} output the tool_result text
  * @param {(markdown: string) => string} renderMarkdown
+ * @param {Array<{ base64: string, mediaType: string }>} [images] sent with the answer
  * @returns {HTMLElement}
  */
-function buildSettledActionCard(input, output, renderMarkdown) {
+function buildSettledActionCard(input, output, renderMarkdown, images) {
   const el = document.createElement('div');
   el.className = 'chat-perm-card chat-action-card';
-  settleActionCard(el, { ...actionFromInput(input), ...readUserActionResult(output) }, renderMarkdown);
+  settleActionCard(el, { ...actionFromInput(input), ...readUserActionResult(output), images }, renderMarkdown);
   return el;
 }
 

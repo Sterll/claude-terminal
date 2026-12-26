@@ -477,6 +477,8 @@ function createMessageQueue(onIdle) {
   let waitResolve = null;
   let done = false;
   let pullCount = 0;
+  let onTaken = [];
+  const taken = () => { const waiting = onTaken; onTaken = []; waiting.forEach(resolve => resolve()); };
 
   const iterable = {
     [Symbol.asyncIterator]() {
@@ -490,6 +492,8 @@ function createMessageQueue(onIdle) {
           if (queue.length > 0) {
             return Promise.resolve({ value: queue.shift(), done: false });
           }
+          // The SDK asks for the next message once the last one is written
+          taken();
           if (done) {
             return Promise.resolve({ value: undefined, done: true });
           }
@@ -497,6 +501,7 @@ function createMessageQueue(onIdle) {
         },
         return() {
           done = true;
+          taken();
           return Promise.resolve({ value: undefined, done: true });
         }
       };
@@ -520,6 +525,11 @@ function createMessageQueue(onIdle) {
         waitResolve = null;
         resolve({ value: undefined, done: true });
       }
+      taken();
+    },
+    /** Resolves once everything pushed so far has been written to the CLI. */
+    written() {
+      return new Promise(resolve => { onTaken.push(resolve); });
     },
     iterable
   };
@@ -582,6 +592,8 @@ const HANDOFF_SUMMARY_TIMEOUT_MS = 4 * 60 * 1000;
 // Ordinary tool prompts auto-deny after this long so an unattended session does
 // not block forever. Interactive tools (plan review, questions) are exempt.
 const PERMISSION_TIMEOUT_MS = 5 * 60 * 1000;
+// The longest an answer waits for its images to be written to the CLI first.
+const IMAGES_WRITTEN_TIMEOUT_MS = 2000;
 const PERMISSION_TIMEOUT_MESSAGE = 'No answer from the user within 5 minutes. Ask again if the action is still needed.';
 
 /**
@@ -1557,7 +1569,7 @@ class ChatService {
    * @param {string} requestId
    * @param {Object} result
    * @param {{ images?: Array<{ base64: string, mediaType: string }> }} [extra]
-   *   images attached to a question's answer (shared/question-images.js)
+   *   images attached to the answer (shared/question-images.js)
    * @returns {boolean} false when nothing was pending under that id — it timed
    *   out, was aborted, or another surface already answered it.
    */
@@ -1581,21 +1593,36 @@ class ChatService {
     // that did would have to stay out of this: a ticket is the user's call.
     if (pending.toolName === 'AskUserQuestion' && result?.behavior === 'allow') {
       this._pilotGuard.userAnswered(session.tabId);
-      // Before the answer: the CLI hands the model what is queued when the
-      // tool ends along with its result. Part of the answer, so nothing here
-      // that sendMessage does for a prompt of the user's.
-      const attached = usableImages(images);
-      if (attached.length) {
-        session.messageQueue?.push({
-          type: 'user',
-          message: { role: 'user', content: this._buildContent(questionImagesText(pending.toolUseId, attached.length), attached) },
-          parent_tool_use_id: null,
-          session_id: pending.sessionId,
-          uuid: randomUUID(),
-        });
-      }
     }
-    pending.resolve(result);
+    // Before the answer: the CLI hands the model what is queued when the
+    // tool ends along with its result. Part of the answer, so nothing here
+    // that sendMessage does for a prompt of the user's.
+    const attached = usableImages(images);
+    if (attached.length && session.messageQueue) {
+      const question = pending.toolName === 'AskUserQuestion';
+      session.messageQueue.push({
+        type: 'user',
+        message: { role: 'user', content: this._buildContent(questionImagesText(pending.toolUseId, attached.length, { question }), attached) },
+        parent_tool_use_id: null,
+        session_id: pending.sessionId,
+        uuid: randomUUID(),
+      });
+      // A refusal runs no tool, so an answer that overtook the images left
+      // them for a turn of their own (seen live, 3 times out of 4). The delay
+      // only bounds the wait, should the CLI have stopped reading.
+      let bound;
+      Promise.race([
+        session.messageQueue.written(),
+        new Promise(resolve => { bound = setTimeout(resolve, IMAGES_WRITTEN_TIMEOUT_MS); }),
+      ]).then(() => {
+        clearTimeout(bound);
+        // Closed meanwhile: as for the prompts still open then
+        if (this.sessions.get(pending.sessionId) === session) pending.resolve(result);
+        else pending.reject(new Error('Session closed'));
+      });
+    } else {
+      pending.resolve(result);
+    }
     this._notifyPermissionResolved(pending.sessionId, requestId, pending.toolName, 'answered', result);
     return true;
   }

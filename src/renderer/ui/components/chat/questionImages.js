@@ -1,9 +1,10 @@
 /**
- * Images attached to an answer in an AskUserQuestion card.
+ * Images attached to an answer: to a question, to an action the user was asked
+ * to take, or to the reason they turn a plan or a tool call down.
  *
- * Each question has its own: pasted into its answer field, dropped on the
- * card, or picked with the button beside the field. They are kept here until
- * the card is answered; how they reach the session is in
+ * Pasted into an answer field, dropped on the card, or picked with the button
+ * beside the field. A question card keeps each question's apart. They are kept
+ * here until the card is answered; how they reach the session is in
  * src/shared/question-images.js.
  *
  * Reads are asynchronous, so a slot is reserved when a read starts (a batch
@@ -26,23 +27,34 @@ function mediaTypeOf(file) {
   return file.type || MEDIA_TYPES[String(file.name || '').split('.').pop().toLowerCase()] || 'image/png';
 }
 
-/** The button and file input beside a question's answer field. */
-function questionImageButton() {
+/**
+ * An answer field that takes images: the input, its button and the strip of
+ * what is attached. The element around it is what createQuestionImages() takes.
+ */
+function imageFieldHtml(inputClass, placeholder) {
   const label = escapeHtml(t('chat.questionAttachImage'));
-  return `<button type="button" class="chat-question-attach" title="${label}" aria-label="${label}">
+  return `<div class="chat-question-field">
+    <input type="text" class="${inputClass}" placeholder="${escapeHtml(placeholder)}" />
+    <button type="button" class="chat-question-attach" title="${label}" aria-label="${label}">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
     </button>
-    <input type="file" class="chat-question-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden />`;
+    <input type="file" class="chat-question-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden />
+  </div>
+  <div class="chat-question-thumbs" hidden></div>`;
 }
 
 /**
  * @param {object} deps
- * @param {HTMLElement} deps.card a `.chat-question-card`, its groups drawn
+ * @param {HTMLElement} deps.card the card, drawn
+ * @param {HTMLElement[]} deps.groups what holds each imageFieldHtml(), in the
+ *   order their images are numbered
+ * @param {() => HTMLElement|null|undefined} deps.activeGroup the one a drop
+ *   goes to; none, and the drop is the composer's
  * @param {() => void} [deps.onDrop] a drop the card took, which the chat's own
  *   drop zone never hears about
  */
-function createQuestionImages({ card, onDrop }) {
-  /** One list per question, by its step. */
+function createQuestionImages({ card, groups, activeGroup, onDrop }) {
+  /** One list per field, by its place in `groups`. */
   const byStep = new Map();
   const reads = new Set();
 
@@ -50,7 +62,8 @@ function createQuestionImages({ card, onDrop }) {
     if (!byStep.has(step)) byStep.set(step, []);
     return byStep.get(step);
   };
-  const stepOf = (group) => Number(group.dataset.step);
+  const stepOf = (group) => groups.indexOf(group);
+  const fieldOf = (group) => group.querySelector('.chat-question-field > input[type="text"]');
   const total = () => [...byStep.values()].reduce((sum, list) => sum + list.length, 0);
 
   function warn(message, type = 'warning') {
@@ -103,8 +116,8 @@ function createQuestionImages({ card, onDrop }) {
     }
   }
 
-  for (const group of card.querySelectorAll('.chat-question-group')) {
-    const field = group.querySelector('.chat-question-custom-input');
+  for (const group of groups) {
+    const field = fieldOf(group);
     const picker = group.querySelector('.chat-question-file');
 
     group.querySelector('.chat-question-attach').addEventListener('click', () => picker.click());
@@ -131,17 +144,17 @@ function createQuestionImages({ card, onDrop }) {
     });
   }
 
-  // Files dropped on an open card answer its question. Anything else dropped
+  // Files dropped on an open card go with its answer. Anything else dropped
   // there (a path from the file explorer) still goes to the composer.
   card.addEventListener('drop', (e) => {
     const files = [...(e.dataTransfer?.files || [])];
-    const group = card.querySelector('.chat-question-group.active');
-    if (!files.length || !group) return;
+    const group = activeGroup();
+    if (!files.length || !group || card.classList.contains('resolved')) return;
     e.preventDefault();
     e.stopPropagation();
     onDrop?.();
     add(group, files);
-    group.querySelector('.chat-question-custom-input').focus();
+    fieldOf(group).focus();
   });
 
   return {
@@ -155,10 +168,16 @@ function createQuestionImages({ card, onDrop }) {
   };
 }
 
+/** Images under an answer, with the classes the lightbox opens. */
+function answerImagesHtml(images) {
+  if (!images?.length) return '';
+  return `<div class="chat-msg-images chat-qa-images">${images.map((image) =>
+    `<img src="${escapeHtml(`data:${image.mediaType || 'image/png'};base64,${image.base64}`)}" alt="" class="chat-msg-image" />`).join('')}</div>`;
+}
+
 /**
  * One answered question of a settled card: the answer without its tags, and
- * the images they name under it. Drawn with the classes of a user message's
- * images, which is what opens them in the lightbox.
+ * the images they name under it.
  *
  * @param {string|string[]} answer
  * @param {Array<{ base64: string, mediaType: string }>} [images] the card's
@@ -166,11 +185,7 @@ function createQuestionImages({ card, onDrop }) {
  */
 function answerParts(answer, images) {
   const read = readTaggedAnswer(Array.isArray(answer) ? answer.join(', ') : String(answer ?? ''), images);
-  const imagesHtml = read.images.length
-    ? `<div class="chat-msg-images chat-qa-images">${read.images.map((image) =>
-      `<img src="${escapeHtml(`data:${image.mediaType || 'image/png'};base64,${image.base64}`)}" alt="" class="chat-msg-image" />`).join('')}</div>`
-    : '';
-  return { text: read.text, imagesHtml };
+  return { text: read.text, imagesHtml: answerImagesHtml(read.images) };
 }
 
-module.exports = { createQuestionImages, questionImageButton, answerParts };
+module.exports = { createQuestionImages, imageFieldHtml, answerImagesHtml, answerParts };

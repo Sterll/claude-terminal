@@ -2452,7 +2452,6 @@ mark.chat-search-hit.current {
   display: block;
   width: 100%;
   box-sizing: border-box;
-  margin-top: 10px;
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
@@ -2460,6 +2459,10 @@ mark.chat-search-hit.current {
   color: var(--text-primary);
   font-size: var(--font-sm);
   outline: none;
+}
+
+.chat-perm-body > .chat-reply-field {
+  margin-top: 10px;
 }
 
 .chat-action-note:focus {
@@ -2575,6 +2578,12 @@ mark.chat-search-hit.current {
   overflow-wrap: anywhere;
 }
 
+/* Under the words they came with */
+.chat-action-card > .chat-qa-images {
+  justify-content: flex-start;
+  padding: 0 14px 10px 36px;
+}
+
 .chat-action-card.settled > .chat-action-steps {
   padding: 10px 14px 12px;
   border-top: 1px solid var(--border-primary);
@@ -2660,13 +2669,21 @@ mark.chat-search-hit.current {
   display: flex;
   gap: 8px;
   padding: 6px 14px 12px;
-  align-items: center;
+  align-items: flex-start;
   animation: chat-msg-in 0.15s ease-out;
+}
+
+/* The field and, under it, the images attached to it */
+.chat-perm-feedback > .chat-reply-field,
+.chat-plan-feedback > .chat-reply-field {
+  flex: 1;
+  min-width: 0;
 }
 
 .chat-perm-feedback-input,
 .chat-plan-feedback-input {
-  flex: 1;
+  width: 100%;
+  box-sizing: border-box;
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
@@ -2686,6 +2703,7 @@ mark.chat-search-hit.current {
   background: rgba(239, 68, 68, 0.1);
   color: var(--danger);
   border: 1px solid rgba(239, 68, 68, 0.3);
+  min-height: 35px; /* the field's, beside it */
   padding: 5px 12px;
   border-radius: var(--radius-sm);
   cursor: pointer;

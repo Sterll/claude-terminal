@@ -1,7 +1,8 @@
 /**
- * Images in the answer of an AskUserQuestion card, on the real ChatView: how
- * they get in (paste, drop, the button's picker), what is sent with the
- * answer, and what the settled and the replayed card show.
+ * Images in the answer of a card, on the real ChatView: how they get in
+ * (paste, drop, the button's picker), what is sent with the answer, and what
+ * the settled and the replayed card show. A question's card first, then the
+ * cards answered with a note or a reason: action, plan, permission.
  */
 
 jest.mock('../../src/renderer/services/TerminalSessionService', () => ({
@@ -199,4 +200,99 @@ test('a question cut off by the quit takes images too, without the draft\'s', as
   expect(start.images.map((i) => i.base64)).toEqual([b64('ABC')]);
   expect(wrapper.querySelectorAll('.chat-question-card.resolved .chat-qa-images img')).toHaveLength(1);
   expect(wrapper.querySelectorAll('.chat-image-preview .chat-image-thumb')).toHaveLength(1);
+});
+
+// ── Cards answered with a note or a reason ──
+
+const ACTION = 'mcp__claude-terminal__request_user_action';
+const DO_IT = { title: 'Check the aura', instructions: 'Press Play' };
+const sentImage = [{ base64: b64('ABC'), mediaType: 'image/png' }];
+
+async function prompt(toolName, input, cardSelector) {
+  await mount();
+  view.sendMessage('go');
+  await settle();
+  listeners.onPermissionRequest({ sessionId: view.getSessionId(), requestId: 'r1', toolName, input, toolUseID: 'toolu_a' });
+  return wrapper.querySelector(cardSelector);
+}
+const pasteIn = (input, ...files) => fire(input, 'paste', {
+  clipboardData: { items: files.map((f) => ({ type: f.type, getAsFile: () => f })) },
+});
+
+test('an image pasted in the note of an action goes with "Done", and stays on the card', async () => {
+  const card = await prompt(ACTION, DO_IT, '.chat-action-card');
+  const note = card.querySelector('.chat-action-note');
+  note.value = 'wings need work';
+  pasteIn(note, png());
+  // Right after the paste: waits for the image, answers once
+  fire(note, 'keydown', { key: 'Enter' });
+  fire(note, 'keydown', { key: 'Enter' });
+  expect(responses()).toHaveLength(0);
+  await settle();
+
+  expect(responses()).toEqual([{
+    requestId: 'r1', result: { behavior: 'allow', updatedInput: { ...DO_IT, note: 'wings need work [Image 1]' } }, images: sentImage,
+  }]);
+  expect(card.classList.contains('outcome-done')).toBe(true);
+  expect(card.querySelector('.chat-action-reply-text').textContent).toBe('wings need work');
+  expect(card.querySelectorAll('.chat-qa-images img')).toHaveLength(1);
+});
+
+test('an image alone is a note, and one attached before "I can\'t" is not lost', async () => {
+  let card = await prompt(ACTION, DO_IT, '.chat-action-card');
+  fire(card, 'drop', { dataTransfer: { files: [png()], getData: () => '' } });
+  await settle();
+  card.querySelector('[data-action="allow"]').click();
+  await settle();
+  expect(responses()[0].result.updatedInput.note).toBe('[Image 1]');
+  expect(card.querySelector('.chat-action-reply')).toBeNull();
+  view.destroy();
+
+  card = await prompt(ACTION, DO_IT, '.chat-action-card');
+  pasteIn(card.querySelector('.chat-action-note'), png());
+  await settle();
+  card.querySelector('[data-action="deny"]').click();
+  fire(card, 'drop', { dataTransfer: { files: [png('b.png', 'BBB')], getData: () => '' } });
+  await settle();
+  expect(card.querySelectorAll('.chat-perm-feedback .chat-image-thumb')).toHaveLength(1);
+  card.querySelector('.chat-perm-feedback-input').value = 'it crashes';
+  card.querySelector('[data-action="deny-send"]').click();
+  await settle();
+  expect(responses()[0].result.message).toContain('it crashes [Image 1] [Image 2]');
+  expect(responses()[0].images.map((i) => i.base64)).toEqual(['ABC', 'BBB'].map(b64));
+  expect(card.querySelectorAll('.chat-qa-images img')).toHaveLength(2);
+});
+
+test.each([
+  ['a plan', 'ExitPlanMode', { plan: '# Do it' }, '.chat-plan-card', '.chat-plan-feedback-input'],
+  ['a tool call', 'Bash', { command: 'ls' }, '.chat-perm-card', '.chat-perm-feedback-input'],
+])('the reason to turn down %s takes images, once its field is open', async (_name, tool, input, cardSelector, fieldSelector) => {
+  const card = await prompt(tool, input, cardSelector);
+  // Still closed: a dropped image is the composer's
+  fire(card, 'drop', { dataTransfer: { files: [png()], getData: () => '' } });
+  await settle();
+  expect(card.querySelectorAll('.chat-image-thumb')).toHaveLength(0);
+
+  card.querySelector('[data-action="deny"]').click();
+  const reason = card.querySelector(fieldSelector);
+  pasteIn(reason, png());
+  await settle();
+  reason.value = 'like this instead';
+  fire(reason, 'keydown', { key: 'Enter' });
+  await settle();
+  expect(responses()).toEqual([{ requestId: 'r1', result: { behavior: 'deny', message: 'like this instead [Image 1]' }, images: sentImage }]);
+});
+
+test('a replayed action shows the images its answer had', async () => {
+  await mount({
+    options: { resumeSessionId: 'sess-1' },
+    history: [
+      { role: 'assistant', type: 'tool_use', toolName: ACTION, toolInput: DO_IT, toolUseId: 'toolu_a' },
+      { role: 'tool_result', toolUseId: 'toolu_a', output: 'The user marked it done.\nTheir note: wings need work [Image 1]\nCheck the result where you can before relying on it, then carry on.' },
+      { role: 'question_images', toolUseId: 'toolu_a', images: sentImage },
+    ],
+  });
+  const card = wrapper.querySelector('.chat-action-card.settled.history');
+  expect(card.querySelector('.chat-action-reply-text').textContent).toBe('wings need work');
+  expect(card.querySelectorAll('.chat-qa-images img')).toHaveLength(1);
 });

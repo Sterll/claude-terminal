@@ -1,7 +1,9 @@
 /**
- * Images the user attaches to an answer in an AskUserQuestion card.
+ * Images the user attaches to an answer: to a question (AskUserQuestion), to
+ * an action they were asked to take (`request_user_action`), or to the reason
+ * they turn a plan or a tool call down.
  *
- * The tool's answers are strings, with no room for an image. The images go to
+ * Those answers are strings, with no room for an image. The images go to
  * the CLI as a message of their own, pushed just before the answer: the CLI
  * holds a message that arrives while a tool runs and hands it to the model
  * with that tool's result, in the same turn (it records it as a
@@ -23,6 +25,8 @@ const IMAGE_MEDIA_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/gif',
 const MAX_QUESTION_IMAGES = 5;
 
 const LEAD = 'The user attached images to their answer to your question. [Image n] in the answer is the nth image below.';
+/** The same for a reply that answers no question: a note, a reason to refuse. */
+const REPLY_LEAD = 'The user attached images to their reply to your tool call. [Image n] in the reply is the nth image below.';
 const FRAME = /^<question-images tool-use-id="([\w-]*)" count="(\d+)"\/>$/;
 const TRAILING_TAGS = /(?:\s*\[Image \d+\])+$/;
 
@@ -61,10 +65,15 @@ function readTaggedAnswer(answer, images) {
   return { text: answer.slice(0, tail.index), images: named };
 }
 
-/** The text of the message that carries the images. */
-function questionImagesText(toolUseId, count) {
+/**
+ * The text of the message that carries the images.
+ * @param {string|null} toolUseId
+ * @param {number} count
+ * @param {{ question?: boolean }} [options] false for a reply to another tool call
+ */
+function questionImagesText(toolUseId, count, { question = true } = {}) {
   const id = String(toolUseId || '').replace(/[^\w-]/g, '');
-  return `${LEAD}\n<question-images tool-use-id="${id}" count="${count}"/>`;
+  return `${question ? LEAD : REPLY_LEAD}\n<question-images tool-use-id="${id}" count="${count}"/>`;
 }
 
 /**
@@ -76,8 +85,9 @@ function questionImagesText(toolUseId, count) {
  * @returns {{ toolUseId: string, count: number }|null}
  */
 function parseQuestionImagesText(text) {
-  if (typeof text !== 'string' || !text.startsWith(`${LEAD}\n`)) return null;
-  const match = FRAME.exec(text.slice(LEAD.length + 1).trimEnd());
+  const lead = typeof text === 'string' && [LEAD, REPLY_LEAD].find((l) => text.startsWith(`${l}\n`));
+  if (!lead) return null;
+  const match = FRAME.exec(text.slice(lead.length + 1).trimEnd());
   return match ? { toolUseId: match[1], count: Number(match[2]) } : null;
 }
 

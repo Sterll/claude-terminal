@@ -33,7 +33,7 @@ const { formatDuration: formatIdle } = require('../../utils/format');
 const { heartbeat, skillsAgentsState, getProjectAccount } = require('../../state');
 const { createTranscriptPruner } = require('./TranscriptPruner');
 const { previewPanes, showSelectedPreview } = require('./chat/questionPreview');
-const { createQuestionImages, questionImageButton, answerParts } = require('./chat/questionImages');
+const { createQuestionImages, imageFieldHtml, answerParts } = require('./chat/questionImages');
 const { tagAnswer } = require('../../../shared/question-images');
 const { ensureBgTaskSubscription, ensureWakeupTicker } = require('./chat/liveCards');
 const { extractResultText, parseResultJson, parseCreatedTaskId } = require('./chat/resultParsing');
@@ -4393,7 +4393,7 @@ class ChatView extends BaseComponent {
 
   function handlePermissionClick(btn) {
     const card = btn.closest('.chat-perm-card');
-    if (!card) return;
+    if (!card || card.classList.contains('resolved')) return;
     const requestId = card.dataset.requestId;
     const action = btn.dataset.action;
 
@@ -4417,6 +4417,14 @@ class ChatView extends BaseComponent {
       }
     }
 
+    whenImagesRead(card, () => answerPermissionCard(card, btn));
+  }
+
+  function answerPermissionCard(card, btn) {
+    const requestId = card.dataset.requestId;
+    const action = btn.dataset.action;
+    const images = attachedImages(card);
+
     card.querySelectorAll('.chat-perm-btn').forEach(b => {
       b.disabled = true;
       b.classList.add('disabled');
@@ -4434,8 +4442,8 @@ class ChatView extends BaseComponent {
       const inputData = JSON.parse(card.dataset.toolInput || '{}');
       // An action card hands the user's note to the tool with the call.
       const note = card.querySelector('.chat-action-note')?.value?.trim();
-      if (note) inputData.note = note;
-      if (actionCard) settled = { outcome: 'done', note: note || '' };
+      if (note || images.length) inputData.note = tagAnswer(note, 0, images.length);
+      if (actionCard) settled = { outcome: 'done', note: note || '', images };
       result = { behavior: 'allow', updatedInput: inputData };
       if (action === 'always-allow') {
         // Use SDK suggestions for granular permissions (e.g. acceptEdits).
@@ -4469,17 +4477,18 @@ class ChatView extends BaseComponent {
       // deny or deny-send: include feedback message if provided
       const feedbackInput = card.querySelector('.chat-perm-feedback-input');
       const feedback = feedbackInput?.value?.trim();
+      const reason = tagAnswer(feedback, 0, images.length);
       // What the model reads back, so in English like the rest of the protocol.
       const message = actionCard
-        ? cannotMessage(feedback)
-        : feedback || 'User denied this action';
-      if (actionCard) settled = { outcome: 'cannot', note: feedback || '' };
+        ? cannotMessage(reason)
+        : reason || 'User denied this action';
+      if (actionCard) settled = { outcome: 'cannot', note: feedback || '', images };
       card.querySelector('.chat-perm-btn.deny')?.classList.add('chosen');
       card.classList.add('resolved', 'denied');
       result = { behavior: 'deny', message };
     }
 
-    _respondPermission({ requestId, result }).then((accepted) => {
+    _respondPermission({ requestId, result, ...imagesPayload(images) }).then((accepted) => {
       if (!accepted) { markCardStale(card); return; }
 
       // The setMode above switches the SDK at once; selectMode() moves the
@@ -4511,7 +4520,7 @@ class ChatView extends BaseComponent {
 
   function handlePlanClick(btn) {
     const card = btn.closest('.chat-plan-card');
-    if (!card) return;
+    if (!card || card.classList.contains('resolved')) return;
     const requestId = card.dataset.requestId;
     const action = btn.dataset.action;
 
@@ -4533,6 +4542,14 @@ class ChatView extends BaseComponent {
       }
     }
 
+    whenImagesRead(card, () => answerPlanCard(card, btn));
+  }
+
+  function answerPlanCard(card, btn) {
+    const requestId = card.dataset.requestId;
+    const action = btn.dataset.action;
+    const images = attachedImages(card);
+
     card.querySelectorAll('.chat-plan-btn').forEach(b => {
       b.disabled = true;
       b.classList.add('disabled');
@@ -4547,13 +4564,13 @@ class ChatView extends BaseComponent {
     } else {
       // deny or deny-send: include feedback if provided
       const feedbackInput = card.querySelector('.chat-plan-feedback-input');
-      const message = feedbackInput?.value?.trim() || 'User rejected the plan';
+      const message = tagAnswer(feedbackInput?.value?.trim(), 0, images.length) || 'User rejected the plan';
       card.querySelector('.chat-plan-btn.reject')?.classList.add('chosen');
       card.classList.add('resolved', 'rejected');
       result = { behavior: 'deny', message };
     }
 
-    _respondPermission({ requestId, result }).then((accepted) => {
+    _respondPermission({ requestId, result, ...imagesPayload(images) }).then((accepted) => {
       if (!accepted) { markCardStale(card); return; }
 
       // Reset status - SDK will continue processing
@@ -4880,11 +4897,32 @@ class ChatView extends BaseComponent {
     `;
   }
 
-  /** The images attached in each open question card (chat/questionImages.js). */
+  /** The images attached in each card waiting for an answer (chat/questionImages.js). */
   const questionImages = new WeakMap();
 
+  function takeImages(card, groups, activeGroup) {
+    questionImages.set(card, createQuestionImages({
+      card,
+      groups: [...groups],
+      activeGroup,
+      onDrop: () => chatView.classList.remove('chat-dragover'),
+    }));
+  }
+
+  /** Every image of a card, whichever of its fields it was attached in. */
+  const attachedImages = (card) => questionImages.get(card)?.all() || [];
+
+  /** The field a permission, action or plan card is being answered in, if any. */
+  const openReplyField = (card) => [...card.querySelectorAll('.chat-reply-field')]
+    .filter((field) => !field.parentElement.style.display).pop();
+
+  /** What goes with the answer over IPC: nothing at all without images. */
+  const imagesPayload = (images) => (images.length
+    ? { images: images.map(({ base64, mediaType }) => ({ base64, mediaType })) }
+    : {});
+
   /**
-   * Run a card's Next or Submit once the images just pasted have been read.
+   * Run a card's button once the images just pasted have been read.
    * A second press meanwhile does nothing.
    */
   function whenImagesRead(card, action) {
@@ -4980,7 +5018,7 @@ class ChatView extends BaseComponent {
     // Collect the current (last) question's answer
     const result = collectCurrentAnswer(card);
     if (result) answers[result.question] = result.answer;
-    const images = questionImages.get(card)?.all() || [];
+    const images = attachedImages(card);
 
     // A question the app's quit cut off: its tool call is over, so the answer
     // goes out as a message, drawn as the answered card in the card's place.
@@ -5001,7 +5039,7 @@ class ChatView extends BaseComponent {
         behavior: 'allow',
         updatedInput: { questions: questionsData, answers }
       },
-      ...(images.length ? { images: images.map(({ base64, mediaType }) => ({ base64, mediaType })) } : {})
+      ...imagesPayload(images)
     }).then((accepted) => {
       if (!accepted) { markCardStale(card); return; }
       // Reset status — SDK will continue processing
@@ -7143,11 +7181,12 @@ class ChatView extends BaseComponent {
         <button class="chat-perm-btn deny" data-action="deny">${escapeHtml(denyText)}</button>
       </div>
       <div class="chat-perm-feedback" style="display:none">
-        <input type="text" class="chat-perm-feedback-input" placeholder="${escapeHtml(t('chat.denyFeedbackPlaceholder') || 'Explain why (optional)...')}" />
+        <div class="chat-reply-field">${imageFieldHtml('chat-perm-feedback-input', t('chat.denyFeedbackPlaceholder') || 'Explain why (optional)...')}</div>
         <button class="chat-perm-btn deny-send" data-action="deny-send">${escapeHtml(t('chat.sendFeedback') || 'Deny with feedback')}</button>
       </div>
     `;
     messagesEl.appendChild(el);
+    takeImages(el, el.querySelectorAll('.chat-reply-field'), () => openReplyField(el));
     el.querySelector('.chat-perm-feedback-input')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -7195,18 +7234,19 @@ class ChatView extends BaseComponent {
       <div class="chat-perm-body">
         ${title ? `<p class="chat-action-name">${escapeHtml(title)}</p>` : ''}
         ${steps ? `<div class="chat-action-steps chat-msg-content">${renderMarkdown(steps)}</div>` : ''}
-        <input type="text" class="chat-action-note" placeholder="${escapeHtml(t('chat.userActionNotePlaceholder'))}" />
+        <div class="chat-reply-field">${imageFieldHtml('chat-action-note', t('chat.userActionNotePlaceholder'))}</div>
       </div>
       <div class="chat-perm-actions">
         <button class="chat-perm-btn allow" data-action="allow">${escapeHtml(t('chat.userActionDone'))}</button>
         <button class="chat-perm-btn deny" data-action="deny">${escapeHtml(t('chat.userActionCannot'))}</button>
       </div>
       <div class="chat-perm-feedback" style="display:none">
-        <input type="text" class="chat-perm-feedback-input" placeholder="${escapeHtml(t('chat.userActionCannotPlaceholder'))}" />
+        <div class="chat-reply-field">${imageFieldHtml('chat-perm-feedback-input', t('chat.userActionCannotPlaceholder'))}</div>
         <button class="chat-perm-btn deny-send" data-action="deny-send">${escapeHtml(t('chat.userActionCannotSend'))}</button>
       </div>
     `;
     messagesEl.appendChild(el);
+    takeImages(el, el.querySelectorAll('.chat-reply-field'), () => openReplyField(el));
     el.querySelector('.chat-action-note')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -7348,11 +7388,7 @@ class ChatView extends BaseComponent {
             ${previewHtml}
           </div>
           <div class="chat-question-custom">
-            <div class="chat-question-field">
-              <input type="text" class="chat-question-custom-input" placeholder="${escapeHtml(t('chat.otherPlaceholder') || 'Or type your own answer...')}" />
-              ${questionImageButton()}
-            </div>
-            <div class="chat-question-thumbs" hidden></div>
+            ${imageFieldHtml('chat-question-custom-input', t('chat.otherPlaceholder') || 'Or type your own answer...')}
           </div>
         </div>
       `;
@@ -7381,10 +7417,7 @@ class ChatView extends BaseComponent {
       el.scrollIntoView({ behavior: 'smooth', block: 'end' });
     });
 
-    questionImages.set(el, createQuestionImages({
-      card: el,
-      onDrop: () => chatView.classList.remove('chat-dragover'),
-    }));
+    takeImages(el, el.querySelectorAll('.chat-question-group'), () => el.querySelector('.chat-question-group.active'));
 
     // Enter key on custom inputs advances or submits
     el.querySelectorAll('.chat-question-custom-input').forEach(inp => {
@@ -7435,7 +7468,7 @@ class ChatView extends BaseComponent {
           <button class="chat-plan-btn reject" data-action="deny">${escapeHtml(t('chat.rejectPlan') || 'Reject plan')}</button>
         </div>
         <div class="chat-plan-feedback" style="display:none">
-          <input type="text" class="chat-plan-feedback-input" placeholder="${escapeHtml(t('chat.denyFeedbackPlaceholder') || 'Explain why (optional)...')}" />
+          <div class="chat-reply-field">${imageFieldHtml('chat-plan-feedback-input', t('chat.denyFeedbackPlaceholder') || 'Explain why (optional)...')}</div>
           <button class="chat-plan-btn deny-send" data-action="deny-send">${escapeHtml(t('chat.sendFeedback') || 'Reject with feedback')}</button>
         </div>
       `;
@@ -7450,13 +7483,14 @@ class ChatView extends BaseComponent {
           <button class="chat-plan-btn reject" data-action="deny">${escapeHtml(t('chat.deny') || 'Deny')}</button>
         </div>
         <div class="chat-plan-feedback" style="display:none">
-          <input type="text" class="chat-plan-feedback-input" placeholder="${escapeHtml(t('chat.denyFeedbackPlaceholder') || 'Explain why (optional)...')}" />
+          <div class="chat-reply-field">${imageFieldHtml('chat-plan-feedback-input', t('chat.denyFeedbackPlaceholder') || 'Explain why (optional)...')}</div>
           <button class="chat-plan-btn deny-send" data-action="deny-send">${escapeHtml(t('chat.sendFeedback') || 'Reject with feedback')}</button>
         </div>
       `;
     }
 
     messagesEl.appendChild(el);
+    takeImages(el, el.querySelectorAll('.chat-reply-field'), () => openReplyField(el));
     // Feedback input: Enter to send
     el.querySelector('.chat-plan-feedback-input')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -10884,7 +10918,7 @@ class ChatView extends BaseComponent {
           // Same for an action the user was asked to take: it comes back as
           // the answered card, read from its result (chat/actionCard.js).
           if (isUserActionTool(msg.toolName)) {
-            const el = buildSettledActionCard(msg.toolInput || {}, toolResults.get(msg.toolUseId), renderMarkdown);
+            const el = buildSettledActionCard(msg.toolInput || {}, toolResults.get(msg.toolUseId), renderMarkdown, answerImages.get(msg.toolUseId));
             el.classList.add('history');
             fragment.appendChild(el);
             continue;
