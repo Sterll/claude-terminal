@@ -197,6 +197,27 @@ describe('TerminalManager tabs (characterization)', () => {
       });
     });
 
+    it('names a terminal tab after the line typed in it, unless AI tab naming is off', async () => {
+      const settings = require('../../src/renderer/state/settings.state');
+      seedTab('t1', { name: 'Test' });
+
+      settings.settingsState.setProp('aiTabNaming', false);
+      manager._nameTabFromInput('t1', 'refactor the authentication module');
+      await flush();
+      expect(tabNameOf('t1')).toBe('Test');
+
+      settings.settingsState.setProp('aiTabNaming', true);
+      manager._nameTabFromInput('t1', 'refactor the authentication module');
+      await flush();
+      expect(tabNameOf('t1')).not.toBe('Test');
+    });
+
+    it('reads a typed line for a name in that one place, so every kind of terminal obeys the setting', () => {
+      // Three onData handlers (new, resumed, prompt tabs) each had their own copy, without the check.
+      const source = require('fs').readFileSync(require.resolve('../../src/renderer/ui/components/TerminalManager'), 'utf8');
+      expect(source.match(/extractTitleFromInput\(/g)).toHaveLength(1);
+    });
+
     it('does nothing at all for a tab that no longer exists', async () => {
       await expect(manager.updateTerminalTabName('gone', 'Anything')).resolves.toBeUndefined();
     });

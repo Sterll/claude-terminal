@@ -234,10 +234,10 @@ function registerChatHandlers() {
     }
   });
 
-  // Generate a short tab name from user message (persistent haiku session)
-  ipcMain.handle('chat-generate-tab-name', async (_event, { userMessage }) => {
+  // Generate a short tab name from the user's last messages (persistent haiku session)
+  ipcMain.handle('chat-generate-tab-name', async (_event, { messages, currentTitle }) => {
     try {
-      const name = await chatService.generateTabName(userMessage);
+      const name = await chatService.generateTabName(messages, currentTitle);
       return { success: true, name };
     } catch (err) {
       return { success: false, error: err.message };

@@ -66,6 +66,7 @@ const projectFs = require('../../utils/projectFs');
 const { createTicketsTab } = require('./chat/ticketsTab');
 const { createTicketsWiring } = require('./chat/ticketsWiring');
 const { formatTokenCount, contextSummaryText, contextSummaryHtml, compactionLineText, compactionLineHtml, contextUsageRows } = require('./chat/contextUsage');
+const { titleMessages, provisionalTitle } = require('./chat/tabTitle');
 const { createContextHandoff, normalizeHandoffThreshold, autoCompactWindowFor, buildHandoffSeed, parseHandoffSeed, parseHandoffRequest } = require('./chat/contextHandoff');
 const { parseMessages, parseAgentMessage, promptText: messagePromptText, messagesHtml } = require('./chat/sessionMessages');
 const { parseReports, promptText: reportPromptText, reportsHtml } = require('./chat/relayedReports');
@@ -277,10 +278,50 @@ class ChatView extends BaseComponent {
   // idle tab stays a plain move.
   let turnCutByLimit = false;
   let tabNamePending = false; // avoid concurrent tab name requests
+  let tabNameNext = null; // the message sent while one was running, titled after it
+  let tabNameProvisional = null; // a title made of a prompt's first words, not a generated one
   // True when the tab carries a user-chosen name that auto naming must not touch
   const isTabNameLocked = () => {
     try { return !!(terminalId != null && getTerminal(terminalId)?.nameCustom); } catch { return false; }
   };
+
+  /** What the user asked in a message, whatever frame it came in; '' when they did not write it. */
+  function askedText(text) {
+    if (parseHandoffRequest(text)) return '';
+    return promptText(parseHandoffSeed(text)?.text ?? text);
+  }
+
+  /**
+   * Title the tab after the conversation's last messages, `text` being the
+   * newest (chat/tabTitle.js). A tab still carrying its project's name shows
+   * the prompt's first words until the title is in; one that has a title keeps
+   * it meanwhile. A name the user chose is locked: nothing moves, nothing is
+   * asked. A message without text (an image alone) says nothing to title.
+   */
+  function refreshTabTitle(text) {
+    if (!onTabRename || !text || text.startsWith('/') || getSetting('aiTabNaming') === false || isTabNameLocked()) return;
+    const asked = askedText(text).trim();
+    if (!asked) return;
+    const tab = terminalId != null ? getTerminal(terminalId) : null;
+    const { messages, restarted } = titleMessages(tab?.chatMessages, asked, askedText);
+    const titled = !!tab?.name && tab.name !== project.name && !restarted;
+    if (!titled) {
+      tabNameProvisional = provisionalTitle(asked);
+      onTabRename(tabNameProvisional);
+    }
+    if (tabNamePending) { tabNameNext = text; return; }
+    tabNamePending = true;
+    const currentTitle = titled && tab.name !== tabNameProvisional ? tab.name : null;
+    api.chat.generateTabName({ messages, currentTitle }).then(res => {
+      // Re-checked here: the user may have renamed the tab while Haiku answered.
+      if (!destroyed && res?.success && res.name && !isTabNameLocked()) onTabRename(res.name);
+    }).catch(() => {}).finally(() => {
+      tabNamePending = false;
+      const next = tabNameNext;
+      tabNameNext = null;
+      if (next && !destroyed) refreshTabTitle(next);
+    });
+  }
   let currentStreamEl = null;
   let currentStreamText = '';
   let currentThinkingEl = null;
@@ -4334,24 +4375,7 @@ class ChatView extends BaseComponent {
 
     if (destroyed) return;
 
-    // Tab rename: instant truncation + async haiku polish.
-    // A tab whose name was chosen by the user (rename, custom title) is locked:
-    // no truncation flash, no haiku call.
-    if (onTabRename && !text.startsWith('/') && getSetting('aiTabNaming') !== false && !isTabNameLocked()) {
-      // Named after what was asked, not after the frame a session's message comes in.
-      const asked = promptText(text);
-      // Immediate: smart truncation
-      const words = asked.split(/\s+/).slice(0, 5).join(' ');
-      onTabRename(words.length > 30 ? words.slice(0, 28) + '...' : words);
-      // Async: haiku generates a proper short title
-      if (!tabNamePending) {
-        tabNamePending = true;
-        api.chat.generateTabName({ userMessage: asked }).then(res => {
-          // Re-checked here: the user may have renamed the tab while Haiku answered.
-          if (!destroyed && res?.success && res.name && !isTabNameLocked()) onTabRename(res.name);
-        }).catch(() => {}).finally(() => { tabNamePending = false; });
-      }
-    }
+    refreshTabTitle(text);
   }
 
   // ── Permission handling ──
@@ -10076,17 +10100,9 @@ class ChatView extends BaseComponent {
   const unsubRemoteMsg = api.remote.onUserMessage(({ sessionId: sid, text, images, uuid }) => {
     if (sid !== sessionId) return;
     appendUserMessage(text, images || [], [], isStreaming, null, uuid || null);
-    // Trigger tab rename for remote messages (same logic as _send)
-    if (onTabRename && text && !text.startsWith('/') && getSetting('aiTabNaming') !== false && !isTabNameLocked()) {
-      const words = text.split(/\s+/).slice(0, 5).join(' ');
-      onTabRename(words.length > 30 ? words.slice(0, 28) + '...' : words);
-      if (!tabNamePending) {
-        tabNamePending = true;
-        api.chat.generateTabName({ userMessage: text }).then(res => {
-          if (!destroyed && res?.success && res.name && !isTabNameLocked()) onTabRename(res.name);
-        }).catch(() => {}).finally(() => { tabNamePending = false; });
-      }
-    }
+    // Logged like a message typed here: the title reads the log
+    if (terminalId != null) logChatMessage(terminalId, { role: 'user', content: text });
+    refreshTabTitle(text);
   });
   unsubscribers.push(unsubRemoteMsg);
 

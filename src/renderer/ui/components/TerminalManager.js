@@ -1260,6 +1260,13 @@ class TerminalManager extends BaseComponent {
     TerminalSessionService.saveTerminalSessions();
   }
 
+  /** Name a terminal tab after the line typed in it, unless automatic naming is off. */
+  _nameTabFromInput(id, input) {
+    if (getSetting('aiTabNaming') === false) return;
+    const title = extractTitleFromInput(input);
+    if (title) this.updateTerminalTabName(id, title);
+  }
+
   _dismissLoadingOverlay(id) {
     const wrapper = document.querySelector(`.terminal-wrapper[data-id="${id}"]`);
     const overlay = wrapper?.querySelector('.terminal-loading-overlay');
@@ -3622,10 +3629,7 @@ class TerminalManager extends BaseComponent {
         if (self._scrapingEventCallback) self._scrapingEventCallback(id, 'input', {});
         if (td && td.inputBuffer.trim().length > 0) {
           self._postEnterExtended.add(id);
-          const title = extractTitleFromInput(td.inputBuffer);
-          if (title) {
-            self.updateTerminalTabName(id, title);
-          }
+          self._nameTabFromInput(id, td.inputBuffer);
           updateTerminal(id, { inputBuffer: '' });
         }
       } else if (data === '\x7f' || data === '\b') {
@@ -5308,8 +5312,7 @@ class TerminalManager extends BaseComponent {
         self.updateTerminalStatus(id, 'working');
         if (td && td.inputBuffer.trim().length > 0) {
           self._postEnterExtended.add(id);
-          const title = extractTitleFromInput(td.inputBuffer);
-          if (title) self.updateTerminalTabName(id, title);
+          self._nameTabFromInput(id, td.inputBuffer);
           updateTerminal(id, { inputBuffer: '' });
         }
       } else if (data === '\x7f' || data === '\b') {
@@ -5490,8 +5493,7 @@ class TerminalManager extends BaseComponent {
         self.updateTerminalStatus(id, 'working');
         if (td && td.inputBuffer.trim().length > 0) {
           self._postEnterExtended.add(id);
-          const title = extractTitleFromInput(td.inputBuffer);
-          if (title) self.updateTerminalTabName(id, title);
+          self._nameTabFromInput(id, td.inputBuffer);
           updateTerminal(id, { inputBuffer: '' });
         }
       } else if (data === '\x7f' || data === '\b') {

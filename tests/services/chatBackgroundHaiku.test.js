@@ -159,6 +159,41 @@ describe('tab naming session', () => {
   });
 });
 
+describe('what a tab is named after', () => {
+  const asked = (calls) => calls[0].messages.map(m => m.message.content);
+
+  test('the last messages, oldest first, with the title the tab carries', async () => {
+    const { service, calls } = load();
+    await service.generateTabName(['fix the git scroll', 'ok go ahead'], 'Git scroll');
+    expect(asked(calls)).toEqual([[
+      'Current title: "Git scroll"',
+      'Title for these messages, oldest first:',
+      '- "fix the git scroll"',
+      '- "ok go ahead"',
+    ].join('\n')]);
+  });
+
+  test('a single message still goes with the title it may keep', async () => {
+    const { service, calls } = load();
+    await service.generateTabName(['ok go ahead'], 'Git scroll');
+    expect(asked(calls)[0]).toContain('Current title: "Git scroll"');
+  });
+
+  test('a long message is cut', async () => {
+    const { service, calls } = load();
+    await service.generateTabName(['x'.repeat(500)]);
+    expect(asked(calls)).toEqual([`Title for: "${'x'.repeat(200)}"`]);
+  });
+
+  test('nothing to title asks nothing: Haiku would make a title up', async () => {
+    const { service, calls } = load();
+    for (const nothing of ['', '   ', [], [''], [' ', null], null, undefined]) {
+      expect(await service.generateTabName(nothing, 'Git scroll')).toBeNull();
+    }
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe('prompt enhancement session', () => {
   test('runs with no tool and no MCP server, but keeps the user\'s CLAUDE.md', async () => {
     const { service, calls } = load();
