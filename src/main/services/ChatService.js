@@ -2632,7 +2632,14 @@ ${stderrLog || ''}`.toLowerCase();
             executable: runtime.executable,
             env: { ...runtime.env, ...NAMING_ENV },
             pathToClaudeCodeExecutable: getSdkCliPath(),
-            systemPrompt: 'You generate very short tab titles (2-4 words, no quotes, no punctuation). Reply in the SAME language as the user message. Only output the title, nothing else.'
+            systemPrompt: [
+              'You generate very short tab titles (2-4 words, no quotes, no punctuation) for conversations with a coding assistant.',
+              'Each request is about a different conversation: never use anything from an earlier request.',
+              'You are given what the user asked lately, oldest first, and sometimes the current title.',
+              'Title the subject being worked on now. Short replies such as "ok", "yes" or "go ahead" carry on the subject before them and are never a title themselves.',
+              'When the current title still fits, answer with it unchanged. Change it only when the subject has moved on.',
+              'Reply in the SAME language as the user messages. Only output the title, nothing else.',
+            ].join('\n')
           };
         },
       });
@@ -2644,12 +2651,24 @@ ${stderrLog || ''}`.toLowerCase();
    * Generate a short tab name via the warm haiku session. Each answer belongs
    * to the request that asked for it (see createWarmHaikuSession), so a late
    * answer can never name another tab.
-   * @returns {Promise<string|null>} null: leave the tab on the truncated prompt
+   * @param {string|string[]} messages the user's last messages, oldest first
+   * @param {string|null} [currentTitle] the title the tab carries, kept while it fits
+   * @returns {Promise<string|null>} null: leave the tab on the name it has
    */
-  async generateTabName(userMessage) {
-    const rawText = await this._namingSession().ask(`Title for: "${userMessage.slice(0, 200)}"`, 4000);
+  async generateTabName(messages, currentTitle = null) {
+    // Asked to title nothing, Haiku makes a title up ("Empty title").
+    const asked = [].concat(messages || []).filter(m => typeof m === 'string' && m.trim()).map(m => `"${m.slice(0, 200)}"`);
+    if (!asked.length) return null;
+    const question = asked.length === 1 && !currentTitle
+      ? `Title for: ${asked[0]}`
+      : [
+        ...(currentTitle ? [`Current title: "${currentTitle}"`] : []),
+        'Title for these messages, oldest first:',
+        ...asked.map(m => `- ${m}`),
+      ].join('\n');
+    const rawText = await this._namingSession().ask(question, 4000);
     // A CLI failure ("API Error ...") is not a title: leave the tab on the
-    // truncated-prompt name the renderer already applied.
+    // name it has.
     if (!rawText || this._isCliFailureText(rawText)) return null;
     const name = rawText.trim()
       .replace(/^["'`]+|["'`]+$/g, '')
