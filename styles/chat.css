@@ -6182,6 +6182,8 @@ input.chat-elicit-input[type="checkbox"] {
   animation: chat-msg-in 0.15s ease-out;
 }
 .chat-task-card.done { opacity: 0.7; }
+.chat-task-card[data-call-id] { cursor: pointer; }
+.chat-task-card[data-call-id]:hover { background: var(--bg-hover); }
 .chat-task-card.failed { border-left: 3px solid var(--danger); }
 .chat-task-card.stopped { border-left: 3px solid var(--warning); }
 .chat-task-card.completed { border-left: 3px solid var(--success); }

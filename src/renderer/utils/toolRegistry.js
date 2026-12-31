@@ -50,6 +50,14 @@ const ICONS = {
   generic:  '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg>',
 };
 
+// Ids tell two calls apart to a machine only
+const OPAQUE_ID = /^[0-9a-f]{8}-[0-9a-f-]{27}$|^[0-9a-f]{16,}$/i;
+
+/** The first readable text of an input no rule knows, so an MCP call says something. */
+function firstWords(input) {
+  return Object.values(input).find(v => typeof v === 'string' && v.trim() && !OPAQUE_ID.test(v)) || '';
+}
+
 // ── Detail extractors ─────────────────────────────────────────────────────
 const detailFns = {
   filePath:       (i) => i.file_path || i.path || '',
@@ -69,7 +77,7 @@ const detailFns = {
   query:          (i) => i.query || '',
   skill:          (i) => i.skill || i.name || '',
   url:            (i) => i.url || '',
-  generic:        (i) => i.file_path || i.path || i.command || i.query || '',
+  generic:        (i) => i.file_path || i.path || i.command || i.query || i.description || i.title || i.name || firstWords(i),
 };
 
 // ── Specialized card renderers ───────────────────────────────────────────

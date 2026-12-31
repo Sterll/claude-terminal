@@ -382,9 +382,14 @@ class ChatView extends BaseComponent {
   const refusedCalls = new Set();
   const toolInputBuffers = new Map(); // content_block index -> accumulated JSON string
   const todoToolIndices = new Map(); // block index -> { kind: 'TaskCreate'|'TaskUpdate'|'TaskList'|'TaskGet'|'TodoWrite', toolUseId }
-  const taskToolIndices = new Map(); // block index -> { card, toolUseId } for Task (subagent) tools
+  // Agent call id -> { card, toolUseId }, kept while the session lives so late
+  // frames find their card. Never keyed on the block index, which starts again
+  // with each message: a later tool at an agent's place was taken for it, and
+  // its card stayed empty and closed to clicks.
+  const subagentCalls = new Map();
+  const agentBlocks = new Map(); // block index -> the same info, while its input streams
   // Agent call id -> the same info, for a subagent whose frames arrive after
-  // its taskToolIndices entry is gone (chat/orphanSubagents.js). Not tied to a
+  // its subagentCalls entry is gone (chat/orphanSubagents.js). Not tied to a
   // turn, since a background agent is not.
   const orphanSubagents = new Map();
   const parallelToolIndices = new Map(); // block index -> { toolUseId } for parallel_start_run
@@ -3836,6 +3841,13 @@ class ChatView extends BaseComponent {
       return;
     }
 
+    // A task's row opens the call it runs for
+    const taskCard = e.target.closest('.chat-task-card[data-call-id]');
+    if (taskCard && !e.target.closest('.chat-task-stop')) {
+      openTaskCall(taskCard.dataset.callId);
+      return;
+    }
+
     // Expandable tool cards
     const toolCard = e.target.closest('.chat-tool-card.expandable');
     if (toolCard) {
@@ -5636,6 +5648,38 @@ class ChatView extends BaseComponent {
     return el;
   }
 
+  /**
+   * Gives a call's card its input: what it runs, and what a click opens. Told
+   * twice, by the stream and by the full message, whichever comes first.
+   */
+  function fillToolCard(card, toolInput) {
+    if (!card || !toolInput || card.dataset.toolInput) return;
+    card.dataset.toolInput = JSON.stringify(toolInput);
+    const name = card.dataset.toolName || card.querySelector('.chat-tool-name')?.textContent || '';
+    recordFileChange(name, toolInput, card.dataset.toolUseId);
+    // Custom card renderer (ScheduleWakeup, CronCreate, Worktree, Notification)
+    const customHtml = renderToolCardHtml(name, toolInput);
+    if (customHtml) {
+      card.classList.add('chat-tool-card--custom');
+      card.classList.remove('expandable');
+      card.innerHTML = customHtml;
+      if (name === 'ScheduleWakeup') ensureWakeupTicker();
+      if (name === 'Monitor' || name === 'TaskOutput' || name === 'TaskStop') {
+        ensureBgTaskSubscription();
+        // Seed the store so the card shows "running" even before first result.
+        const taskId = toolInput && (toolInput.task_id || toolInput.shell_id);
+        if (taskId && !bgTaskStore.get(taskId)) bgTaskStore.update(taskId, {});
+      }
+    } else {
+      card.classList.add('expandable');
+      const info = getToolDisplayInfo(name, toolInput);
+      const detailEl = card.querySelector('.chat-tool-detail');
+      if (detailEl && info) {
+        detailEl.textContent = info.length > 80 ? '...' + info.slice(-77) : info;
+      }
+    }
+  }
+
   /** @param {'done'|'failed'|'refused'|'stopped'} [outcome] */
   function completeToolCard(el, outcome = 'done') {
     if (!el) return;
@@ -6494,7 +6538,7 @@ class ChatView extends BaseComponent {
    * Find the subagent info by parent_tool_use_id
    */
   function findSubagentByParentId(parentToolUseId) {
-    for (const [, info] of taskToolIndices) {
+    for (const info of subagentCalls.values()) {
       if (info.toolUseId === parentToolUseId) return info;
     }
     return orphanSubagents.get(parentToolUseId) || null;
@@ -6842,7 +6886,7 @@ class ChatView extends BaseComponent {
     // Subagent finished — mark card as done individually
     if (message.type === 'result') {
       completeSubagentCard(info.card);
-      // Mark as completed but keep in taskToolIndices so late-arriving
+      // Mark as completed but keep in subagentCalls so late-arriving
       // messages with the same parent_tool_use_id are still routed here
       // (silently ignored) instead of leaking into the main chat.
       // Cleanup happens on chat-done / chat-error.
@@ -8868,12 +8912,15 @@ class ChatView extends BaseComponent {
           recapToolCount++;
           recapToolCounts[block.name] = (recapToolCounts[block.name] || 0) + 1;
           const blockIdx = event.index ?? blockIndex;
+          // Whatever an earlier message left at this place is not this call's
+          for (const claims of [todoToolIndices, agentBlocks, parallelToolIndices, userActionToolIndices]) claims.delete(blockIdx);
           // TodoWrite/Task*, Task (subagent), parallel_start_run & AskUserQuestion get special UI — no generic tool card
           if (block.name === 'TodoWrite' || block.name === 'TaskCreate' || block.name === 'TaskUpdate' || block.name === 'TaskList' || block.name === 'TaskGet') {
             todoToolIndices.set(blockIdx, { kind: block.name, toolUseId: block.id });
           } else if (block.name === 'Task' || block.name === 'Agent') {
             const info = subagentInfo(appendSubagentCard(), block.id);
-            taskToolIndices.set(blockIdx, info);
+            agentBlocks.set(blockIdx, info);
+            subagentCalls.set(block.id || info, info);
             superseded.noteEntry('tool', info.card, block.id);
             setStatus('working', t('chat.subagentRunning') || 'Agent running...');
           } else if (block.name === 'mcp__claude-terminal__parallel_start_run') {
@@ -8960,8 +9007,9 @@ class ChatView extends BaseComponent {
             }
 
             // Task (subagent) → update subagent card with name/description
-            const taskInfo = taskToolIndices.get(stopIdx);
+            const taskInfo = agentBlocks.get(stopIdx);
             if (taskInfo) {
+              agentBlocks.delete(stopIdx);
               updateSubagentCard(taskInfo.card, toolInput);
               setStatus('working', `${toolInput.name || toolInput.subagent_type ? subagentLabel(toolInput) : 'Agent'}...`);
               break;
@@ -8981,33 +9029,7 @@ class ChatView extends BaseComponent {
               break;
             }
 
-            const card = toolCards.get(stopIdx);
-            if (card) {
-              card.dataset.toolInput = JSON.stringify(toolInput);
-              const name = card.dataset.toolName || card.querySelector('.chat-tool-name')?.textContent || '';
-              recordFileChange(name, toolInput, card.dataset.toolUseId);
-              // Custom card renderer (ScheduleWakeup, CronCreate, Worktree, Notification)
-              const customHtml = renderToolCardHtml(name, toolInput);
-              if (customHtml) {
-                card.classList.add('chat-tool-card--custom');
-                card.classList.remove('expandable');
-                card.innerHTML = customHtml;
-                if (name === 'ScheduleWakeup') ensureWakeupTicker();
-                if (name === 'Monitor' || name === 'TaskOutput' || name === 'TaskStop') {
-                  ensureBgTaskSubscription();
-                  // Seed the store so the card shows "running" even before first result.
-                  const taskId = toolInput && (toolInput.task_id || toolInput.shell_id);
-                  if (taskId && !bgTaskStore.get(taskId)) bgTaskStore.update(taskId, {});
-                }
-              } else {
-                card.classList.add('expandable');
-                const info = getToolDisplayInfo(name, toolInput);
-                const detailEl = card.querySelector('.chat-tool-detail');
-                if (detailEl && info) {
-                  detailEl.textContent = info.length > 80 ? '...' + info.slice(-77) : info;
-                }
-              }
-            }
+            fillToolCard(toolCards.get(stopIdx), toolInput);
           } catch (e) { /* partial JSON, ignore */ }
         }
         break;
@@ -9212,7 +9234,7 @@ class ChatView extends BaseComponent {
     }
 
     // Subagent cards — mark completed but keep for late message routing
-    for (const [, info] of taskToolIndices) {
+    for (const info of subagentCalls.values()) {
       if (info.toolUseId === block.tool_use_id) {
         const raw = typeof block.content === 'string' ? block.content
           : Array.isArray(block.content) ? block.content.map(b => b.text || '').join('\n') : '';
@@ -9501,7 +9523,7 @@ class ChatView extends BaseComponent {
         }
         // Task (subagent) — update subagent card from assistant message
         if ((block.name === 'Task' || block.name === 'Agent') && block.input) {
-          for (const [, info] of taskToolIndices) {
+          for (const info of subagentCalls.values()) {
             if (info.toolUseId === block.id) {
               updateSubagentCard(info.card, block.input);
               break;
@@ -9510,6 +9532,7 @@ class ChatView extends BaseComponent {
           hasToolUse = true;
           continue;
         }
+        fillToolCard([...toolCards.values()].find(card => card.dataset.toolUseId === block.id) || runningTools.get(block.id), block.input);
         hasToolUse = true;
       }
       // tool_result → delegate to shared helper (also used for msg.type === 'user')
@@ -9580,10 +9603,10 @@ class ChatView extends BaseComponent {
     resolveAllPendingCards();
     // Complete all pending tool/subagent cards so spinners don't stay stuck
     settleToolCards('stopped');
-    for (const [idx, info] of taskToolIndices) {
+    for (const info of subagentCalls.values()) {
       completeSubagentCard(info.card, null, 'stopped');
-      taskToolIndices.delete(idx);
     }
+    subagentCalls.clear();
     settleOrphanSubagents('stopped');
     // The dedicated chat-account-limit handler will surface the switch modal
     // and replay the turn — suppress the generic error banner in that case.
@@ -10045,10 +10068,10 @@ class ChatView extends BaseComponent {
     finalizeStreamBlock();
     resolveAllPendingCards();
     settleToolCards('stopped');
-    for (const [idx, info] of taskToolIndices) {
+    for (const info of subagentCalls.values()) {
       completeSubagentCard(info.card, null, 'stopped');
-      taskToolIndices.delete(idx);
     }
+    subagentCalls.clear();
     settleOrphanSubagents('stopped');
   }
 
@@ -10084,10 +10107,10 @@ class ChatView extends BaseComponent {
     const leftover = wasInterrupted ? 'stopped' : 'done';
     settleToolCards(leftover);
     // Complete all subagent cards
-    for (const [idx, info] of taskToolIndices) {
+    for (const info of subagentCalls.values()) {
       completeSubagentCard(info.card, null, leftover);
-      taskToolIndices.delete(idx);
     }
+    subagentCalls.clear();
     // `chat-done` closes the stream, not a turn (a turn ends on its result):
     // no frame reaches an adopted card after it, so it would spin for good.
     settleOrphanSubagents(leftover);
@@ -10509,6 +10532,24 @@ class ChatView extends BaseComponent {
     }
   }
 
+  /** Opens the call a task's row stands for, or closes it again. */
+  function openTaskCall(callId) {
+    const id = CSS.escape(callId);
+    const agent = messagesEl.querySelector(`.chat-subagent-card[data-agent-call-id="${id}"]`);
+    if (agent) {
+      agent.querySelector('.chat-subagent-header').click();
+      return;
+    }
+    const card = messagesEl.querySelector(`.chat-tool-card.expandable[data-tool-use-id="${id}"]`);
+    if (!card) return;
+    const group = card.closest('.chat-tool-group');
+    const hidden = group && !group.classList.contains('open');
+    if (hidden) setToolGroupOpen(group, true);
+    // Open inside a folded group, it only had to be shown
+    if (!hidden || !card.classList.contains('expanded')) toggleToolCard(card, undefined, { follow: false });
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
   function revealTask(task) {
     const anchor = findTaskAnchor(task);
     if (!anchor) return false;
@@ -10631,6 +10672,7 @@ class ChatView extends BaseComponent {
       const el = document.createElement('div');
       el.className = 'chat-task-card running';
       el.dataset.taskId = taskId;
+      if (data.toolUseId) el.dataset.callId = data.toolUseId;
       const label = escapeHtml(data.description || data.subagentType || data.workflowName || t('chat.backgroundTask') || 'Background task');
       el.innerHTML = `
         <div class="chat-task-spinner"></div>
@@ -11433,7 +11475,8 @@ class ChatView extends BaseComponent {
       runningTools.clear();
       toolInputBuffers.clear();
       todoToolIndices.clear();
-      taskToolIndices.clear();
+      subagentCalls.clear();
+      agentBlocks.clear();
       orphanSubagents.clear();
       tasksMap.clear();
       pendingCreateByUseId.clear();
