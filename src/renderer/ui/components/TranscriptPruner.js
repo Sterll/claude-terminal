@@ -84,6 +84,9 @@ function createTranscriptPruner({
   minMounted = 20,
   serializeAfter = 150,
   canSerialize = () => false,
+  // Told after every scrollTop this file writes: the scroll event that follows
+  // is ours, and must not be read as the user leaving the bottom.
+  onPlaced = () => {},
 }) {
   // Older entries, oldest first. Each is either the detached element or, past
   // `serializeAfter`, a `{ html }` record it is rebuilt from.
@@ -364,6 +367,7 @@ function createTranscriptPruner({
     _updateMarker();
     if (first > 0) {
       messagesEl.scrollTop = beforeTop - (beforeHeight - messagesEl.scrollHeight);
+      onPlaced();
     }
   }
 
@@ -380,10 +384,23 @@ function createTranscriptPruner({
       const el = _materialize(rec);
       if (el) frag.appendChild(el);
     }
-    _updateMarker(); // marker must exist (or vanish) before we anchor on it
+    // Placed before the marker goes: with the last batch it is removed, and the
+    // top of the list belongs to the disk pager's row, not to these entries.
     if (marker.isConnected) marker.after(frag);
     else messagesEl.prepend(frag);
+    _updateMarker();
     messagesEl.scrollTop = beforeTop + (messagesEl.scrollHeight - beforeHeight);
+    onPlaced();
+  }
+
+  /**
+   * Every older entry back in the DOM, the view held still. A page read from
+   * disk is older than all of them and goes above the marker: with entries
+   * still stored behind it, the page would be filed after them on the next
+   * prune and come back in the wrong place.
+   */
+  function mountAbove() {
+    remountChunk(above.length);
   }
 
   /** Remount the oldest of the newer entries, just above the bottom marker.
@@ -520,7 +537,7 @@ function createTranscriptPruner({
   }
 
   return {
-    observe, onScroll, mountAll, drainBelow, editStored, suspend, resume, destroy,
+    observe, onScroll, mountAll, mountAbove, drainBelow, editStored, suspend, resume, destroy,
     /** Test seams. */
     prune, remountChunk, remountChunkBelow,
     get prunedCount() { return above.length; },

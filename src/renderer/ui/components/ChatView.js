@@ -8464,6 +8464,9 @@ class ChatView extends BaseComponent {
   let userHasScrolled = false;
   let hasNewMessages = false;
   let lastScrollHeight = 0, lastViewportHeight = 0;
+  // Where the app itself last put the view while keeping it still
+  let placedTop = null;
+  const notePlaced = () => { placedTop = messagesEl.scrollTop; };
   // Set by the resume path: pulls in older history as the user scrolls up
   let onNearHistoryTop = null;
 
@@ -8497,10 +8500,15 @@ class ChatView extends BaseComponent {
     const layoutChanged = messagesEl.scrollHeight !== lastScrollHeight || messagesEl.clientHeight !== lastViewportHeight;
     // A reveal, image/diagram load or resize is not an instruction to stop
     // following the tail. Only a scroll in the same layout changes that intent.
-    if (!layoutChanged || isAtBottom) userHasScrolled = !isAtBottom;
+    // Nor is a position the app wrote: the pruner takes out at the top what the
+    // stream adds at the bottom, and cards of one size leave the height unchanged.
+    const placedByApp = placedTop !== null && Math.abs(messagesEl.scrollTop - placedTop) < 2;
+    if (!placedByApp) placedTop = null;
+    if (isAtBottom) userHasScrolled = false;
+    else if (!layoutChanged && !placedByApp) userHasScrolled = true;
     lastScrollHeight = messagesEl.scrollHeight;
     lastViewportHeight = messagesEl.clientHeight;
-    if (layoutChanged && !userHasScrolled) scrollToBottom();
+    if (!userHasScrolled && (layoutChanged || !isAtBottom)) scrollToBottom();
 
     if (!layoutChanged || userHasScrolled || isAtBottom) {
       if (onNearHistoryTop) onNearHistoryTop();
@@ -8571,6 +8579,7 @@ class ChatView extends BaseComponent {
     // element or on a reference kept here. A card type added later is not
     // serialized until someone says so, which is the safe direction to fail.
     canSerialize: (el) => el.dataset?.serializable === '1',
+    onPlaced: notePlaced,
   });
   transcriptPruner.observe();
   const apiRetry = createApiRetry({ messagesEl, onShow: (text) => { removeThinkingIndicator(); setStatus('thinking', text); scrollToBottom(); } });
@@ -10807,6 +10816,8 @@ class ChatView extends BaseComponent {
       // While pinned, only prefetch if the tail itself is close to the top.
       if (!userHasScrolled && messagesEl.scrollHeight - messagesEl.clientHeight > HISTORY_PREFETCH_PX) return;
       if (messagesEl.scrollTop > HISTORY_PREFETCH_PX) return;
+      // What is already read comes back first (its remount scrolls, which calls this again)
+      if (transcriptPruner?.prunedCount) return;
       loadEarlier();
     }
 
@@ -10826,6 +10837,10 @@ class ChatView extends BaseComponent {
           syncHistoryTop({ ...result, truncated: false }, msgs.length);
           return;
         }
+        // The page is older than everything already read, and is inserted in
+        // batches before a node that has to stay mounted until the last one.
+        transcriptPruner?.mountAbove();
+        transcriptPruner?.suspend();
         // Prepending shifts the viewport — keep the reading position stable
         const anchor = historyTopEl.nextSibling;
         const beforeHeight = messagesEl.scrollHeight;
@@ -10838,7 +10853,9 @@ class ChatView extends BaseComponent {
           window: msgs,
           onComplete: () => {
             messagesEl.scrollTop = beforeTop + (messagesEl.scrollHeight - beforeHeight);
+            notePlaced();
             syncHistoryTop(result, msgs.length);
+            transcriptPruner?.resume();
             loadingEarlier = false;
             // Short page against a tall viewport: keep pulling until the top moves away
             maybeLoadEarlier();
