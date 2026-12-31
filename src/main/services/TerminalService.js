@@ -12,6 +12,7 @@ const { terminalCommandArgv } = require('../../shared/terminal-commands');
 const sshCommand = require('../utils/sshCommand');
 const { resolveTerminalClaude } = require('../utils/claudeCode');
 const inheritedEnv = require('../utils/inheritedEnv');
+const { conptyOptions } = require('../utils/conpty');
 const {
   q,
   shC,
@@ -225,6 +226,7 @@ class TerminalService {
         name: 'xterm-256color',
         cols: 120,
         rows: 30,
+        ...conptyOptions(),
         cwd: effectiveCwd,
         // A project pinned to an account gets that account's credential store;
         // everything else in ~/.claude stays shared. The SDK's binary also
@@ -466,6 +468,7 @@ class TerminalService {
         name: 'xterm-256color',
         cols: (ctx.size && ctx.size.cols) || 120,
         rows: (ctx.size && ctx.size.rows) || 30,
+        ...conptyOptions(),
         cwd: os.homedir(),
         env: ctx.env ? { ...process.env, ...ctx.env } : process.env
       });

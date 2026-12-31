@@ -304,7 +304,7 @@ describe('the local path is unchanged', () => {
       file: process.platform === 'win32' ? 'powershell.exe' : (process.env.SHELL || '/bin/bash'),
       args: process.platform === 'win32' ? ['-NoLogo', '-NoProfile'] : [],
       // The environment the app started with (inheritedEnv.js), as a copy.
-      options: { name: 'xterm-256color', cols: 120, rows: 30, cwd: expectedCwd, env: require('../../src/main/utils/inheritedEnv').shellEnv() },
+      options: { name: 'xterm-256color', cols: 120, rows: 30, ...require('../../src/main/utils/conpty').conptyOptions(), cwd: expectedCwd, env: require('../../src/main/utils/inheritedEnv').shellEnv() },
     });
     expect(options.env).not.toBe(process.env);
   });
