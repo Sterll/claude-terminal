@@ -1687,6 +1687,16 @@ class SettingsPanel extends BasePanel {
                 </div>
                 <div class="settings-toggle-row">
                   <div class="settings-toggle-label">
+                    <div>${t('settings.chatOpenReadImages')}</div>
+                    <div class="settings-toggle-desc">${t('settings.chatOpenReadImagesDesc')}</div>
+                  </div>
+                  <label class="settings-toggle">
+                    <input type="checkbox" id="open-read-images-toggle" ${settings.chatOpenReadImages === true ? 'checked' : ''}>
+                    <span class="settings-toggle-slider"></span>
+                  </label>
+                </div>
+                <div class="settings-toggle-row">
+                  <div class="settings-toggle-label">
                     <div>${t('settings.discordRpc')}</div>
                     <div class="settings-toggle-desc">${t('settings.discordRpcDesc')}</div>
                   </div>
@@ -2689,6 +2699,8 @@ class SettingsPanel extends BasePanel {
       const newSessionBriefEnabled = sessionBriefToggle ? sessionBriefToggle.checked : true;
       const followupSuggestionsToggle = document.getElementById('followup-suggestions-toggle');
       const newEnableFollowupSuggestions = followupSuggestionsToggle ? followupSuggestionsToggle.checked : true;
+      const openReadImagesToggle = document.getElementById('open-read-images-toggle');
+      const newChatOpenReadImages = openReadImagesToggle ? openReadImagesToggle.checked : settings.chatOpenReadImages === true;
       const discordRpcToggle = document.getElementById('discord-rpc-toggle');
       const newDiscordRpcEnabled = discordRpcToggle ? discordRpcToggle.checked : true;
       const discordRpcShowProjectToggle = document.getElementById('discord-rpc-show-project-toggle');
@@ -2832,6 +2844,7 @@ class SettingsPanel extends BasePanel {
         aiTabNaming: newAiTabNaming,
         sessionBriefEnabled: newSessionBriefEnabled,
         enableFollowupSuggestions: newEnableFollowupSuggestions,
+        chatOpenReadImages: newChatOpenReadImages,
         discordRpcEnabled: newDiscordRpcEnabled,
         discordRpcShowProject: newDiscordRpcShowProject,
         enhancePrompts: newEnhancePrompts,

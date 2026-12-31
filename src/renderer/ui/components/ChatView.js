@@ -37,8 +37,9 @@ const { createQuestionImages, imageFieldHtml, answerParts } = require('./chat/qu
 const { tagAnswer } = require('../../../shared/question-images');
 const { ensureBgTaskSubscription, ensureWakeupTicker } = require('./chat/liveCards');
 const { extractResultText, parseResultJson, parseCreatedTaskId } = require('./chat/resultParsing');
-const { resolveImagePath, splitImageSources, linkImagePaths, imageGalleryHtml, imagesOfResult, urlSafePath, FROM_TRANSCRIPT } = require('./chat/toolImages');
+const { resolveImagePath, splitImageSources, linkImagePaths, imageGalleryHtml, imagesOfResult, isImageFile, urlSafePath, FROM_TRANSCRIPT } = require('./chat/toolImages');
 const { createToolImageViewer } = require('./chat/toolImageViewer');
+const { createReadImages } = require('./chat/readImages');
 const { createSubagentTools } = require('./chat/subagentTools');
 const { setToolStatus, syncGroupStatus } = require('./chat/toolStatus');
 const { createApiRetry } = require('./chat/apiRetry');
@@ -3629,6 +3630,13 @@ class ChatView extends BaseComponent {
     },
   });
 
+  const readImages = createReadImages({
+    root: messagesEl,
+    enabled: () => getSetting('chatOpenReadImages') === true,
+    open: (card, images) => toggleToolCard(card, images, { follow: false }),
+    openGroup: group => setToolGroupOpen(group, true),
+  });
+
   // A row is a button, so the keyboard opens it too.
   messagesEl.addEventListener('keydown', (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.classList?.contains('sa-tool') && subagentTools.handleToggle(e.target)) e.preventDefault();
@@ -3817,11 +3825,7 @@ class ChatView extends BaseComponent {
     const groupHeader = e.target.closest('.chat-tool-group-header');
     if (groupHeader && !e.target.closest('.chat-tool-card')) {
       const group = groupHeader.closest('.chat-tool-group');
-      if (group) {
-        group.classList.toggle('open');
-        const chevron = groupHeader.querySelector('.chat-tool-group-chevron');
-        if (chevron) chevron.textContent = group.classList.contains('open') ? '▾' : '▸';
-      }
+      if (group) setToolGroupOpen(group, !group.classList.contains('open'));
       return;
     }
 
@@ -4749,8 +4753,12 @@ class ChatView extends BaseComponent {
     return `<div class="chat-tool-output-notice${modifier}">${escapeHtml(text)}</div>`;
   }
 
-  /** @param {string[]} [images] of a result that just came */
-  async function toggleToolCard(card, images) {
+  /**
+   * @param {string[]} [images] of a result that just came
+   * @param {{ follow?: boolean }} [options] `follow: false` for a card the user
+   *   did not click: one opened up in the history is not a new message below
+   */
+  async function toggleToolCard(card, images, { follow = true } = {}) {
     const existing = card.querySelector('.chat-tool-content');
     if (existing) {
       card.classList.toggle('expanded');
@@ -4776,7 +4784,7 @@ class ChatView extends BaseComponent {
       if (card.dataset.toolOutputTruncated === '1' && !fullToolOutputs.has(card)) {
         card.dataset.toolOutputState = 'loading';
         contentEl.innerHTML = `<div class="chat-tool-output-loading"><span class="chat-tool-spinner"></span><span>${escapeHtml(t('chat.toolOutputLoading') || 'Loading full output…')}</span></div>`;
-        scrollToBottom();
+        if (follow) scrollToBottom();
         try {
           const full = await fetchFullToolOutput(card);
           if (full !== null) output = full;
@@ -4799,7 +4807,7 @@ class ChatView extends BaseComponent {
         done: !!card.querySelector('.chat-tool-status.complete'),
         outcome: card.dataset.toolDone,
       });
-      scrollToBottom();
+      if (follow) scrollToBottom();
     } catch (e) { /* ignore */ }
   }
 
@@ -4899,13 +4907,13 @@ class ChatView extends BaseComponent {
       const rangeInfo = limit ? `lines ${offset}–${offset + parseInt(limit, 10) - 1}` : (offset > 1 ? `from line ${offset}` : '');
 
       const ext = path.split('.').pop().toLowerCase();
-      const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico']);
+      const isImage = isImageFile(path);
       const BINARY_EXTS = new Set(['pdf', 'zip', 'gz', 'tar', 'rar', '7z', 'exe', 'dll', 'so', 'dylib', 'bin', 'dat', 'db', 'sqlite', 'wasm', 'mp3', 'mp4', 'mov', 'avi', 'mkv', 'wav', 'ogg', 'ttf', 'otf', 'woff', 'woff2']);
 
       const remoteReadPath = projectFs.toProjectUri(path, project);
       // The other computer's path may well exist here too, as another file.
-      if (peer && (IMAGE_EXTS.has(ext) || !output)) return `<div class="chat-tool-content-path">${escapeHtml(path)}</div>${IMAGE_EXTS.has(ext) ? readImageHtml() : ''}`;
-      if (IMAGE_EXTS.has(ext) && path && projectFs.isRemote(remoteReadPath)) {
+      if (peer && (isImage || !output)) return `<div class="chat-tool-content-path">${escapeHtml(path)}</div>${isImage ? readImageHtml() : ''}`;
+      if (isImage && projectFs.isRemote(remoteReadPath)) {
         // Never a file:// URL of a host path, which would name a local file:
         // the image is downloaded into the remote-cache first.
         let localImage = null;
@@ -4917,7 +4925,7 @@ class ChatView extends BaseComponent {
           ${readImageHtml(file)}`;
       }
 
-      if (IMAGE_EXTS.has(ext) && path) {
+      if (isImage) {
         // Fresh URL: a Read of a file rewritten since an earlier Read must
         // show the new bytes, not Blink's cached decode of the same URL.
         const fileUrl = projectFs.fileUrl(urlSafePath(path), { fresh: true });
@@ -5576,6 +5584,12 @@ class ChatView extends BaseComponent {
     return group;
   }
 
+  function setToolGroupOpen(group, open) {
+    group.classList.toggle('open', open);
+    const chevron = group.querySelector('.chat-tool-group-chevron');
+    if (chevron) chevron.textContent = open ? '▾' : '▸';
+  }
+
   function _updateGroupBadge(group) {
     const count = group.querySelector('.chat-tool-group-items').childElementCount;
     const badge = group.querySelector('.chat-tool-group-badge');
@@ -5606,6 +5620,7 @@ class ChatView extends BaseComponent {
       const items = group.querySelector('.chat-tool-group-items');
       last.replaceWith(group);
       items.appendChild(last);
+      readImages.keepShown(last);
       const card = _makeToolCard(toolName, truncated);
       items.appendChild(card);
       _updateGroupBadge(group);
@@ -9249,6 +9264,8 @@ class ChatView extends BaseComponent {
     if (openContent && (output || resultImages.length) && (outcome !== 'done' || !['Write', 'Edit'].includes(bgName))) {
       openContent.remove();
       if (matchedCard.classList.contains('expanded')) toggleToolCard(matchedCard, resultImages);
+    } else if (!openContent) {
+      readImages.show(matchedCard, resultImages);
     }
 
     // Bash with run_in_background: seed bgTaskStore with command + backgroundTaskId
@@ -11214,12 +11231,14 @@ class ChatView extends BaseComponent {
             const group = _makeToolGroup(msg.toolName);
             fragLast.replaceWith(group);
             group.querySelector('.chat-tool-group-items').appendChild(fragLast);
+            readImages.keepShown(fragLast);
             group.querySelector('.chat-tool-group-items').appendChild(el);
             _updateGroupBadge(group);
             syncGroupStatus(group);
           } else {
             fragment.appendChild(el);
           }
+          readImages.showWhenSeen(el);
         }
       }
 
@@ -11433,6 +11452,7 @@ class ChatView extends BaseComponent {
       // Clean up image data
       attachments.clear();
       toolImages.destroy();
+      readImages.destroy();
       lightbox.destroy();
       // Remove global listeners
       search.destroy();

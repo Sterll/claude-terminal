@@ -119,9 +119,16 @@ function imageDataUrl(base64, mediaType) {
   return base64 && /^image\/[\w.+-]+$/.test(mediaType) ? `data:${mediaType};base64,${base64}` : null;
 }
 
+const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico']);
+
+/** Whether a Read of this file is shown as an image. */
+function isImageFile(path) {
+  return typeof path === 'string' && IMAGE_EXTS.has(path.split('.').pop().toLowerCase());
+}
+
 /** A path as `projectFs.fileUrl` can take it: it does not escape these. */
 function urlSafePath(path) {
   return path.replace(/[%#?]/g, encodeURIComponent);
 }
 
-module.exports = { resolveImagePath, splitImageSources, linkImagePaths, imageGalleryHtml, imagesOfResult, imageDataUrl, urlSafePath, FROM_TRANSCRIPT };
+module.exports = { resolveImagePath, splitImageSources, linkImagePaths, imageGalleryHtml, imagesOfResult, imageDataUrl, isImageFile, urlSafePath, FROM_TRANSCRIPT };

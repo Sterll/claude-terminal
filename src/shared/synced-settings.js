@@ -16,7 +16,7 @@ const SYNCED = [
   'language', 'shortcuts', 'terminalShortcuts', 'customPresets', 'defaultTerminalMode', 'confirmCloseTab', 'tabRenameOnSlashCommand',
   'restoreTerminalSessions', 'dailyGoal', 'discoverySuggestionsEnabled', 'notificationsEnabled',
   // How conversations run
-  'chatModel', 'effortLevel', 'aiCommitMessages', 'aiTabNaming', 'sessionBriefEnabled', 'enableFollowupSuggestions', 'enhancePrompts', 'autoClaudeMdUpdate',
+  'chatModel', 'effortLevel', 'aiCommitMessages', 'aiTabNaming', 'sessionBriefEnabled', 'enableFollowupSuggestions', 'chatOpenReadImages', 'enhancePrompts', 'autoClaudeMdUpdate',
   'contextHandoffEnabled', 'contextHandoffThreshold', 'idleCompactEnabled', 'chatAutoCompactWindow', 'accountSwitchCarry', 'chatHibernateMinutes',
   'chatSubagentEffort', 'personaName', 'personaInstructions', 'voiceLanguage', 'parallelMaxAgents',
 ];

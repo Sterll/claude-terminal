@@ -53,6 +53,7 @@ const KNOWN_SETTINGS = new Set([
   'tabRenameOnSlashCommand',
   'aiTabNaming',
   'enableFollowupSuggestions',
+  'chatOpenReadImages',
   'enhancePrompts',
   'autoClaudeMdUpdate',
 

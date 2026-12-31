@@ -103,6 +103,7 @@ const defaultSettings = {
   telemetryConsentShown: false, // Whether the telemetry notice has been shown
   agentColors: {}, // Custom colors per tool/agent name: { 'Grep': '#ff0000', 'my-agent': '#00ff00' }
   enableFollowupSuggestions: true, // Show AI-generated follow-up suggestion chips after Claude responds (uses Haiku)
+  chatOpenReadImages: false, // Opt-in: the card of an image Claude reads opens on its own (chat/readImages.js)
   // Contextual feature suggestions (services/discovery): at most one a day, at the
   // moment a feature would help. Per-suggestion dismissals live in discovery.json.
   discoverySuggestionsEnabled: true,
