@@ -323,6 +323,14 @@ async function run() {
     // window's own minimum, where it overflows by a third of its height.
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 600));
     await win.waitForTimeout(400);
+
+    // The list is taller than the window here, and has to scroll rather than
+    // squash its group headings to a sliver of their text.
+    const cutLabels = await win.$$eval('.sidebar .nav-separator', (els) => els
+      .filter((el) => el.offsetParent && el.scrollHeight > el.clientHeight + 1)
+      .map((el) => `${el.textContent.trim()} ${el.clientHeight}/${el.scrollHeight}px`));
+    check('sidebar group headings are not cut when the list overflows', cutLabels.length === 0, cutLabels.join(', '));
+
     await win.click('#btn-collapse-sidebar', { timeout: 10_000 });
     await win.waitForTimeout(400);
 
@@ -360,6 +368,10 @@ async function run() {
 
     // Hovering a rail icon must still name it: the label moved out of the item
     // (an `::after` the scroll container would now clip) into a body portal.
+    // Scrolled to first: the rail drops its label when it scrolls, and hover()
+    // would scroll an icon that is out of view with the pointer already on it.
+    await win.locator('.nav-tab[data-tab="git"]').scrollIntoViewIfNeeded();
+    await win.waitForTimeout(200);
     await win.hover('.nav-tab[data-tab="git"]');
     await win.waitForTimeout(300);
     const tooltip = await win.evaluate(() => {
