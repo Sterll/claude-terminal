@@ -16,6 +16,15 @@ const history = Array.from({ length: total }, (_, i) => ({ role: i % 2 ? 'assist
 const shown = () => [...box.querySelectorAll('[data-message-uuid^="m"]')].map((el) => Number(el.dataset.messageUuid.slice(1)));
 const scroll = () => box.dispatchEvent(new Event('scroll'));
 const gap = () => box.scrollHeight - box.scrollTop - VIEW;
+/** A browser tells of every scroll it makes, jsdom of none: told until nothing moves any more, however slow the machine. */
+async function settled() {
+  const state = () => `${box.scrollHeight}|${box.scrollTop}|${shown().join()}`;
+  for (let i = 0, same = 0, last = ''; i < 200 && same < 5; i++) {
+    scroll(); await wait(20);
+    same = state() === last && shown().includes(total - 1) ? same + 1 : 0;
+    last = state();
+  }
+}
 
 beforeEach(async () => {
   jest.resetModules();
@@ -43,8 +52,8 @@ beforeEach(async () => {
     scrollTop: { get: () => (top = Math.min(top, max())), set: (v) => { top = Math.min(Math.max(v, 0), max()); } },
   });
   for (let i = 0; i < 100 && !box.querySelector('.chat-history-divider'); i++) await wait(20);
-  await wait(50); scroll(); await wait(50);
-});
+  await settled();
+}, 20000);
 
 afterEach(() => {
   view?.destroy();
