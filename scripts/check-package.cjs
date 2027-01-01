@@ -32,6 +32,10 @@ const script = `
   db.close();
   require(modulePath('keytar'));
   require(modulePath('node-pty'));
+  if (process.platform === 'win32'
+    && !require(path.join(resources, 'app.asar/src/main/utils/conpty.js')).hasBundledConpty(modulePath('node-pty'))) {
+    throw new Error('conpty.dll is not beside the packaged node-pty');
+  }
   console.log('PASS packaged resources and native modules');
 `;
 execFileSync(executable, ['-e', script, resources], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit', timeout: 30000 });

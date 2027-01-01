@@ -22,6 +22,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { copyConptyDll } = require('./conpty-dll.cjs');
 
 // from: repo-relative source, to: destination under <resources>/mcp-servers/
 const MCP_SHARED_COPIES = [
@@ -55,5 +56,12 @@ module.exports = async function copyMcpShared(context) {
     const destinationDir = path.join(mcpServersDir, to);
     fs.cpSync(sourceDir, destinationDir, { recursive: true });
     console.log(`  • copied ${from} -> mcp-servers/${to}`);
+  }
+
+  // Packaging may have rebuilt node-pty, which drops the DLL it scrolls with.
+  if (context.electronPlatformName === 'win32') {
+    const nodePty = path.join(getResourcesDir(context), 'app.asar.unpacked', 'node_modules', 'node-pty');
+    // electron-builder's Arch enum: 3 is arm64, and Windows is otherwise x64 here.
+    if (copyConptyDll(nodePty, context.arch === 3 ? 'arm64' : 'x64')) console.log('  • copied conpty.dll -> node-pty');
   }
 };

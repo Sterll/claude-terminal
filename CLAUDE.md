@@ -23,7 +23,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 452 test files)
+npm test                 # Run Jest tests (jsdom, 453 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -90,7 +90,7 @@ Electron Main Process (Node.js)
 ├── src/main/ipc/                    # 38 IPC files, 417 handlers total
 ├── src/main/services/               # 60 services
 ├── src/main/windows/                # 5 window managers
-├── src/main/utils/                  # 38 utilities
+├── src/main/utils/                  # 39 utilities
 ├── src/main/issue-trackers/         # Ticket provider adapters (*.tracker.js) + contract
 └── src/main/workflow-nodes/         # 31 workflow node types (*.node.js)
 
@@ -287,6 +287,7 @@ Remote UI (PWA for mobile)
 | `formatDuration.js` | Duration formatting helper |
 | `taskbarBadge.js` | The Windows taskbar mark for sessions waiting on the user: a dot in the accent colour drawn as pixels and set with `setOverlayIcon`, the count in its description. `app.setBadgeCount` stays for macOS and Linux; on Windows Electron drew a generic number over the app's glyph |
 | `terminalShells.js` | Issue #255: which shell a plain shell tab runs and which terminal application "Open in external terminal" starts. Detects what is installed (PowerShell 7, cmd, Git Bash found through git on PATH, WSL; `/etc/shells` on POSIX; Windows Terminal, macOS and Linux terminal apps), reads Windows Terminal's JSONC profiles, and resolves the settings: an id this machine lacks (a synced setting) opens the default shell with a notice in the tab, or refuses the external launch with a code the renderer translates. Never a shell, except Windows' `cmd /d /s /c start "" /D ...`, the only way to a console of its own outside the app's job object (a detached process gets none), built from quoted arguments that refuse `"` and `%`. Every function takes `deps` so all three platforms are tested anywhere |
+| `conpty.js` | On Windows 10, terminals run on the ConPTY that ships with node-pty: the system's swallows the mouse and alternate-screen modes, so a full-screen Claude Code could not be scrolled. Windows 11 passes them through and keeps its own, since the bundled one holds a tab open while a background process is attached to its console and can delay a terminal's first output by 3 s. Falls back to the system one when `conpty.dll` is not beside the loaded native module; `scripts/conpty-dll.cjs` puts it back after `electron-rebuild` and at packaging |
 | `inheritedEnv.js` | The environment the app was started with, for the shells it opens. The Agent SDK sets `NoDefaultCurrentDirectoryInExePath=1` in this process when it loads, and terminal tabs inherited it, so `cmd` stopped running a `.bat` from the current directory (node-gyp's winpty build, hence `npm run build` from the app's own terminal). Required first in `main.js`; `shellEnv()` puts the startup value back (absent if it was absent) under the PTY's extras |
 | `sshCommand.js` | System OpenSSH discovery (System32 OpenSSH, then `where.exe`; `/usr/bin/ssh`, then `command -v`) and the argv builder: `--` right before the destination, `BatchMode=yes` for every non-interactive process, keepalives, ControlMaster on POSIX clients only, `-A` only when the profile opts in, never `StrictHostKeyChecking=no` |
 | `sshDriver.js` | The POSIX sh driver sent over stdin on every lane (never written to the remote disk), the handshake script and its parser. The protocol is documented at the top of the file |
@@ -869,7 +870,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run 452 unit test files (jsdom environment)
+npm test                    # Run all 453 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -878,7 +879,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 452 test files
+- **Framework:** Jest with jsdom, 453 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**
