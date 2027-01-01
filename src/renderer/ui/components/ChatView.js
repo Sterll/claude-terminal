@@ -10840,7 +10840,7 @@ class ChatView extends BaseComponent {
         // The page is older than everything already read, and is inserted in
         // batches before a node that has to stay mounted until the last one.
         transcriptPruner?.mountAbove();
-        transcriptPruner?.suspend();
+        transcriptPruner?.suspend('history');
         // Prepending shifts the viewport — keep the reading position stable
         const anchor = historyTopEl.nextSibling;
         const beforeHeight = messagesEl.scrollHeight;
@@ -10855,13 +10855,14 @@ class ChatView extends BaseComponent {
             messagesEl.scrollTop = beforeTop + (messagesEl.scrollHeight - beforeHeight);
             notePlaced();
             syncHistoryTop(result, msgs.length);
-            transcriptPruner?.resume();
+            transcriptPruner?.resume('history');
             loadingEarlier = false;
             // Short page against a tall viewport: keep pulling until the top moves away
             maybeLoadEarlier();
           }
         });
       }).catch(() => {
+        transcriptPruner?.resume('history');
         loadingEarlier = false;
         setHistoryTopIdle();
       });

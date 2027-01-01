@@ -93,3 +93,13 @@ test('pages read from disk stay in order all the way up and back down', async ()
   window.removeEventListener('error', onError);
   expect(errors).toEqual([]);
 }, 20000);
+
+test('a page read while the search is open leaves everything mounted for it', async () => {
+  wrapper.querySelector('.chat-search-btn').click();
+  box.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 }));
+  box.scrollTop = 0; scroll();
+  for (let i = 0; i < 100 && box.querySelector('.chat-history-top'); i++) await wait(20);
+  await wait(100); // past the prune a resume would have scheduled
+  expect(wrapper.querySelector('.chat-search').hidden).toBe(false);
+  expect(shown()).toHaveLength(total / 2);
+}, 20000);

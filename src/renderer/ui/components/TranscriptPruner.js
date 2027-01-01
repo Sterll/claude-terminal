@@ -92,7 +92,10 @@ function createTranscriptPruner({
   // `serializeAfter`, a `{ html }` record it is rebuilt from.
   const above = [];
   const below = []; // detached newer entries, oldest first, always elements
-  let suspended = false;
+  // Who needs everything kept mounted: the search bar for as long as it is
+  // open, a history page while it is inserted. They overlap, so one letting go
+  // must not restart pruning under the other.
+  const holders = new Set();
   let scheduled = false;
   let destroyed = false;
 
@@ -232,13 +235,13 @@ function createTranscriptPruner({
   }
 
   function onMutation() {
-    if (suspended || destroyed) return;
+    if (holders.size || destroyed) return;
     _absorbTail();
     schedulePrune();
   }
 
   function schedulePrune() {
-    if (scheduled || suspended || destroyed) return;
+    if (scheduled || holders.size || destroyed) return;
     scheduled = true;
     setTimeout(() => {
       scheduled = false;
@@ -279,7 +282,7 @@ function createTranscriptPruner({
   }
 
   function prune() {
-    if (suspended || destroyed) return;
+    if (holders.size || destroyed) return;
     _absorbTail();
     if (_hasGeometry()) _pruneByGeometry();
     else _pruneByCount();
@@ -422,7 +425,7 @@ function createTranscriptPruner({
 
   /** Call from the transcript's scroll handler. */
   function onScroll() {
-    if (suspended || destroyed) return;
+    if (holders.size || destroyed) return;
     if (above.length > 0 && messagesEl.scrollTop <= remountPx) remountChunk();
     if (below.length > 0 && _distanceFromBottom() <= remountPx) remountChunkBelow();
     // The window has to follow the viewport, not just DOM mutations: a reader
@@ -513,12 +516,12 @@ function createTranscriptPruner({
     return touched;
   }
 
-  function suspend() {
-    suspended = true;
+  function suspend(holder = 'search') {
+    holders.add(holder);
   }
 
-  function resume() {
-    suspended = false;
+  function resume(holder = 'search') {
+    holders.delete(holder);
     schedulePrune();
   }
 
