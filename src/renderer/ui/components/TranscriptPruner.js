@@ -84,12 +84,18 @@ function createTranscriptPruner({
   minMounted = 20,
   serializeAfter = 150,
   canSerialize = () => false,
+  // Told after every scrollTop this file writes: the scroll event that follows
+  // is ours, and must not be read as the user leaving the bottom.
+  onPlaced = () => {},
 }) {
   // Older entries, oldest first. Each is either the detached element or, past
   // `serializeAfter`, a `{ html }` record it is rebuilt from.
   const above = [];
   const below = []; // detached newer entries, oldest first, always elements
-  let suspended = false;
+  // Who needs everything kept mounted: the search bar for as long as it is
+  // open, a history page while it is inserted. They overlap, so one letting go
+  // must not restart pruning under the other.
+  const holders = new Set();
   let scheduled = false;
   let destroyed = false;
 
@@ -229,13 +235,13 @@ function createTranscriptPruner({
   }
 
   function onMutation() {
-    if (suspended || destroyed) return;
+    if (holders.size || destroyed) return;
     _absorbTail();
     schedulePrune();
   }
 
   function schedulePrune() {
-    if (scheduled || suspended || destroyed) return;
+    if (scheduled || holders.size || destroyed) return;
     scheduled = true;
     setTimeout(() => {
       scheduled = false;
@@ -276,7 +282,7 @@ function createTranscriptPruner({
   }
 
   function prune() {
-    if (suspended || destroyed) return;
+    if (holders.size || destroyed) return;
     _absorbTail();
     if (_hasGeometry()) _pruneByGeometry();
     else _pruneByCount();
@@ -364,6 +370,7 @@ function createTranscriptPruner({
     _updateMarker();
     if (first > 0) {
       messagesEl.scrollTop = beforeTop - (beforeHeight - messagesEl.scrollHeight);
+      onPlaced();
     }
   }
 
@@ -380,10 +387,23 @@ function createTranscriptPruner({
       const el = _materialize(rec);
       if (el) frag.appendChild(el);
     }
-    _updateMarker(); // marker must exist (or vanish) before we anchor on it
+    // Placed before the marker goes: with the last batch it is removed, and the
+    // top of the list belongs to the disk pager's row, not to these entries.
     if (marker.isConnected) marker.after(frag);
     else messagesEl.prepend(frag);
+    _updateMarker();
     messagesEl.scrollTop = beforeTop + (messagesEl.scrollHeight - beforeHeight);
+    onPlaced();
+  }
+
+  /**
+   * Every older entry back in the DOM, the view held still. A page read from
+   * disk is older than all of them and goes above the marker: with entries
+   * still stored behind it, the page would be filed after them on the next
+   * prune and come back in the wrong place.
+   */
+  function mountAbove() {
+    remountChunk(above.length);
   }
 
   /** Remount the oldest of the newer entries, just above the bottom marker.
@@ -405,7 +425,7 @@ function createTranscriptPruner({
 
   /** Call from the transcript's scroll handler. */
   function onScroll() {
-    if (suspended || destroyed) return;
+    if (holders.size || destroyed) return;
     if (above.length > 0 && messagesEl.scrollTop <= remountPx) remountChunk();
     if (below.length > 0 && _distanceFromBottom() <= remountPx) remountChunkBelow();
     // The window has to follow the viewport, not just DOM mutations: a reader
@@ -496,12 +516,12 @@ function createTranscriptPruner({
     return touched;
   }
 
-  function suspend() {
-    suspended = true;
+  function suspend(holder = 'search') {
+    holders.add(holder);
   }
 
-  function resume() {
-    suspended = false;
+  function resume(holder = 'search') {
+    holders.delete(holder);
     schedulePrune();
   }
 
@@ -520,7 +540,7 @@ function createTranscriptPruner({
   }
 
   return {
-    observe, onScroll, mountAll, drainBelow, editStored, suspend, resume, destroy,
+    observe, onScroll, mountAll, mountAbove, drainBelow, editStored, suspend, resume, destroy,
     /** Test seams. */
     prune, remountChunk, remountChunkBelow,
     get prunedCount() { return above.length; },

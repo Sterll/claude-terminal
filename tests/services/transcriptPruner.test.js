@@ -112,6 +112,19 @@ describe('TranscriptPruner', () => {
     jest.useRealTimers();
   });
 
+  test('one holder letting go does not restart pruning under the other', () => {
+    for (let i = 0; i < 15; i++) messagesEl.appendChild(entry(i));
+    pruner.suspend();
+    pruner.suspend(); // Ctrl+F again while the search is already open
+    pruner.suspend('history');
+    pruner.resume('history');
+    pruner.prune();
+    expect(mountedIds(messagesEl)).toHaveLength(15);
+    pruner.resume();
+    pruner.prune();
+    expect(mountedIds(messagesEl)).toHaveLength(6);
+  });
+
   test('the disk-history pager rows are never pruned and stay above', () => {
     const historyTop = document.createElement('div');
     historyTop.className = 'chat-history-top';
