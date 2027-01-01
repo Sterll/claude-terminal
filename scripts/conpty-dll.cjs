@@ -5,7 +5,7 @@
  *
  * node-pty's own install copies it into build/Release, then electron-rebuild
  * wipes that directory and compiles only the .node files. Without the DLL,
- * terminals fall back to the ConPTY of Windows (src/main/utils/conpty.js),
+ * terminals on Windows 10 fall back to the ConPTY of Windows (src/main/utils/conpty.js),
  * where a full-screen Claude Code cannot be scrolled.
  *
  * Runs from `postinstall`, and from the electron-builder `afterPack` hook since

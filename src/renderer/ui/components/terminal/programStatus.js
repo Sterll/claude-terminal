@@ -24,13 +24,15 @@
  * the prefix rebuilt from the state, which is the title the CLI would have set
  * itself, and nothing downstream has to know which of the two it came from.
  *
- * On Windows none of this engages, and nothing changes: ConPTY sits between
+ * On Windows 11 none of this engages, and nothing changes: ConPTY sits between
  * node-pty and the CLI, answers the DA1 that closes the CLI's probe batch
  * itself, and passes no OSC or DCS reply on to it (checked against the CLI
  * 2.1.316, whose debug log then reads "no reply to OSC 7501 ; ?"). The reply
  * is dropped without a trace, the CLI keeps its title prefix, and titles go
  * through untouched. A remote tab opened from Windows is the same, since its
- * ssh runs in ConPTY too. macOS and Linux PTYs pass the reply straight on.
+ * ssh runs in ConPTY too. macOS and Linux PTYs pass the reply straight on, and so
+ * does the ConPTY that ships with node-pty, which Windows 10 runs on
+ * (src/main/utils/conpty.js).
  *
  * Register it where OSC 52 is: PTY tabs the user drives, never the project
  * type consoles. Anything reaching the terminal can send the sequence, and the

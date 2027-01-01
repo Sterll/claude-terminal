@@ -33,7 +33,7 @@ const script = `
   require(modulePath('keytar'));
   require(modulePath('node-pty'));
   if (process.platform === 'win32'
-    && !require(path.join(resources, 'app.asar/src/main/utils/conpty.js')).conptyOptions().useConptyDll) {
+    && !require(path.join(resources, 'app.asar/src/main/utils/conpty.js')).hasBundledConpty(modulePath('node-pty'))) {
     throw new Error('conpty.dll is not beside the packaged node-pty');
   }
   console.log('PASS packaged resources and native modules');

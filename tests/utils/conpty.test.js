@@ -1,5 +1,5 @@
 /**
- * Terminals run on the ConPTY that ships with node-pty: the one of Windows 10
+ * On Windows 10, terminals run on the ConPTY that ships with node-pty: the system's
  * swallows the mouse modes full-screen Claude Code scrolls with. node-pty throws
  * when the DLL is not beside the native module it loaded, and electron-rebuild
  * wipes it from there, so both the lookup and the copy are covered.
@@ -10,7 +10,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { hasBundledConpty } = require('../../src/main/utils/conpty');
+const { conptyOptions, hasBundledConpty } = require('../../src/main/utils/conpty');
 const { copyConptyDll } = require('../../scripts/conpty-dll.cjs');
 
 const PREBUILD = `prebuilds/${process.platform}-${process.arch}`;
@@ -49,6 +49,8 @@ test('nothing is copied when node-pty was not compiled here', () => {
   expect(fs.existsSync(path.join(root, 'build'))).toBe(false);
 });
 
-(process.platform === 'win32' ? test : test.skip)('the installed node-pty is used with its own ConPTY', () => {
-  expect(require('../../src/main/utils/conpty').conptyOptions()).toEqual({ useConptyDll: true });
+(process.platform === 'win32' ? test : test.skip)('Windows 10 runs on the ConPTY of the installed node-pty, Windows 11 on its own', () => {
+  expect(conptyOptions('10.0.19045')).toEqual({ useConptyDll: true });
+  expect(conptyOptions('10.0.22000')).toEqual({});
+  expect(conptyOptions('10.0.26300')).toEqual({});
 });
