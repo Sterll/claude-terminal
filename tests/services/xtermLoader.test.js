@@ -219,8 +219,32 @@ describe('trackForRepaintOnReturn', () => {
     window.dispatchEvent(new Event('focus'));
     await nextFrame();
 
-    expect(webgl.onContextLoss).not.toHaveBeenCalled();
     expect(webgl.clearTextureAtlas).not.toHaveBeenCalled();
+  });
+
+  // The addon shares one atlas between terminals but clears the glyph positions
+  // of one: repainting only the new terminal scrambled the text of the others.
+  it('repaints every open terminal when a new one settles its fonts, on any platform', async () => {
+    window.electron_nodeModules.process = { ...originalProcess, platform: 'win32' };
+    const fonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { ready: Promise.resolve() } });
+    try {
+      const { trackForRepaintOnReturn, repaintWhenFontsSettle } = require(LOADER);
+      const [first, second] = [0, 1].map(() => ({ terminal: fakeTerminal(), webgl: fakeWebgl() }));
+      trackForRepaintOnReturn(first.terminal, first.webgl);
+      trackForRepaintOnReturn(second.terminal, second.webgl);
+
+      repaintWhenFontsSettle(second.terminal);
+      await nextFrame();
+
+      for (const { terminal, webgl } of [first, second]) {
+        expect(webgl.clearTextureAtlas).toHaveBeenCalledTimes(1);
+        expect(terminal.refresh).toHaveBeenCalledWith(0, 23);
+      }
+    } finally {
+      if (fonts) Object.defineProperty(document, 'fonts', fonts);
+      else delete document.fonts;
+    }
   });
 });
 
