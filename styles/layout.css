@@ -688,6 +688,9 @@ body.platform-darwin .titlebar-drag {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* `overflow: hidden` lets a flex item shrink to nothing, so a list taller than
+     the window squashed the headings instead of scrolling. */
+  flex-shrink: 0;
 }
 
 .nav-separator--bare {
