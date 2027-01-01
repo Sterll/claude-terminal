@@ -8,6 +8,9 @@
  * terminals on Windows 10 fall back to the ConPTY of Windows (src/main/utils/conpty.js),
  * where a full-screen Claude Code cannot be scrolled.
  *
+ * The rebuild and its warning are grouped in `postinstall`: cmd reads `a || b && c`
+ * as `a || (b && c)`, so a rebuild that worked used to skip this script.
+ *
  * Runs from `postinstall`, and from the electron-builder `afterPack` hook since
  * packaging can rebuild native modules too. Nothing to do for a prebuilt
  * node-pty: its prebuilds carry the DLL.
