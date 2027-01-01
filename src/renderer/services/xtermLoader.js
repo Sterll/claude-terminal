@@ -247,7 +247,7 @@ function attachWebglAddon(terminal, { enabled = true } = {}) {
       terminal.loadAddon(webgl);
       // Kept so the font-size setting can re-cut the atlas; see clearGlyphAtlas.
       terminal._ctWebglAddon = webgl;
-      repaintWhenFontsSettle(terminal, webgl);
+      repaintWhenFontsSettle(terminal);
       trackForRepaintOnReturn(terminal, webgl);
       return true;
     } catch (e) {
@@ -270,17 +270,16 @@ function attachWebglAddon(terminal, { enabled = true } = {}) {
  *
  * `document.fonts.ready` is the one signal that says the measurements are now
  * stable. Cheap, idempotent, and a no-op where it is unsupported.
+ *
+ * Every terminal is repainted, not only this one: see repaintAllAtlases.
  */
-function repaintWhenFontsSettle(terminal, webgl) {
+function repaintWhenFontsSettle(terminal) {
   const fonts = typeof document !== 'undefined' && document.fonts;
   if (!fonts || typeof fonts.ready?.then !== 'function') return;
   fonts.ready.then(() => {
     // The tab can close while the fonts settle.
     if (!terminal.element || !terminal.element.isConnected) return;
-    try {
-      webgl.clearTextureAtlas();
-      terminal.refresh(0, terminal.rows - 1);
-    } catch (e) { /* disposed mid-flight */ }
+    scheduleRepaint();
   }).catch(() => { /* never worth failing a terminal over */ });
 }
 
@@ -314,6 +313,16 @@ function pruneDeadTerminals() {
   }
 }
 
+/**
+ * Clear the atlas for every terminal at once, never for one alone.
+ *
+ * The addon shares one atlas between all terminals of the same font and theme,
+ * but clearTextureAtlas() only resets the glyph positions of the terminal it is
+ * called on. The others keep pointing at the old places in a texture that has
+ * been drawn again in another order, and come back on screen with the wrong
+ * letters: a session left in one project was scrambled by opening a terminal in
+ * another.
+ */
 function repaintAllAtlases() {
   _repaintScheduled = false;
   pruneDeadTerminals();
@@ -332,13 +341,12 @@ function scheduleRepaint() {
 }
 
 function trackForRepaintOnReturn(terminal, webgl) {
-  if (!isLinux()) return;
   // Closing a tab does not tell us, so whatever closed since the last attach
   // is dropped here: the map stays bounded by the tabs actually open.
   pruneDeadTerminals();
   _webglTerminals.set(terminal, webgl);
   webgl.onContextLoss(() => _webglTerminals.delete(terminal));
-  if (_returnListenersInstalled) return;
+  if (!isLinux() || _returnListenersInstalled) return;
   _returnListenersInstalled = true;
   window.addEventListener('focus', scheduleRepaint);
   document.addEventListener('visibilitychange', () => {
@@ -372,6 +380,7 @@ function clearGlyphAtlas(terminal) {
 
 module.exports = {
   loadXterm,
+  repaintWhenFontsSettle,
   getXtermSync,
   isXtermLoaded,
   loadWebgl,

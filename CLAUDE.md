@@ -23,7 +23,7 @@ npm run build:win        # Windows NSIS installer
 npm run build:mac        # macOS DMG
 npm run build:linux      # Linux AppImage
 npm run publish          # Build and publish Windows installer to update server
-npm test                 # Run Jest tests (jsdom, 452 test files)
+npm test                 # Run Jest tests (jsdom, 453 test files)
 npm run test:watch       # Jest in watch mode
 npm run check:docs       # Fail if CLAUDE.md or the README translations have drifted
 npm run lint             # ESLint over main, renderer, shared, MCP servers and scripts
@@ -817,7 +817,7 @@ Worker); neither is bundled into the desktop app.
 - **Single instance:** `app.requestSingleInstanceLock()` prevents multiple instances
 - **Tray integration:** close button minimizes to tray, `app-quit` for real exit
 - **Frameless window:** custom titlebar in HTML/CSS with `-webkit-app-region: drag`
-- **Terminal:** xterm.js (WebGL) in renderer, node-pty (PowerShell default) in main, adaptive batching. **The WebGL glyph atlas is cut for the metrics in force when it is built, and nothing re-cuts it on its own.** Anything that changes how a cell is measured leaves xterm redrawing on the old advance widths, which reads as ghost characters and a caret a column away from the text. Two things do change them: the font stack resolving after first paint (`Cascadia Code` first, then `Consolas`, then `monospace`), handled by a `document.fonts.ready` repaint in `attachWebglAddon`; and the font-size setting, which must call `clearGlyphAtlas()` **before** it refits, or the atlas is rebuilt from the old measurements on the way past. `terminalWebglRenderer` (on by default) turns the renderer off entirely and falls back to the DOM one. That setting exists because the same symptoms also come from graphics drivers we cannot probe for — issue #207 — and because `--disable-gpu` is not a workaround: Electron still answers `getContext('webgl2')` through SwiftShader, so the addon attaches anyway
+- **Terminal:** xterm.js (WebGL) in renderer, node-pty (PowerShell default) in main, adaptive batching. **The WebGL glyph atlas is cut for the metrics in force when it is built, and nothing re-cuts it on its own.** Anything that changes how a cell is measured leaves xterm redrawing on the old advance widths, which reads as ghost characters and a caret a column away from the text. Two things do change them: the font stack resolving after first paint (`Cascadia Code` first, then `Consolas`, then `monospace`), handled by a `document.fonts.ready` repaint in `attachWebglAddon` (of every terminal: they share one atlas, and clearing it for one alone scrambles the text of the others); and the font-size setting, which must call `clearGlyphAtlas()` **before** it refits, or the atlas is rebuilt from the old measurements on the way past. `terminalWebglRenderer` (on by default) turns the renderer off entirely and falls back to the DOM one. That setting exists because the same symptoms also come from graphics drivers we cannot probe for — issue #207 — and because `--disable-gpu` is not a workaround: Electron still answers `getContext('webgl2')` through SwiftShader, so the addon attaches anyway
 - **Chat:** Agent SDK streaming input mode, async iterator, multi-turn, fork/rewind via SDK checkpointing
 - **AI commits / PR descriptions:** GitHub Models API (`gpt-4o-mini`, free tier) with heuristic fallback
 - **Hooks:** 15 hook types into `~/.claude/settings.json`, HTTP event server for real-time events
@@ -870,7 +870,7 @@ Worker); neither is bundled into the desktop app.
 ## Testing
 
 ```bash
-npm test                    # Run all 452 unit test files (jsdom environment)
+npm test                    # Run all 453 unit test files (jsdom environment)
 npm run test:watch          # Watch mode
 npm run check:docs          # Verify this file and the READMEs still match the tree
 npm run lint                # ESLint (see below)
@@ -879,7 +879,7 @@ npm run test:e2e            # Playwright smoke test against the real Electron ap
 
 ### Unit tests (Jest)
 
-- **Framework:** Jest with jsdom, 452 test files
+- **Framework:** Jest with jsdom, 453 test files
 - **Setup:** `tests/setup.js` mocks `window.electron_nodeModules`, `window.electron_api`, `requestAnimationFrame`
 - **Pattern:** `**/tests/**/*.test.js`
 - **Directories:**
