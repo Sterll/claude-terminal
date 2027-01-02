@@ -14,16 +14,16 @@ Object.defineProperty(global, 'crypto', { value: { randomUUID: require('node:cry
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = function () {};
 if (typeof global.CSS === 'undefined') global.CSS = {};
 if (!global.CSS.escape) global.CSS.escape = (s) => String(s).replace(/["\\]/g, '\\$&');
-global.PointerEvent = class extends MouseEvent {};
+window.PointerEvent = class extends MouseEvent {};
 
 const ctx = new Proxy({}, { get: (o, key) => (key in o ? o[key] : () => {}), set: (o, k, v) => { o[k] = v; return true; } });
-HTMLCanvasElement.prototype.getContext = () => ctx;
-HTMLCanvasElement.prototype.toDataURL = () => 'data:image/jpeg;base64,UElD';
-HTMLCanvasElement.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
-Object.defineProperty(HTMLImageElement.prototype, 'naturalWidth', { get: () => 800, configurable: true });
-Object.defineProperty(HTMLImageElement.prototype, 'naturalHeight', { get: () => 600, configurable: true });
+window.HTMLCanvasElement.prototype.getContext = () => ctx;
+window.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/jpeg;base64,UElD';
+window.HTMLCanvasElement.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
+Object.defineProperty(window.HTMLImageElement.prototype, 'naturalWidth', { get: () => 800, configurable: true });
+Object.defineProperty(window.HTMLImageElement.prototype, 'naturalHeight', { get: () => 600, configurable: true });
 // A player that obeys at once
-const media = HTMLMediaElement.prototype;
+const media = window.HTMLMediaElement.prototype;
 const state = new WeakMap();
 const of = (el) => { if (!state.has(el)) state.set(el, { paused: true, time: 0 }); return state.get(el); };
 Object.defineProperties(media, {
@@ -33,7 +33,7 @@ Object.defineProperties(media, {
   readyState: { get: () => 4, configurable: true },
   seeking: { get: () => false, configurable: true },
 });
-Object.defineProperties(HTMLVideoElement.prototype, {
+Object.defineProperties(window.HTMLVideoElement.prototype, {
   videoWidth: { get: () => 1280, configurable: true },
   videoHeight: { get: () => 720, configurable: true },
 });
@@ -81,7 +81,7 @@ const $ = (selector) => review().querySelector(selector);
 const loaded = () => $('.mr-media').dispatchEvent(new Event($('video') ? 'loadedmetadata' : 'load'));
 const write = (text) => { $('textarea').value = text; $('textarea').dispatchEvent(new Event('input')); };
 const key = (name, init = {}) => $('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init }));
-const point = (type, x, y) => $('.mr-ink').dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, bubbles: true }));
+const point = (type, x, y) => $('.mr-ink').dispatchEvent(new window.PointerEvent(type, { clientX: x, clientY: y, bubbles: true }));
 const stroke = (...points) => { point('pointerdown', ...points[0]); for (const p of points.slice(1)) point('pointermove', ...p); point('pointerup', ...points.at(-1)); };
 const answer = () => calls.filter((c) => c.method === 'respondPermission').at(-1).args[0];
 const annotate = (card) => { card.querySelector('.chat-question-group.active .chat-media-annotate').click(); loaded(); };

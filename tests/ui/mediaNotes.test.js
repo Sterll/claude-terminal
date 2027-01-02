@@ -10,8 +10,8 @@ let drawn;
 beforeEach(() => {
   drawn = [];
   const ctx = new Proxy({}, { get: (o, key) => (key in o ? o[key] : (...args) => { if (key === 'fillText') drawn.push(args[0]); }), set: (o, k, v) => { o[k] = v; return true; } });
-  HTMLCanvasElement.prototype.getContext = () => ctx;
-  HTMLCanvasElement.prototype.toDataURL = function () { return `data:image/jpeg;base64,${Buffer.from(`${this.width}x${this.height}`).toString('base64')}`; };
+  window.HTMLCanvasElement.prototype.getContext = () => ctx;
+  window.HTMLCanvasElement.prototype.toDataURL = function () { return `data:image/jpeg;base64,${Buffer.from(`${this.width}x${this.height}`).toString('base64')}`; };
 });
 const frame = () => copyPicture({}, { width: 1280, height: 720 });
 const sizeOf = (picture) => Buffer.from(picture.base64, 'base64').toString();
