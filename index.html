@@ -190,6 +190,14 @@
           </svg>
           <span data-i18n="workspace.title">Workspaces</span>
         </button>
+        <button class="nav-tab" data-tab="notes" title="Notes" data-i18n-title="notes.tooltip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            <path d="M9 7h7M9 11h5"/>
+          </svg>
+          <span data-i18n="notes.tabTitle">Notes</span>
+        </button>
         <button class="nav-tab" data-tab="memory" title="Memory" data-i18n-title="ui.tooltipMemory">
           <svg viewBox="0 0 24 24" fill="currentColor">
             <path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/>
@@ -845,6 +853,11 @@
       <!-- Workspace Tab -->
       <div class="tab-content" id="tab-workspace">
         <div class="workspace-layout" id="workspace-panel-root"></div>
+      </div>
+
+      <!-- Notes Tab -->
+      <div class="tab-content" id="tab-notes">
+        <div id="notes-panel-root"></div>
       </div>
 
       <!-- Artifacts Tab -->

@@ -128,6 +128,8 @@ const { ticketForNewTab } = require('./src/renderer/features/mcpTabTicket');
 const { messageForTab: sessionMessageFor } = require('./src/renderer/ui/components/chat/sessionMessages');
 const { topicForSpawn, ledByForSpawn, ledByAfterMessage } = require('./src/renderer/ui/components/terminal/topics');
 const Discovery = require('./src/renderer/services/discovery');
+// Before the Notes screen is ever loaded: a note can be asked for first.
+require('./src/renderer/services/VaultOpenRequest').listen();
 const { MemoryEditor, GitChangesPanel, ShortcutsManager, SettingsPanel, SkillsAgentsPanel, PluginsPanel, MarketplacePanel, McpPanel, DevicesPanel, WorkspacePanel, ErrorLogPanel, FilesPanel, ArtifactsPanel, CostPanel } = require('./src/renderer/ui/panels');
 // SSH remote projects (design/remote-ssh.md). Not the PWA "remote" above.
 const RemoteProjectModal = require('./src/renderer/ui/components/RemoteProjectModal');
@@ -159,6 +161,11 @@ const { remoteHostsState, onRemoteProjectOpened, getProjectHost } = require('./s
 // require() is a side effect esbuild cannot shake out and the panel ships
 // eagerly whether or not anything reads the binding.
 const _LAZY_PANELS = {
+  NotesPanel: {
+    root: 'notes-panel-root',
+    load: () => import('./src/renderer/ui/panels/NotesPanel'),
+    init: (P) => P.init({ api, showToast: (opts) => ToastComponent.showToast(opts) })
+  },
   IssuesPanel: {
     root: 'tickets-panel-root',
     load: () => import('./src/renderer/ui/panels/IssuesPanel'),
@@ -4372,6 +4379,14 @@ const _TAB_LIFECYCLE = {
     },
     deactivate: () => WorkspacePanel.cleanup()
   },
+  notes: {
+    activate: () => withLazyPanel('NotesPanel', 'notes', (P) => {
+      const root = document.getElementById('notes-panel-root');
+      if (root) P.loadPanel(root);
+    }),
+    // Stops re-reading the vault on window focus; what was loaded stays.
+    deactivate: () => lazyPanelIfLoaded('NotesPanel')?.cleanup()
+  },
   artifacts: {
     activate: () => {
       const root = document.getElementById('artifacts-panel-root');
@@ -4505,7 +4520,7 @@ document.querySelectorAll('.nav-tab[data-tab]').forEach(tab => {
 // index.html because the screen cannot be populated (see the note there). Both
 // the customize modal and the More dropdown are built from this list, so
 // leaving it in would offer a tab that no longer exists in the DOM.
-const _ALL_TABS_ORDER = ['claude', 'dashboard', 'files', 'git', 'tickets', 'session-replay', 'tasks', 'control-tower', 'workspace', 'memory', 'timetracking', 'cost', 'database', 'skills', 'agents', 'plugins', 'mcp', 'workflows', 'errorlog', 'connectivity'];
+const _ALL_TABS_ORDER = ['claude', 'dashboard', 'files', 'git', 'tickets', 'session-replay', 'tasks', 'control-tower', 'workspace', 'notes', 'memory', 'timetracking', 'cost', 'database', 'skills', 'agents', 'plugins', 'mcp', 'workflows', 'errorlog', 'connectivity'];
 
 function applyPinnedTabs() {
   const pinned = settingsState.get().pinnedTabs || _ALL_TABS_ORDER;

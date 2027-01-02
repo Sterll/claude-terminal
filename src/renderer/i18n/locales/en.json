@@ -5886,6 +5886,88 @@
     "needProjectTitle": "No project",
     "needProject": "Add a project first to cite a note in a conversation."
   },
+  "notes": {
+    "tabTitle": "Notes",
+    "tooltip": "Your notes: search, read and follow the links of your vault",
+    "title": "Notes",
+    "retry": "Try again",
+    "statusFailed": "Your notes could not be read",
+    "connect": {
+      "title": "Connect your notes",
+      "purpose": "Point this screen at a folder of Markdown notes, such as an Obsidian vault. You can search and read them here, cite one in a chat with @vault, and let Claude look things up in them. Your notes stay files in their folder, and Obsidian is not required.",
+      "choose": "Choose a folder",
+      "known": "Vaults found in Obsidian",
+      "failed": "This folder could not be connected",
+      "failedHint": "Pick the folder that holds your notes. A whole drive, your home folder and the folders of Claude and of this app are refused.",
+      "lostSetting": "The setting that says where your notes are could not be read. Choose the folder again: the notes themselves were not touched."
+    },
+    "missing": {
+      "title": "The folder of “{name}” cannot be found",
+      "text": "There is nothing at {path} right now. If it is on an external or network drive, plug it in and check again. Nothing was deleted by the app.",
+      "retry": "Check again",
+      "other": "Choose another folder"
+    },
+    "search": {
+      "placeholder": "Search a note, or #tag",
+      "inside": "Search inside the notes too",
+      "none": "No note matches “{query}”",
+      "empty": "No notes in this folder yet",
+      "emptyHint": "No Markdown file was found in {path}. If it is on another drive, check that it is connected.",
+      "failed": "The search did not work",
+      "capped": "Only the first {count} are listed. Search to find the others.",
+      "partial": "There are too many notes to read them all at once. Add a word to narrow the search.",
+      "truncated": "This folder is very large: only {count} notes are searched."
+    },
+    "actions": {
+      "create": "New note",
+      "daily": "Add to today's note",
+      "refresh": "Read the folder again",
+      "reveal": "Show the folder",
+      "disconnect": "Disconnect this vault",
+      "obsidian": "Open in Obsidian",
+      "back": "Previous note"
+    },
+    "note": {
+      "pick": "Pick a note to read it here.",
+      "gone": "“{name}” could not be opened. It may have been renamed, moved or deleted.",
+      "tooLarge": "This note is too large to be shown here.",
+      "linksTo": "Links to",
+      "linkedFrom": "Linked from",
+      "notCreated": "No note has this name yet",
+      "attachment": "Images and other files of the vault are not shown here"
+    },
+    "create": {
+      "title": "New note",
+      "name": "Title",
+      "folder": "Folder",
+      "folderHint": "Empty: where your vault puts new notes",
+      "text": "Text",
+      "submit": "Create the note",
+      "failed": "The note could not be created",
+      "missing": "No note is called “{name}” yet",
+      "createIt": "Create it"
+    },
+    "daily": {
+      "title": "Add to today's note",
+      "hint": "Your text goes under the heading “{heading}” of today's daily note. What is already there is not changed.",
+      "text": "Text",
+      "submit": "Add",
+      "failed": "Nothing could be added to today's note"
+    },
+    "disconnect": {
+      "title": "Disconnect “{name}”?",
+      "text": "Your notes stay in their folder. The app forgets where they are, and Claude can no longer look things up in them.",
+      "confirm": "Disconnect"
+    },
+    "access": {
+      "read": "Let Claude read my notes",
+      "readHint": "Claude can search and open your notes when you refer to them in a conversation.",
+      "write": "Let Claude add to my notes",
+      "writeHint": "Claude can add to today's note and create new ones. It never changes or deletes what you wrote.",
+      "writeNeedsRead": "Claude has to be able to read your notes first.",
+      "failed": "This choice could not be saved"
+    }
+  },
   "companion": {
     "promptTitle": "A little companion?",
     "promptIntro": "A pixel Claude can live along the bottom of the window: it reacts to your sessions, tells you when one needs you, and you can stroke it, throw it or breathe with it.",

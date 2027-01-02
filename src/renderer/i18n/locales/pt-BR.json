@@ -5886,6 +5886,88 @@
     "needProjectTitle": "Nenhum projeto",
     "needProject": "Adicione um projeto primeiro para citar uma nota em uma conversa."
   },
+  "notes": {
+    "tabTitle": "Notas",
+    "tooltip": "Suas notas: pesquise, leia e siga os links do seu vault",
+    "title": "Notas",
+    "retry": "Tentar novamente",
+    "statusFailed": "Não foi possível ler suas notas",
+    "connect": {
+      "title": "Conecte suas notas",
+      "purpose": "Indique uma pasta de notas em Markdown, como um vault do Obsidian. Você pode pesquisar e ler as notas aqui, citar uma delas em um chat com @vault e deixar o Claude consultar o que precisar. Suas notas continuam sendo arquivos na pasta delas, e o Obsidian não é obrigatório.",
+      "choose": "Escolher uma pasta",
+      "known": "Vaults encontrados no Obsidian",
+      "failed": "Não foi possível conectar esta pasta",
+      "failedHint": "Escolha a pasta que contém suas notas. Um disco inteiro, sua pasta pessoal e as pastas do Claude e deste aplicativo não são aceitos.",
+      "lostSetting": "Não foi possível ler a configuração que indica onde estão suas notas. Escolha a pasta de novo: as notas em si não foram alteradas."
+    },
+    "missing": {
+      "title": "A pasta de “{name}” não foi encontrada",
+      "text": "Não há nada em {path} no momento. Se ela estiver em um disco externo ou de rede, conecte-o e verifique de novo. O aplicativo não apagou nada.",
+      "retry": "Verificar de novo",
+      "other": "Escolher outra pasta"
+    },
+    "search": {
+      "placeholder": "Pesquise uma nota ou #tag",
+      "inside": "Pesquisar também dentro das notas",
+      "none": "Nenhuma nota corresponde a “{query}”",
+      "empty": "Ainda não há notas nesta pasta",
+      "emptyHint": "Nenhum arquivo Markdown foi encontrado em {path}. Se ela estiver em outro disco, verifique se ele está conectado.",
+      "failed": "A pesquisa não funcionou",
+      "capped": "Só as primeiras {count} são exibidas. Pesquise para encontrar as outras.",
+      "partial": "Há notas demais para ler todas de uma vez. Adicione uma palavra para refinar a pesquisa.",
+      "truncated": "Esta pasta é muito grande: a pesquisa cobre apenas {count} notas."
+    },
+    "actions": {
+      "create": "Nova nota",
+      "daily": "Adicionar à nota de hoje",
+      "refresh": "Ler a pasta novamente",
+      "reveal": "Mostrar a pasta",
+      "disconnect": "Desconectar este vault",
+      "obsidian": "Abrir no Obsidian",
+      "back": "Nota anterior"
+    },
+    "note": {
+      "pick": "Escolha uma nota para ler aqui.",
+      "gone": "Não foi possível abrir “{name}”. Ela pode ter sido renomeada, movida ou excluída.",
+      "tooLarge": "Esta nota é grande demais para ser exibida aqui.",
+      "linksTo": "Links para",
+      "linkedFrom": "Citada em",
+      "notCreated": "Ainda não há nenhuma nota com esse nome",
+      "attachment": "Imagens e outros arquivos do vault não são exibidos aqui"
+    },
+    "create": {
+      "title": "Nova nota",
+      "name": "Título",
+      "folder": "Pasta",
+      "folderHint": "Vazio: onde seu vault guarda as notas novas",
+      "text": "Texto",
+      "submit": "Criar a nota",
+      "failed": "Não foi possível criar a nota",
+      "missing": "Ainda não há nenhuma nota chamada “{name}”",
+      "createIt": "Criar"
+    },
+    "daily": {
+      "title": "Adicionar à nota de hoje",
+      "hint": "Seu texto entra sob o título “{heading}” da nota diária de hoje. O que já está lá não é alterado.",
+      "text": "Texto",
+      "submit": "Adicionar",
+      "failed": "Não foi possível adicionar nada à nota de hoje"
+    },
+    "disconnect": {
+      "title": "Desconectar “{name}”?",
+      "text": "Suas notas continuam na pasta delas. O aplicativo esquece onde elas estão, e o Claude não pode mais consultá-las.",
+      "confirm": "Desconectar"
+    },
+    "access": {
+      "read": "Permitir que o Claude leia minhas notas",
+      "readHint": "O Claude pode pesquisar e abrir suas notas quando você se referir a elas em uma conversa.",
+      "write": "Permitir que o Claude adicione às minhas notas",
+      "writeHint": "O Claude pode completar a nota de hoje e criar notas novas. Ele nunca altera nem apaga o que você escreveu.",
+      "writeNeedsRead": "Antes, o Claude precisa poder ler suas notas.",
+      "failed": "Não foi possível salvar esta opção"
+    }
+  },
   "companion": {
     "promptTitle": "Um pequeno companheiro?",
     "promptIntro": "Um Claude em pixel art pode morar na parte de baixo da janela: ele reage às suas sessões, avisa quando uma delas precisa de você, e você pode fazer carinho, jogá-lo ou respirar com ele.",

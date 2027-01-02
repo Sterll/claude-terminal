@@ -196,6 +196,23 @@ describe('loadSettings', () => {
     expect(order.indexOf('tickets')).toBe(order.indexOf('git') + 1);
   });
 
+  test('slots the new Notes tab under Workspaces in a saved pin list and nav order', async () => {
+    window.electron_nodeModules.fs.promises.access.mockResolvedValue(undefined);
+    window.electron_nodeModules.fs.promises.readFile.mockResolvedValue(
+      JSON.stringify({
+        pinnedTabs: ['claude', 'git', 'tickets', 'workspace', 'memory'],
+        pinnedTabsBackfilled: ['workspace', 'errorlog', 'files', 'cost', 'tickets'],
+        tabsOrder: ['claude', 'dashboard', 'git', 'workspace', 'memory'],
+      })
+    );
+
+    await loadSettings();
+
+    expect(getSetting('pinnedTabs')).toEqual(['claude', 'git', 'tickets', 'workspace', 'notes', 'memory']);
+    const order = getSetting('tabsOrder');
+    expect(order.indexOf('notes')).toBe(order.indexOf('workspace') + 1);
+  });
+
   test('back-fills a new tab once, then leaves an unpin alone across reloads', async () => {
     const { access, readFile } = window.electron_nodeModules.fs.promises;
     access.mockResolvedValue(undefined);
@@ -204,7 +221,7 @@ describe('loadSettings', () => {
     await loadSettings();
     expect(getSetting('pinnedTabs')).toContain('tickets');
     expect(getSetting('pinnedTabsBackfilled')).toEqual(
-      expect.arrayContaining(['workspace', 'errorlog', 'files', 'cost', 'tickets'])
+      expect.arrayContaining(['workspace', 'errorlog', 'files', 'cost', 'tickets', 'notes'])
     );
 
     // The user unpins it, and the whole state is what gets saved.
@@ -229,7 +246,7 @@ describe('loadSettings', () => {
     window.electron_nodeModules.fs.promises.readFile.mockResolvedValue(
       JSON.stringify({
         pinnedTabs: ['claude', 'dashboard', 'git'],
-        pinnedTabsBackfilled: ['workspace', 'errorlog', 'files', 'cost'],
+        pinnedTabsBackfilled: ['workspace', 'errorlog', 'files', 'cost', 'notes'],
       })
     );
 
@@ -247,7 +264,7 @@ describe('loadSettings', () => {
     await loadSettings();
 
     const pinned = getSetting('pinnedTabs');
-    for (const id of ['workspace', 'errorlog', 'files', 'cost', 'tickets']) {
+    for (const id of ['workspace', 'errorlog', 'files', 'cost', 'tickets', 'notes']) {
       expect(pinned).toContain(id);
       expect(getSetting('pinnedTabsBackfilled')).toContain(id);
     }

@@ -5886,6 +5886,88 @@
     "needProjectTitle": "Tidak ada proyek",
     "needProject": "Tambahkan proyek terlebih dahulu untuk mengutip catatan dalam percakapan."
   },
+  "notes": {
+    "tabTitle": "Catatan",
+    "tooltip": "Catatan Anda: cari, baca, dan ikuti tautan di vault",
+    "title": "Catatan",
+    "retry": "Coba lagi",
+    "statusFailed": "Catatan Anda tidak dapat dibaca",
+    "connect": {
+      "title": "Hubungkan catatan Anda",
+      "purpose": "Arahkan layar ini ke folder catatan Markdown, misalnya vault Obsidian. Anda dapat mencari dan membacanya di sini, mengutipnya dalam chat dengan @vault, dan membiarkan Claude mencari informasi di dalamnya. Catatan tetap berupa file di foldernya, dan Obsidian tidak wajib.",
+      "choose": "Pilih folder",
+      "known": "Vault yang ditemukan di Obsidian",
+      "failed": "Folder ini tidak dapat dihubungkan",
+      "failedHint": "Pilih folder yang berisi catatan Anda. Seluruh drive, folder pribadi Anda, serta folder milik Claude dan aplikasi ini ditolak.",
+      "lostSetting": "Pengaturan lokasi catatan Anda tidak dapat dibaca. Pilih lagi foldernya: catatan Anda sendiri tidak diubah."
+    },
+    "missing": {
+      "title": "Folder “{name}” tidak ditemukan",
+      "text": "Saat ini tidak ada apa pun di {path}. Jika berada di drive eksternal atau jaringan, sambungkan lalu periksa lagi. Aplikasi tidak menghapus apa pun.",
+      "retry": "Periksa lagi",
+      "other": "Pilih folder lain"
+    },
+    "search": {
+      "placeholder": "Cari catatan, atau #tag",
+      "inside": "Cari juga di dalam isi catatan",
+      "none": "Tidak ada catatan yang cocok dengan “{query}”",
+      "empty": "Belum ada catatan di folder ini",
+      "emptyHint": "Tidak ada file Markdown di {path}. Jika berada di drive lain, pastikan drive itu tersambung.",
+      "failed": "Pencarian tidak berhasil",
+      "capped": "Hanya {count} pertama yang ditampilkan. Gunakan pencarian untuk menemukan yang lain.",
+      "partial": "Catatan terlalu banyak untuk dibaca sekaligus. Tambahkan kata untuk mempersempit pencarian.",
+      "truncated": "Folder ini sangat besar: hanya {count} catatan yang dicari."
+    },
+    "actions": {
+      "create": "Catatan baru",
+      "daily": "Tambahkan ke catatan hari ini",
+      "refresh": "Baca ulang folder",
+      "reveal": "Tampilkan folder",
+      "disconnect": "Putuskan vault ini",
+      "obsidian": "Buka di Obsidian",
+      "back": "Catatan sebelumnya"
+    },
+    "note": {
+      "pick": "Pilih catatan untuk membacanya di sini.",
+      "gone": "“{name}” tidak dapat dibuka. Mungkin sudah diganti nama, dipindahkan, atau dihapus.",
+      "tooLarge": "Catatan ini terlalu besar untuk ditampilkan di sini.",
+      "linksTo": "Menautkan ke",
+      "linkedFrom": "Ditautkan dari",
+      "notCreated": "Belum ada catatan dengan nama ini",
+      "attachment": "Gambar dan file lain di vault tidak ditampilkan di sini"
+    },
+    "create": {
+      "title": "Catatan baru",
+      "name": "Judul",
+      "folder": "Folder",
+      "folderHint": "Kosong: tempat vault Anda menyimpan catatan baru",
+      "text": "Teks",
+      "submit": "Buat catatan",
+      "failed": "Catatan tidak dapat dibuat",
+      "missing": "Belum ada catatan bernama “{name}”",
+      "createIt": "Buat sekarang"
+    },
+    "daily": {
+      "title": "Tambahkan ke catatan hari ini",
+      "hint": "Teks Anda ditambahkan di bawah judul “{heading}” pada catatan harian hari ini. Isi yang sudah ada tidak diubah.",
+      "text": "Teks",
+      "submit": "Tambahkan",
+      "failed": "Tidak ada yang dapat ditambahkan ke catatan hari ini"
+    },
+    "disconnect": {
+      "title": "Putuskan “{name}”?",
+      "text": "Catatan Anda tetap di foldernya. Aplikasi melupakan lokasinya, dan Claude tidak dapat lagi mencari di dalamnya.",
+      "confirm": "Putuskan"
+    },
+    "access": {
+      "read": "Izinkan Claude membaca catatan saya",
+      "readHint": "Claude dapat mencari dan membuka catatan Anda saat Anda menyebutnya dalam percakapan.",
+      "write": "Izinkan Claude menambah ke catatan saya",
+      "writeHint": "Claude dapat menambah ke catatan hari ini dan membuat catatan baru. Claude tidak pernah mengubah atau menghapus tulisan Anda.",
+      "writeNeedsRead": "Claude harus bisa membaca catatan Anda terlebih dahulu.",
+      "failed": "Pilihan ini tidak dapat disimpan"
+    }
+  },
   "companion": {
     "promptTitle": "Mau teman kecil?",
     "promptIntro": "Claude piksel bisa tinggal di bagian bawah jendela: ia bereaksi pada sesimu, memberi tahu saat salah satunya butuh kamu, dan kamu bisa mengelus, melempar, atau bernapas bersamanya.",

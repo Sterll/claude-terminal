@@ -117,8 +117,8 @@ const defaultSettings = {
   alwaysAllowBypassesSession: false,
   // Every tab is pinned by default: the grouped sidebar fits without overflow,
   // so the More menu is now opt-in rather than the default state.
-  pinnedTabs: ['claude', 'dashboard', 'files', 'git', 'tickets', 'session-replay', 'tasks', 'control-tower', 'workspace', 'memory', 'timetracking', 'cost', 'database', 'skills', 'agents', 'plugins', 'mcp', 'workflows', 'errorlog', 'connectivity'],
-  pinnedTabsBackfilled: ['workspace', 'errorlog', 'files', 'cost', 'tickets'], // Tabs already offered to pinnedTabs by _migrateSettings, never re-added after an unpin
+  pinnedTabs: ['claude', 'dashboard', 'files', 'git', 'tickets', 'session-replay', 'tasks', 'control-tower', 'workspace', 'notes', 'memory', 'timetracking', 'cost', 'database', 'skills', 'agents', 'plugins', 'mcp', 'workflows', 'errorlog', 'connectivity'],
+  pinnedTabsBackfilled: ['workspace', 'errorlog', 'files', 'cost', 'tickets', 'notes'], // Tabs already offered to pinnedTabs by _migrateSettings, never re-added after an unpin
   // Last filters of the Tickets screen (connection, status, people, grouping...). Never a key.
   ticketsView: null,
   activeTab: 'claude', // Last active sidebar tab (restored on restart)
@@ -234,6 +234,7 @@ const PINNED_TAB_BACKFILLS = [
   { id: 'files', after: 'dashboard' },     // the Project group
   { id: 'cost', after: 'timetracking' },   // the All projects group
   { id: 'tickets', after: 'git' },
+  { id: 'notes', after: 'workspace' },
 ];
 
 /**
@@ -296,6 +297,10 @@ function _migrateSettings(saved) {
   if (Array.isArray(saved.tabsOrder) && saved.tabsOrder.length && !saved.tabsOrder.includes('tickets')) {
     const after = saved.tabsOrder.indexOf('git');
     saved.tabsOrder.splice(after === -1 ? saved.tabsOrder.length : after + 1, 0, 'tickets');
+  }
+  if (Array.isArray(saved.tabsOrder) && saved.tabsOrder.length && !saved.tabsOrder.includes('notes')) {
+    const after = saved.tabsOrder.indexOf('workspace');
+    saved.tabsOrder.splice(after === -1 ? saved.tabsOrder.length : after + 1, 0, 'notes');
   }
 
   // The centred 880px column was the default until full width replaced it,

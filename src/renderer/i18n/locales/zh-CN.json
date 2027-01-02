@@ -5886,6 +5886,88 @@
     "needProjectTitle": "没有项目",
     "needProject": "请先添加一个项目，才能在对话中引用笔记。"
   },
+  "notes": {
+    "tabTitle": "笔记",
+    "tooltip": "您的笔记：搜索、阅读并跟随笔记库中的链接",
+    "title": "笔记",
+    "retry": "重试",
+    "statusFailed": "无法读取您的笔记",
+    "connect": {
+      "title": "连接您的笔记",
+      "purpose": "选择一个存放 Markdown 笔记的文件夹，例如 Obsidian 笔记库。您可以在这里搜索和阅读笔记，在对话中用 @vault 引用，也可以让 Claude 从中查找信息。笔记仍是原文件夹中的文件，也不需要安装 Obsidian。",
+      "choose": "选择文件夹",
+      "known": "在 Obsidian 中找到的笔记库",
+      "failed": "无法连接此文件夹",
+      "failedHint": "请选择存放笔记的文件夹。整个磁盘、您的主文件夹以及 Claude 和本应用的文件夹不可用。",
+      "lostSetting": "无法读取笔记位置的设置。请重新选择文件夹：笔记本身没有被改动。"
+    },
+    "missing": {
+      "title": "找不到“{name}”的文件夹",
+      "text": "{path} 目前没有任何内容。如果它在外接或网络磁盘上，请连接后重新检查。应用没有删除任何东西。",
+      "retry": "重新检查",
+      "other": "选择其他文件夹"
+    },
+    "search": {
+      "placeholder": "搜索笔记或 #标签",
+      "inside": "同时搜索笔记正文",
+      "none": "没有与“{query}”匹配的笔记",
+      "empty": "此文件夹中还没有笔记",
+      "emptyHint": "在 {path} 中没有找到 Markdown 文件。如果它在其他磁盘上，请检查该磁盘是否已连接。",
+      "failed": "搜索失败",
+      "capped": "仅显示前 {count} 条。请搜索以查找其他笔记。",
+      "partial": "笔记太多，无法一次全部读取。请再加一个词来缩小范围。",
+      "truncated": "此文件夹非常大：仅搜索其中 {count} 条笔记。"
+    },
+    "actions": {
+      "create": "新建笔记",
+      "daily": "添加到今天的笔记",
+      "refresh": "重新读取文件夹",
+      "reveal": "打开文件夹",
+      "disconnect": "断开此笔记库",
+      "obsidian": "在 Obsidian 中打开",
+      "back": "上一篇笔记"
+    },
+    "note": {
+      "pick": "选择一篇笔记即可在此阅读。",
+      "gone": "无法打开“{name}”。它可能已被重命名、移动或删除。",
+      "tooLarge": "此笔记太大，无法在此显示。",
+      "linksTo": "链接到",
+      "linkedFrom": "被以下笔记引用",
+      "notCreated": "还没有使用此名称的笔记",
+      "attachment": "笔记库中的图片和其他文件不在此显示"
+    },
+    "create": {
+      "title": "新建笔记",
+      "name": "标题",
+      "folder": "文件夹",
+      "folderHint": "留空则使用笔记库存放新笔记的位置",
+      "text": "正文",
+      "submit": "创建笔记",
+      "failed": "无法创建笔记",
+      "missing": "还没有名为“{name}”的笔记",
+      "createIt": "创建"
+    },
+    "daily": {
+      "title": "添加到今天的笔记",
+      "hint": "您的文字会添加到今天每日笔记的“{heading}”标题下。已有内容不会改动。",
+      "text": "正文",
+      "submit": "添加",
+      "failed": "无法添加到今天的笔记"
+    },
+    "disconnect": {
+      "title": "断开“{name}”？",
+      "text": "您的笔记会保留在原文件夹中。应用将不再记住它们的位置，Claude 也无法再查阅。",
+      "confirm": "断开"
+    },
+    "access": {
+      "read": "允许 Claude 读取我的笔记",
+      "readHint": "当您在对话中提到笔记时，Claude 可以搜索并打开它们。",
+      "write": "允许 Claude 向我的笔记添加内容",
+      "writeHint": "Claude 可以补充今天的笔记并新建笔记，绝不会修改或删除您写的内容。",
+      "writeNeedsRead": "需要先允许 Claude 读取您的笔记。",
+      "failed": "无法保存此选项"
+    }
+  },
   "companion": {
     "promptTitle": "要一个小伙伴吗？",
     "promptIntro": "一个像素风的 Claude 可以住在窗口底部：它会对你的会话做出反应，在某个会话需要你时提醒你，你还可以摸摸它、把它扔出去或和它一起呼吸。",

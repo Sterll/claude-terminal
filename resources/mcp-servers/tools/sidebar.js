@@ -48,7 +48,7 @@ const ALL_TABS = [
   'agents', 'workflows', 'tasks', 'control-tower', 'dashboard', 'timetracking', 'cost',
   // 'artifacts' is omitted on purpose: its sidebar button is hidden, so there is
   // nothing to navigate to. TAB_LABELS keeps its entry for when it comes back.
-  'session-replay', 'memory', 'workspace', 'errorlog', 'connectivity',
+  'session-replay', 'memory', 'workspace', 'notes', 'errorlog', 'connectivity',
 ];
 
 const TAB_LABELS = {
@@ -69,6 +69,7 @@ const TAB_LABELS = {
   'session-replay': 'Session replay',
   memory: 'Memory editor (MEMORY.md)',
   workspace: 'Workspace knowledge base',
+  notes: 'Notes vault (Obsidian-compatible)',
   artifacts: 'Artifact library (HTML, SVG, diagrams, code)',
   errorlog: 'Error log',
   connectivity: 'Devices (account, sync, phones)',

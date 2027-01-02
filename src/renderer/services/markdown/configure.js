@@ -73,7 +73,8 @@ const PURIFY_CONFIG = {
     'x1', 'y1', 'x2', 'y2', 'rx', 'ry', 'points',
     'transform', 'opacity', 'id', 'clip-path', 'marker-end', 'marker-start',
     'font-size', 'font-family', 'font-weight', 'text-anchor', 'dominant-baseline',
-    'type', 'placeholder', 'value',
+    // `checked` is what tells a done task from one to do in a `- [x]` list.
+    'type', 'placeholder', 'value', 'checked',
   ],
   ALLOW_DATA_ATTR: true,
   ADD_ATTR: ['target'],

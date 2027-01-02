@@ -5886,6 +5886,88 @@
     "needProjectTitle": "Aucun projet",
     "needProject": "Ajoutez d'abord un projet pour citer une note dans une conversation."
   },
+  "notes": {
+    "tabTitle": "Notes",
+    "tooltip": "Vos notes : rechercher, lire et suivre les liens de votre coffre",
+    "title": "Notes",
+    "retry": "Réessayer",
+    "statusFailed": "Vos notes n'ont pas pu être lues",
+    "connect": {
+      "title": "Connectez vos notes",
+      "purpose": "Indiquez un dossier de notes Markdown, par exemple un coffre Obsidian. Vous pourrez les chercher et les lire ici, en citer une dans un chat avec @vault, et laisser Claude y retrouver une information. Vos notes restent des fichiers dans leur dossier, et Obsidian n'est pas obligatoire.",
+      "choose": "Choisir un dossier",
+      "known": "Coffres trouvés dans Obsidian",
+      "failed": "Ce dossier n'a pas pu être connecté",
+      "failedHint": "Choisissez le dossier qui contient vos notes. Un disque entier, votre dossier personnel et les dossiers de Claude et de cette application sont refusés.",
+      "lostSetting": "Le réglage qui indique où sont vos notes est illisible. Choisissez à nouveau le dossier : les notes elles-mêmes n'ont pas été touchées."
+    },
+    "missing": {
+      "title": "Le dossier de « {name} » est introuvable",
+      "text": "Il n'y a rien à l'emplacement {path} pour le moment. S'il se trouve sur un disque externe ou réseau, branchez-le puis vérifiez à nouveau. L'application n'a rien supprimé.",
+      "retry": "Vérifier à nouveau",
+      "other": "Choisir un autre dossier"
+    },
+    "search": {
+      "placeholder": "Chercher une note, ou un #tag",
+      "inside": "Chercher aussi dans le texte des notes",
+      "none": "Aucune note ne correspond à « {query} »",
+      "empty": "Aucune note dans ce dossier pour l'instant",
+      "emptyHint": "Aucun fichier Markdown trouvé dans {path}. S'il est sur un autre disque, vérifiez que celui-ci est branché.",
+      "failed": "La recherche n'a pas abouti",
+      "capped": "Seules les {count} premières sont affichées. Lancez une recherche pour trouver les autres.",
+      "partial": "Il y a trop de notes pour toutes les lire d'un coup. Ajoutez un mot pour préciser la recherche.",
+      "truncated": "Ce dossier est très volumineux : la recherche porte sur {count} notes seulement."
+    },
+    "actions": {
+      "create": "Nouvelle note",
+      "daily": "Ajouter à la note du jour",
+      "refresh": "Relire le dossier",
+      "reveal": "Afficher le dossier",
+      "disconnect": "Déconnecter ce coffre",
+      "obsidian": "Ouvrir dans Obsidian",
+      "back": "Note précédente"
+    },
+    "note": {
+      "pick": "Choisissez une note pour la lire ici.",
+      "gone": "« {name} » n'a pas pu être ouverte. Elle a peut-être été renommée, déplacée ou supprimée.",
+      "tooLarge": "Cette note est trop volumineuse pour être affichée ici.",
+      "linksTo": "Liens vers",
+      "linkedFrom": "Citée dans",
+      "notCreated": "Aucune note ne porte encore ce nom",
+      "attachment": "Les images et autres fichiers du coffre ne sont pas affichés ici"
+    },
+    "create": {
+      "title": "Nouvelle note",
+      "name": "Titre",
+      "folder": "Dossier",
+      "folderHint": "Vide : là où votre coffre range les nouvelles notes",
+      "text": "Texte",
+      "submit": "Créer la note",
+      "failed": "La note n'a pas pu être créée",
+      "missing": "Aucune note ne s'appelle encore « {name} »",
+      "createIt": "La créer"
+    },
+    "daily": {
+      "title": "Ajouter à la note du jour",
+      "hint": "Votre texte est ajouté sous le titre « {heading} » de la note du jour. Ce qui s'y trouve déjà n'est pas modifié.",
+      "text": "Texte",
+      "submit": "Ajouter",
+      "failed": "Rien n'a pu être ajouté à la note du jour"
+    },
+    "disconnect": {
+      "title": "Déconnecter « {name} » ?",
+      "text": "Vos notes restent dans leur dossier. L'application oublie où elles se trouvent, et Claude ne peut plus les consulter.",
+      "confirm": "Déconnecter"
+    },
+    "access": {
+      "read": "Laisser Claude lire mes notes",
+      "readHint": "Claude peut chercher et ouvrir vos notes quand vous y faites référence dans une conversation.",
+      "write": "Laisser Claude ajouter à mes notes",
+      "writeHint": "Claude peut compléter la note du jour et créer de nouvelles notes. Il ne modifie ni ne supprime jamais ce que vous avez écrit.",
+      "writeNeedsRead": "Claude doit d'abord pouvoir lire vos notes.",
+      "failed": "Ce choix n'a pas pu être enregistré"
+    }
+  },
   "companion": {
     "promptTitle": "Un petit compagnon ?",
     "promptIntro": "Un Claude en pixel art peut vivre en bas de la fenêtre : il réagit à tes sessions, te prévient quand l'une d'elles a besoin de toi, et tu peux le caresser, le lancer ou respirer avec lui.",
