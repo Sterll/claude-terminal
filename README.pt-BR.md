@@ -189,6 +189,12 @@ npm install
 - **Gaveta de tarefas em segundo plano**: uma gaveta recolhível, restrita à sessão atual, mostra o que o Claude está executando em segundo plano, para você continuar conversando enquanto ele termina
 - **Biblioteca de artefatos e aba Documentos**: arquivos e trechos gerados pelo Claude são salvos em uma biblioteca de artefatos reutilizável e também aparecem em uma aba Documentos por conversa para acesso rápido, com um painel Artefatos dedicado listando tudo o que foi publicado para o projeto
 - **Busca na conversa**: pressione Ctrl+F para buscar na transcrição da conversa atual
+- **Busca em todas as conversas**: Ctrl+Shift+F encontra o que foi dito em qualquer conversa deste computador, em todos os projetos, e a abre no trecho
+- **Revisar as alterações**: clique no número de uma linha na aba Alterações para comentá-la e envie toda a revisão ao Claude em uma única mensagem
+- **Captura de tela**: um botão no campo de mensagem congela a tela, você desenha a área e ela entra na mensagem como imagem
+- **Retomada automática**: um turno interrompido por um limite de uso ou falha de rede continua sozinho quando o limite acaba ou a API volta a responder
+- **Vou sair**: um botão na barra de título, e as sessões guardam as perguntas para depois, seguem com o resto e então perguntam tudo junto; nada é respondido por você
+- **Notas**: conecte um vault do Obsidian ou qualquer pasta de notas Markdown, pesquise e leia no aplicativo, e cite uma nota com **@vault**
 - **Fixar conversas**: mantenha sessões importantes no topo da lista
 - **Bifurcar sessões**: crie um ramo a partir de qualquer mensagem para explorar caminhos alternativos; o Claude Terminal avisa em vez de descartar se um turno na fila fosse ser perdido
 - **Sugestões de continuação**: chips de sugestão sensíveis ao contexto aparecem depois que o Claude responde, para ajudar a guiar a conversa
@@ -598,6 +604,7 @@ para a ABI do Electron (`npm run postinstall`).
 | `Ctrl+Shift+T` | Novo terminal no projeto atual (global) |
 | `Ctrl+Shift+W` | Novo worktree (global) |
 | `Ctrl+Shift+E` | Painel de sessões |
+| `Ctrl+Shift+F` | Buscar em todas as conversas anteriores |
 | `Ctrl+T` | Criar terminal |
 | `Ctrl+W` | Fechar terminal |
 | `Ctrl+N` | Novo projeto |

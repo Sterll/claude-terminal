@@ -188,6 +188,12 @@ npm install
 - **Laci tugas latar belakang**: laci lipat khusus sesi berjalan yang menampilkan pekerjaan Claude di latar belakang, agar Anda bisa terus mengobrol
 - **Pustaka artefak dan tab Dokumen**: berkas dan cuplikan yang dihasilkan Claude disimpan ke pustaka artefak yang bisa dipakai ulang, dan juga muncul di tab Dokumen per percakapan, dengan panel Artefak khusus yang mendaftar semua yang dipublikasikan untuk proyek itu
 - **Pencarian percakapan**: tekan Ctrl+F untuk mencari di transkrip yang sedang berjalan
+- **Pencarian di semua percakapan**: Ctrl+Shift+F menemukan apa yang dikatakan di percakapan mana pun di komputer ini, di semua proyek, lalu membukanya tepat di bagian itu
+- **Tinjau perubahan**: klik nomor baris di tab Perubahan untuk mengomentarinya, lalu kirim seluruh tinjauan ke Claude dalam satu pesan
+- **Tangkapan layar**: satu tombol di kolom pesan membekukan layar, Anda menggambar areanya, dan hasilnya masuk ke pesan sebagai gambar
+- **Lanjut otomatis**: giliran yang terputus oleh batas penggunaan atau gangguan jaringan berlanjut sendiri setelah batasnya berakhir atau API menjawab lagi
+- **Saya pergi**: satu sakelar di bilah judul, dan sesi menyimpan pertanyaannya untuk nanti, melanjutkan yang lain, lalu menanyakan semuanya sekaligus; tidak ada yang dijawab atas nama Anda
+- **Catatan**: hubungkan vault Obsidian atau folder catatan Markdown apa pun, cari dan baca di aplikasi, dan kutip catatan dengan **@vault**
 - **Sematkan percakapan**: jaga sesi penting tetap di atas daftar
 - **Fork sesi**: bercabang dari pesan mana pun untuk menjajaki jalur lain; Claude Terminal memberi peringatan alih-alih membuang giliran yang masih mengantre
 - **Saran lanjutan**: cip saran sesuai konteks muncul setelah Claude menjawab, untuk memandu percakapan
@@ -597,6 +603,7 @@ native yang dibangun untuk ABI Electron (`npm run postinstall`).
 | `Ctrl+Shift+T` | Terminal baru di proyek saat ini (global) |
 | `Ctrl+Shift+W` | Worktree baru (global) |
 | `Ctrl+Shift+E` | Panel sesi |
+| `Ctrl+Shift+F` | Cari di semua percakapan sebelumnya |
 | `Ctrl+T` | Buat terminal |
 | `Ctrl+W` | Tutup terminal |
 | `Ctrl+N` | Proyek baru |

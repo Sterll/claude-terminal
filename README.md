@@ -193,6 +193,12 @@ npm install
 - **Background tasks drawer**: a collapsible drawer scoped to the current session shows work Claude is running in the background, so you can keep chatting while it finishes
 - **Artifacts library & Documents tab**: files and snippets Claude generates are saved to a reusable artifact library and also surface in a per-conversation Documents tab for quick access, with a dedicated Artifacts panel listing everything published for the project
 - **Conversation search**: press Ctrl+F to search across the current conversation transcript
+- **Search every past conversation**: Ctrl+Shift+F finds what was said in any conversation on this computer, in every project, and opens it on the passage
+- **Review the changes**: click a line number in the Changes tab to comment on it, then send the whole review to Claude as one message
+- **Screen capture**: a button in the composer freezes the screen, you draw the region, and it lands in your message as an image
+- **Automatic resume**: a turn cut off by a usage limit or a network failure picks up on its own once the limit lifts or the API answers again
+- **Stepping away**: one switch in the title bar, and sessions keep their questions for later, carry on with the rest, then ask everything together; nothing is ever answered for you
+- **Notes**: connect an Obsidian vault or any folder of Markdown notes, search and read it in the app, and cite a note with **@vault**
 - **Pin conversations**: keep important sessions at the top of the list
 - **Fork sessions**: branch from any message to explore alternative paths; Claude Terminal warns instead of discarding if a queued turn would be lost
 - **Follow-up suggestions**: context-aware suggestion chips appear after Claude responds to help guide the conversation
@@ -204,7 +210,7 @@ npm install
 - Interrupt streaming mid-turn, auto-generated tab names via haiku model
 - Compacting indicator shown during conversation compaction so you know when context is being compressed
 - **Git tab**: each session lists the pull requests it worked on, grouped by what needs you, with their CI status as a dot on the tab and Fix it / Resolve / Update / Address review buttons that draft the prompt
-- **Tickets**: connect Linear with a personal API key (Settings > Tickets), browse the workspace as a list or a board, start a session from a ticket, link tickets to a session and mention one with **@tickets**; a ticket Claude creates is linked to its session, the others it touches are only suggested, you confirm
+- **Tickets**: connect Linear or GitHub Issues with a personal API key, or GitHub with the account already connected (Settings > Tickets), browse the workspace as a list or a board, start a session from a ticket, link tickets to a session and mention one with **@tickets**; a ticket Claude creates is linked to its session, the others it touches are only suggested, you confirm
 
 ### Terminals
 - Multiple Claude Code terminals per project with tabbed interface
@@ -618,6 +624,7 @@ Electron's ABI (`npm run postinstall`).
 | `Ctrl+Shift+T` | New terminal in current project (global) |
 | `Ctrl+Shift+W` | New worktree (global) |
 | `Ctrl+Shift+E` | Sessions panel |
+| `Ctrl+Shift+F` | Search every past conversation |
 | `Ctrl+T` | Create terminal |
 | `Ctrl+W` | Close terminal |
 | `Ctrl+N` | New project |

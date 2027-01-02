@@ -188,6 +188,12 @@ npm install
 - **Tiroir des tâches de fond** : un tiroir repliable, propre à la session courante, montre ce que Claude exécute en arrière-plan pour que vous puissiez continuer à discuter
 - **Bibliothèque d'artefacts et onglet Documents** : les fichiers et extraits générés par Claude sont enregistrés dans une bibliothèque réutilisable et apparaissent aussi dans un onglet Documents propre à la conversation, avec un panneau Artefacts dédié listant tout ce qui est publié pour le projet
 - **Recherche dans la conversation** : Ctrl+F pour chercher dans la transcription en cours
+- **Recherche dans toutes les conversations** : Ctrl+Shift+F retrouve ce qui a été dit dans n'importe quelle conversation de cet ordinateur, tous projets confondus, et l'ouvre sur le passage
+- **Relire les changements** : cliquez sur un numéro de ligne dans l'onglet Changements pour le commenter, puis envoyez toute la relecture à Claude en un seul message
+- **Capture d'écran** : un bouton du champ de saisie fige l'écran, vous tracez la zone, et elle arrive en image dans votre message
+- **Reprise automatique** : un tour coupé par une limite d'usage ou une panne réseau reprend tout seul dès que la limite est levée ou que l'API répond
+- **Je m'absente** : un interrupteur dans la barre de titre, et les sessions gardent leurs questions pour plus tard, avancent sur le reste, puis posent tout ensemble ; rien n'est jamais répondu à votre place
+- **Notes** : connectez un vault Obsidian ou n'importe quel dossier de notes Markdown, cherchez et lisez-le dans l'application, et citez une note avec **@vault**
 - **Épingler des conversations** : garder les sessions importantes en haut de la liste
 - **Forker une session** : repartir de n'importe quel message pour explorer une autre piste ; Claude Terminal prévient au lieu de jeter un tour en file d'attente
 - **Suggestions de suite** : des puces de suggestion contextuelles apparaissent après la réponse de Claude pour guider la conversation
@@ -597,6 +603,7 @@ compilés pour l'ABI d'Electron (`npm run postinstall`).
 | `Ctrl+Shift+T` | Nouveau terminal dans le projet courant (global) |
 | `Ctrl+Shift+W` | Nouveau worktree (global) |
 | `Ctrl+Shift+E` | Panneau des sessions |
+| `Ctrl+Shift+F` | Chercher dans toutes les conversations passées |
 | `Ctrl+T` | Créer un terminal |
 | `Ctrl+W` | Fermer le terminal |
 | `Ctrl+N` | Nouveau projet |
