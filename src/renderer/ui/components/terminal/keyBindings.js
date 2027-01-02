@@ -63,12 +63,23 @@ const SPLIT_SHORTCUTS = {
  */
 const NEXT_WAITING_SHORTCUT = 'Ctrl+Shift+J';
 
+/**
+ * The search across every conversation (ui/components/ConversationSearch.js).
+ * With Shift, since Ctrl+F is the find bar of the conversation on screen.
+ */
+const CONVERSATION_SEARCH_SHORTCUT = 'Ctrl+Shift+F';
+
 /** Every rebindable app shortcut a terminal has to step aside for, and its default. */
-const PASSTHROUGH_SHORTCUTS = { ...SPLIT_SHORTCUTS, nextWaiting: NEXT_WAITING_SHORTCUT };
+const PASSTHROUGH_SHORTCUTS = {
+  ...SPLIT_SHORTCUTS,
+  nextWaiting: NEXT_WAITING_SHORTCUT,
+  searchConversations: CONVERSATION_SEARCH_SHORTCUT,
+};
 
 /**
  * Whether a key event is one of the app shortcuts a terminal lets through
- * (the split ones, the next waiting session), as currently bound.
+ * (the split ones, the next waiting session, the search across
+ * conversations), as currently bound.
  * @param {KeyboardEvent} e
  * @param {Object} [customShortcuts] - the `shortcuts` setting
  */
@@ -82,4 +93,4 @@ function isAppShortcut(e, customShortcuts) {
   });
 }
 
-module.exports = { normalizeStoredKey, eventToNormalizedKey, SPLIT_SHORTCUTS, NEXT_WAITING_SHORTCUT, isAppShortcut };
+module.exports = { normalizeStoredKey, eventToNormalizedKey, SPLIT_SHORTCUTS, NEXT_WAITING_SHORTCUT, CONVERSATION_SEARCH_SHORTCUT, isAppShortcut };

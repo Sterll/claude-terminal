@@ -6111,6 +6111,32 @@
       "purpose": "Jelajahi file proyek, pratinjau isinya, dan lihat persis apa yang diubah setiap sesi Claude, berdampingan dengan kodenya."
     }
   },
+  "conversationSearch": {
+    "title": "Cari di semua percakapan",
+    "placeholder": "Cari apa yang pernah dikatakan di percakapan mana pun",
+    "link": "Cari di dalam percakapan",
+    "intro": "Temukan di mana sesuatu pernah dikatakan, di proyek mana pun.",
+    "hint": "Semua kata harus ada dalam pesan yang sama. Tulis frasa persis di antara \"tanda kutip\".",
+    "allProjects": "Semua proyek",
+    "anyTime": "Kapan saja",
+    "lastDays": "{count} hari terakhir",
+    "searching": "Mencari...",
+    "indexing": "Membaca percakapan Anda: {percent}%. Sebagian hasil mungkin belum muncul.",
+    "summary": "Percakapan: {conversations} · Pesan: {messages}",
+    "firstShown": "Hanya {count} percakapan pertama yang ditampilkan. Tambahkan kata untuk mempersempit pencarian.",
+    "matches": "Pesan yang cocok: {count}",
+    "noResults": "Tidak ada percakapan yang memuat \"{query}\"",
+    "failed": "Pencarian tidak merespons. Coba lagi sebentar lagi.",
+    "you": "Anda",
+    "session": "Sesi",
+    "archived": "Diarsipkan",
+    "remote": "Pencarian ini membaca percakapan yang tersimpan di komputer ini. Percakapan proyek jarak jauh ada di host-nya.",
+    "notProject": "Percakapan ini berlangsung di {folder}, yang bukan salah satu proyek Anda.",
+    "addAndOpen": "Tambahkan proyek dan buka",
+    "folderGone": "Percakapan ini berlangsung di {folder}. Folder itu sudah tidak ada, jadi percakapan tidak dapat dilanjutkan.",
+    "loading": "Memuat...",
+    "notLoaded": "Lebih ke atas"
+  },
   "projectImport": {
     "title": "Lanjutkan proyek Claude Code Anda",
     "introOne": "Anda sudah pernah memakai Claude di 1 folder pada mesin ini. Tambahkan ke proyek Anda?",

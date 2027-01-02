@@ -29,7 +29,7 @@ beforeAll(() => {
 
 afterAll(() => restoreOffsetParent());
 
-function mount(transcriptHtml) {
+function mount(transcriptHtml, { getHistory, onJump } = {}) {
   const chatView = document.createElement('div');
   chatView.className = 'chat-view';
   chatView.innerHTML = `
@@ -59,6 +59,8 @@ function mount(transcriptHtml) {
     tabbarEl: chatView.querySelector('.chat-tabbar'),
     getInputEl: () => chatView.querySelector('.chat-input'),
     getPruner: () => pruner,
+    getHistory,
+    onJump,
   });
 
   return {
@@ -253,5 +255,140 @@ describe('transcript search', () => {
     expect(() => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true }));
     }).not.toThrow();
+  });
+});
+
+// Where a result of the search across conversations lands: the same bar, on
+// words in any order and whatever their accents, and on the message picked.
+describe('a passage found by the search across conversations', () => {
+  const msg = (text, attrs = '') => `<div class="chat-msg" ${attrs}><div class="chat-msg-content">${text}</div></div>`;
+  const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+
+  /** A resumed conversation: `pages` is what each request for older history brings. */
+  function history(pages) {
+    const asked = [];
+    let f = null;
+    return {
+      asked,
+      attach(fixture) { f = fixture; },
+      getHistory: () => ({
+        ready: Promise.resolve(),
+        older: async (count) => {
+          asked.push(count);
+          const html = pages.shift();
+          if (html === undefined) return false;
+          f.messagesEl.insertAdjacentHTML('afterbegin', html);
+          return true;
+        },
+      }),
+    };
+  }
+
+  test('marks each word in the messages that hold them all, and goes to the one picked', async () => {
+    const f = mount([
+      msg('the retry key', 'data-prompt-uuid="u1"'),
+      msg('a key alone'),
+      msg('Clé de <b>RETRY</b> : une key', 'data-sdk-uuids="a1 a2"'),
+    ].join(''));
+    expect(await f.search.reveal({ query: 'key retry', uuid: 'a2' })).toBe(true);
+    expect(f.bar.hidden).toBe(false);
+    expect(f.input.value).toBe('key retry');
+    expect(f.marks().map((m) => m.textContent)).toEqual(['retry', 'key', 'RETRY', 'key']);
+    expect(f.current().textContent).toBe('RETRY');
+    expect(f.count()).toBe('3/4');
+  });
+
+  test('accents do not count, and the text is left as it is written', async () => {
+    const f = mount(msg('Décidé : la clé', 'data-message-uuid="a1"'));
+    await f.search.reveal({ query: 'decide "la cle"', uuid: 'a1' });
+    expect(f.marks().map((m) => m.textContent)).toEqual(['Décidé', 'la clé']);
+    f.search.close();
+    expect(f.messagesEl.textContent).toBe('Décidé : la clé');
+  });
+
+  test('a message whose id is not on it is known by its own words, markdown aside', async () => {
+    const f = mount(msg('we keep the old table') + msg('then use the webhook retry twice'));
+    expect(await f.search.reveal({ query: 'webhook', uuid: 'not-drawn', near: 'use the `webhook` **retry**' })).toBe(true);
+    expect(f.current().textContent).toBe('webhook');
+  });
+
+  // It was carried back to the last message: the chat follows the tail until
+  // told otherwise, and the marks change the layout it judges a scroll by.
+  test('the chat is told before the view is moved, so it stops following the last message', async () => {
+    const order = [];
+    const scrolled = jest.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => order.push('scroll'));
+    const f = mount(msg('webhook', 'data-prompt-uuid="u1"') + msg('later'), { onJump: () => order.push('jump') });
+    await f.search.reveal({ query: 'webhook', uuid: 'u1' });
+    expect(order).toEqual(['jump', 'scroll']);
+    scrolled.mockRestore();
+  });
+
+  test('further up than the first page, older pages are brought in until it is there', async () => {
+    const h = history([msg('something else'), msg('the webhook', 'data-prompt-uuid="u1"')]);
+    const f = mount(msg('webhook, the latest'), h);
+    h.attach(f);
+    expect(await f.search.reveal({ query: 'webhook', uuid: 'u1' })).toBe(true);
+    expect(h.asked).toEqual([1, 2]);
+    expect(f.current().closest('.chat-msg').dataset.promptUuid).toBe('u1');
+  });
+
+  test('further still, the bar says so rather than landing on another match', async () => {
+    const h = history([msg('a'), msg('b'), msg('c'), msg('never asked for')]);
+    const f = mount(msg('webhook, the latest'), h);
+    h.attach(f);
+    expect(await f.search.reveal({ query: 'webhook', uuid: 'u1' })).toBe(false);
+    expect(h.asked).toEqual([1, 2, 4]);
+    expect(f.count()).toBe('Further up');
+    expect(f.current()).toBeNull();
+    // The matches there are can still be gone through
+    f.chatView.querySelector('.chat-search-next').click();
+    expect(f.count()).toBe('1/1');
+  });
+
+  test('closing the bar while it is looked for leaves everything as it was', async () => {
+    let release;
+    const f = mount(msg('webhook', 'data-prompt-uuid="u1"'), { getHistory: () => ({ ready: new Promise((resolve) => { release = resolve; }), older: async () => false }) });
+    const revealed = f.search.reveal({ query: 'webhook', uuid: 'u1' });
+    f.search.close();
+    release();
+    expect(await revealed).toBe(false);
+    expect(f.marks()).toHaveLength(0);
+    expect(f.bar.hidden).toBe(true);
+  });
+
+  test('a history that never comes does not hold the bar for ever', async () => {
+    const f = mount(msg('webhook', 'data-prompt-uuid="u1"'), { getHistory: () => ({ ready: new Promise(() => {}), older: async () => false }) });
+    const revealed = f.search.reveal({ query: 'webhook', uuid: 'u1' });
+    jest.advanceTimersByTime(20000);
+    await settle();
+    expect(await revealed).toBe(true);
+  });
+
+  test('typing in the bar makes it the plain find bar again', async () => {
+    const f = mount(msg('retry key') + msg('key retry', 'data-prompt-uuid="u1"'));
+    await f.search.reveal({ query: 'key retry', uuid: 'u1' });
+    f.type('key retry');
+    expect(f.marks().map((m) => m.textContent)).toEqual(['key retry']);
+  });
+
+  test('the composer gets the focus back only when a message is being written', async () => {
+    const f = mount(msg('webhook', 'data-prompt-uuid="u1"'));
+    await f.search.reveal({ query: 'webhook', uuid: 'u1' });
+    expect(document.activeElement).toBe(f.input);
+
+    const composer = f.chatView.querySelector('.chat-input');
+    composer.value = 'half a message';
+    const revealed = f.search.reveal({ query: 'webhook', uuid: 'u1' });
+    composer.focus();
+    await revealed;
+    expect(document.activeElement).toBe(composer);
+  });
+
+  test('Ctrl+Shift+F is not this bar\'s', () => {
+    const f = mount(msg('webhook'));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', ctrlKey: true, shiftKey: true, bubbles: true }));
+    expect(f.bar.hidden).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
+    expect(f.bar.hidden).toBe(false);
   });
 });

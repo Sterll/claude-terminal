@@ -203,6 +203,12 @@ describe('app shortcuts a terminal steps aside for', () => {
   test('the split shortcuts still pass', () => {
     for (const spec of Object.values(SPLIT_SHORTCUTS)) expect(isAppShortcut(chord(spec))).toBe(true);
   });
+
+  test('the search across conversations passes too, and plain Ctrl+F stays the shell\'s', () => {
+    expect(isAppShortcut(chord('Ctrl+Shift+F'))).toBe(true);
+    expect(isAppShortcut(chord('Ctrl+F'))).toBe(false);
+    expect(isAppShortcut(chord('Ctrl+Shift+F'), { searchConversations: 'Ctrl+Alt+F' })).toBe(false);
+  });
 });
 
 describe('session cards', () => {

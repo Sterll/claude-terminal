@@ -99,6 +99,7 @@ const {
   SESSION_SVG_DEFS,
 } = require('./terminal/sessionCards');
 const sessionArchive = require('./terminal/sessionArchive');
+const conversationSearch = require('./ConversationSearch');
 const { createMdRenderer, buildMdToc } = require('./terminal/markdownViewer');
 const { snapshotLocalSessions, watchTeleportedCopy, switchToChatWhenReady } = require('./terminal/teleportLink');
 const { getBuiltinSystemPrompt } = require('../../services/BuiltinSystemPrompts');
@@ -4863,6 +4864,7 @@ class TerminalManager extends BaseComponent {
               <svg class="sessions-search-icon" width="13" height="13"><use href="#s-search"/></svg>
               <input type="text" class="sessions-search" placeholder="${t('common.search')}..." />
             </div>
+            ${conversationSearch.searchLinkHtml(project)}
             ${sessionArchive.archiveToggleHtml(archivedCount)}
             <button class="sessions-new-btn" title="${t('terminals.newConversation')}">
               <svg width="14" height="14"><use href="#s-plus"/></svg>
@@ -5007,6 +5009,7 @@ class TerminalManager extends BaseComponent {
       }
 
       const searchInput = emptyState.querySelector('.sessions-search');
+      conversationSearch.bindSearchLink(emptyState, () => searchInput?.value);
       if (searchInput) {
         let searchTimer = null;
         searchInput.addEventListener('input', () => {

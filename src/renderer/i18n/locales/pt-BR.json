@@ -6111,6 +6111,32 @@
       "purpose": "Navegue pelos arquivos de um projeto, visualize-os e veja exatamente o que cada sessão do Claude alterou, ao lado do código."
     }
   },
+  "conversationSearch": {
+    "title": "Pesquisar em todas as conversas",
+    "placeholder": "Pesquise o que foi dito em qualquer conversa",
+    "link": "Pesquisar dentro das conversas",
+    "intro": "Encontre onde algo foi dito, em qualquer projeto.",
+    "hint": "Todas as palavras precisam estar na mesma mensagem. Coloque uma frase exata entre \"aspas\".",
+    "allProjects": "Todos os projetos",
+    "anyTime": "Qualquer data",
+    "lastDays": "Últimos {count} dias",
+    "searching": "Pesquisando...",
+    "indexing": "Lendo suas conversas: {percent}%. Alguns resultados ainda podem faltar.",
+    "summary": "Conversas: {conversations} · Mensagens: {messages}",
+    "firstShown": "Apenas as primeiras {count} conversas são exibidas. Adicione uma palavra para refinar a pesquisa.",
+    "matches": "Mensagens correspondentes: {count}",
+    "noResults": "Nenhuma conversa contém \"{query}\"",
+    "failed": "A pesquisa não respondeu. Tente novamente em instantes.",
+    "you": "Você",
+    "session": "Sessão",
+    "archived": "Arquivada",
+    "remote": "Esta pesquisa lê as conversas guardadas neste computador. As de um projeto remoto ficam no host dele.",
+    "notProject": "Esta conversa aconteceu em {folder}, que não é um dos seus projetos.",
+    "addAndOpen": "Adicionar o projeto e abrir",
+    "folderGone": "Esta conversa aconteceu em {folder}. Essa pasta não existe mais, então não é possível retomá-la.",
+    "loading": "Carregando...",
+    "notLoaded": "Mais acima"
+  },
   "projectImport": {
     "title": "Retome seus projetos do Claude Code",
     "introOne": "Você já usou o Claude em 1 pasta desta máquina. Adicioná-la aos seus projetos?",

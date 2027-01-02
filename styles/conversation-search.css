@@ -1,0 +1,256 @@
+/* The search across every conversation (ui/components/ConversationSearch.js).
+   The frame, the field and the footer are the command palette's (modals.css);
+   here are its filters and its list of passages. */
+
+.cs-panel {
+  width: 780px;
+  display: flex;
+  flex-direction: column;
+  max-height: 72vh;
+  outline: none;
+}
+
+.cs-overlay {
+  padding-top: 11vh;
+}
+
+.cs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.cs-segment {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cs-chip {
+  max-width: 220px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--font-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.cs-chip:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.cs-chip.active {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.cs-chip:focus-visible,
+.cs-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.cs-chip[aria-disabled="true"],
+.cs-link[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cs-list {
+  flex: 1;
+  min-height: 180px;
+  overflow-y: auto;
+  padding-bottom: 6px;
+}
+
+.cs-group {
+  padding-top: 10px;
+}
+
+.cs-group + .cs-group {
+  margin-top: 6px;
+  border-top: 1px solid var(--border-color);
+}
+
+.cs-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 4px;
+  font-size: var(--font-sm);
+  scroll-margin-top: 10px;
+}
+
+.cs-group-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.cs-badge,
+.cs-group-count {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  font-size: var(--font-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-group-meta {
+  display: flex;
+  flex-shrink: 0;
+  gap: 10px;
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.cs-group-project {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-item {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 10px;
+  padding: 6px 16px 6px 13px;
+  border-left: 3px solid transparent;
+  cursor: pointer;
+  font-size: var(--font-sm);
+  line-height: 1.45;
+}
+
+.cs-item:hover {
+  background: var(--bg-hover);
+}
+
+.cs-item.selected {
+  background: var(--accent-dim);
+  border-left-color: var(--accent);
+}
+
+.cs-item-role {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  line-height: calc(var(--font-sm) * 1.45);
+}
+
+.cs-item-role--you {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.cs-item-text {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+
+.cs-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 36px 32px 28px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: var(--font-base);
+  overflow-wrap: anywhere;
+}
+
+.cs-empty svg {
+  width: 32px;
+  height: 32px;
+  margin-bottom: 6px;
+  color: var(--text-muted);
+}
+
+.cs-empty-hint,
+.cs-note {
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.cs-note {
+  margin: 0;
+  padding: 10px 16px 4px;
+}
+
+.cs-progress {
+  height: 2px;
+  background: var(--bg-hover);
+}
+
+.cs-progress-bar {
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s linear;
+}
+
+.cs-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-keys {
+  flex-shrink: 0;
+}
+
+/* The way in from a sessions list, beside its own search by title */
+.cs-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--font-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.cs-link:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.cs-link svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}

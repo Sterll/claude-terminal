@@ -2867,6 +2867,7 @@ ${sessionArchive.archiveButtonHtml(s, 'sm')}
 
 async function showSessionsModal(project) {
   if (!project) return;
+  const { searchLinkHtml, bindSearchLink } = require('./src/renderer/ui/components/ConversationSearch');
 
   // A remote project's transcripts live on its host and are read over the
   // channel. While the host is not connected, say where they are rather than
@@ -2979,6 +2980,7 @@ async function showSessionsModal(project) {
             <input type="text" class="sessions-search" placeholder="${t('common.search') || 'Search'}..." />
           </div>
           ${withCloud ? '' : `<span class="sessions-count">${localCount}</span>`}
+          ${searchLinkHtml(project)}
           ${sessionArchive.archiveToggleHtml(archivedCount)}
           <button class="sessions-new-btn">
             <svg width="14" height="14"><use href="#sm-plus"/></svg>
@@ -3066,6 +3068,7 @@ async function showSessionsModal(project) {
 
     // Search
     const searchInput = document.querySelector('.sessions-modal-modern .sessions-search');
+    bindSearchLink(document.querySelector('.sessions-modal-modern'), () => searchInput?.value, closeModal);
     // A cloud card is a title, a repository and a branch, all of it on screen,
     // so its text is what a search matches.
     const filterCloud = () => {
@@ -6636,6 +6639,16 @@ function openCommandPalette() {
 
 api.tray.onOpenQuickPicker(openCommandPalette);
 document.addEventListener('ct-open-palette', openCommandPalette);
+
+// The search across every conversation: its shortcut, the palette's command
+// and the link of the two sessions lists all come through this event.
+document.addEventListener('ct-search-conversations', (e) => {
+  const { projects, selectedProjectFilter } = projectsState.get();
+  require('./src/renderer/ui/components/ConversationSearch').openConversationSearch({
+    project: (selectedProjectFilter !== null && projects[selectedProjectFilter]) || null,
+    query: e.detail?.query || '',
+  });
+});
 
 // Voice dictation. The push-to-talk key is a global shortcut (unbound until
 // the user picks one) that main forwards without raising the window, so it

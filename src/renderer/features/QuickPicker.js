@@ -10,6 +10,7 @@ const registry = require('../../project-types/registry');
 // Dependency-free module: safe to require eagerly, and it owns the one matcher
 // both this palette and the Settings filter score against.
 const sourceRegistry = require('../services/MentionSourceRegistry');
+const { CONVERSATION_SEARCH_SHORTCUT } = require('../ui/components/terminal/keyBindings');
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 const ICON = {
@@ -266,6 +267,14 @@ function getBuiltinCommands() {
       // There is no "new terminal" button to click: the session + is a menu.
       // renderer.js answers this event with exactly what Ctrl+T does.
       action: () => document.dispatchEvent(new CustomEvent('ct-new-session')),
+    },
+    {
+      id: 'cmd-search-conversations',
+      label: t('conversationSearch.title'),
+      hint: require('../state/settings.state').getSetting('shortcuts')?.searchConversations || CONVERSATION_SEARCH_SHORTCUT,
+      icon: ICON.search,
+      // After the palette has closed: both are overlays that take the focus
+      action: () => setTimeout(() => document.dispatchEvent(new CustomEvent('ct-search-conversations'))),
     },
     {
       id: 'cmd-themes',

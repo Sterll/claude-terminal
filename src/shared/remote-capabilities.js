@@ -115,6 +115,11 @@ const CAPABILITIES = Object.freeze({
   // transcripts on the host, so a local figure for it would read as $0.
   costReport: row('ssh.disabled.costReport',
     "The cost report reads this machine's transcripts; a remote project's sessions are recorded on its host"),
+  // The search across conversations indexes the same local transcripts. A
+  // remote project's are on its host, gigabytes of them, and reading them over
+  // the channel to index them here is not something a search should start.
+  conversationSearch: row('conversationSearch.remote',
+    "The conversation search reads this machine's transcripts; a remote project's conversations are on its host"),
 });
 
 /**

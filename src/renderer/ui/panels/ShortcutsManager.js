@@ -13,7 +13,7 @@ const {
   normalizeKey
 } = require('../../features/KeyboardShortcuts');
 const { isUnsafeAccelerator } = require('../../../shared/global-shortcuts');
-const { SPLIT_SHORTCUTS, NEXT_WAITING_SHORTCUT } = require('../components/terminal/keyBindings');
+const { SPLIT_SHORTCUTS, NEXT_WAITING_SHORTCUT, CONVERSATION_SEARCH_SHORTCUT } = require('../components/terminal/keyBindings');
 
 const DEFAULT_SHORTCUTS = {
   openSettings: { key: 'Ctrl+,', labelKey: 'shortcuts.openSettings' },
@@ -26,7 +26,8 @@ const DEFAULT_SHORTCUTS = {
   // that binding could never match, and AZERTY needs AltGr to type a backslash.
   splitRight: { key: SPLIT_SHORTCUTS.splitRight, labelKey: 'shortcuts.splitRight' },
   splitDown: { key: SPLIT_SHORTCUTS.splitDown, labelKey: 'shortcuts.splitDown' },
-  nextWaiting: { key: NEXT_WAITING_SHORTCUT, labelKey: 'shortcuts.nextWaiting' }
+  nextWaiting: { key: NEXT_WAITING_SHORTCUT, labelKey: 'shortcuts.nextWaiting' },
+  searchConversations: { key: CONVERSATION_SEARCH_SHORTCUT, labelKey: 'conversationSearch.title' }
 };
 
 const GLOBAL_SHORTCUTS = {
@@ -511,6 +512,12 @@ class ShortcutsManager extends BasePanel {
     // Global, from a chat's composer too, and from any screen: the session it
     // opens brings the sessions screen up (TerminalManager.revealTab).
     registerShortcut(this.getShortcutKey('nextWaiting'), () => this._ctx.TerminalManager.nextWaiting(), { global: true });
+
+    // The search across every conversation, from any screen. The event rather
+    // than a callback: the palette and the sessions list open it the same way.
+    registerShortcut(this.getShortcutKey('searchConversations'), () => {
+      document.dispatchEvent(new CustomEvent('ct-search-conversations'));
+    }, { global: true });
   }
 
   destroy() {

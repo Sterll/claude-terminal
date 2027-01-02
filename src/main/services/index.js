@@ -58,6 +58,10 @@ function initializeServices(mainWindow) {
   // Whether the user is away: sessions then ask last instead of first.
   try { require('./AwayService').start(); } catch (e) { console.error('[Services] Away start failed:', e.message); }
 
+  // The search across conversations: its index catches up in a worker thread
+  // some minutes from now, so the first search does not wait for it.
+  try { require('./ConversationSearchService').scheduleBackground(); } catch (e) { console.warn('[Services] Conversation search start failed:', e.message); }
+
   // Track the CLI's own token refreshes on the machine-wide store, so the
   // account snapshot this app would restore from never falls behind a
   // refresh-token rotation. Required lazily, like the watchers below, to keep
@@ -423,6 +427,7 @@ function cleanupServices() {
   try { require('./AccountManager').cancelLogin(); } catch (_) { /* non-critical */ }
   databaseService.disconnectAll().catch(() => {});
   _stopMcpTriggerPolling();
+  try { require('./ConversationSearchService').destroy(); } catch (_) { /* non-critical */ }
   // fs.watch on the artifacts index. Required lazily (same pattern as the
   // explorer watchers below) to keep this module free of an ipc/ dependency.
   try { require('./ArtifactService').stopWatching(); } catch (_) { /* non-critical */ }

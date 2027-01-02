@@ -6111,6 +6111,32 @@
       "purpose": "Parcourez les fichiers d'un projet, prévisualisez-les et voyez exactement ce que chaque session Claude a modifié, à côté du code."
     }
   },
+  "conversationSearch": {
+    "title": "Rechercher dans toutes les conversations",
+    "placeholder": "Rechercher ce qui a été dit dans une conversation",
+    "link": "Chercher dans les conversations",
+    "intro": "Retrouvez où quelque chose a été dit, dans tous vos projets.",
+    "hint": "Tous les mots doivent être dans le même message. Mettez une expression exacte entre \"guillemets\".",
+    "allProjects": "Tous les projets",
+    "anyTime": "Toutes les dates",
+    "lastDays": "{count} derniers jours",
+    "searching": "Recherche...",
+    "indexing": "Lecture de vos conversations : {percent} %. Des résultats peuvent encore manquer.",
+    "summary": "Conversations : {conversations} · Messages : {messages}",
+    "firstShown": "Seules les {count} premières conversations sont affichées. Ajoutez un mot pour préciser la recherche.",
+    "matches": "Messages correspondants : {count}",
+    "noResults": "Aucune conversation ne contient \"{query}\"",
+    "failed": "La recherche n'a pas répondu. Réessayez dans un instant.",
+    "you": "Vous",
+    "session": "Session",
+    "archived": "Archivée",
+    "remote": "Cette recherche lit les conversations gardées sur cet ordinateur. Celles d'un projet distant sont sur son hôte.",
+    "notProject": "Cette conversation a eu lieu dans {folder}, qui n'est pas un de vos projets.",
+    "addAndOpen": "Ajouter le projet et ouvrir",
+    "folderGone": "Cette conversation a eu lieu dans {folder}. Ce dossier n'existe plus, elle ne peut donc pas être reprise.",
+    "loading": "Chargement...",
+    "notLoaded": "Plus haut"
+  },
   "projectImport": {
     "title": "Reprendre vos projets Claude Code",
     "introOne": "Vous avez déjà utilisé Claude dans 1 dossier de cette machine. L'ajouter à vos projets ?",

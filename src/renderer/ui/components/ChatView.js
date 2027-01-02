@@ -922,7 +922,11 @@ class ChatView extends BaseComponent {
     chatView, messagesEl, tabbarEl,
     getInputEl: () => inputEl,
     getPruner: () => transcriptPruner,
+    getHistory: () => historyPager,
+    onJump: () => { userHasScrolled = true; },
   });
+  // A resumed conversation's older pages, for a passage further up than the first
+  let historyPager = null;
 
   // Assigned once the scroll state exists (it needs userHasScrolled); only
   // user-triggered paths run before that, and they all guard with ?.
@@ -10877,6 +10881,18 @@ class ChatView extends BaseComponent {
     let oldestUserUuid = null;
     let historyExhausted = false;
     let loadingEarlier = false;
+    let historyDrawn;
+    const loadingDone = async () => { while (loadingEarlier && !destroyed) await new Promise(r => setTimeout(r, 40)); };
+    historyPager = {
+      ready: new Promise(resolve => { historyDrawn = resolve; }),
+      async older(pages) {
+        await loadingDone();
+        if (destroyed || historyExhausted || !historyTopEl) return false;
+        loadEarlier(pages);
+        await loadingDone();
+        return !destroyed;
+      },
+    };
 
     /** UUID of the first user prompt in a window, for the fork guard. */
     function firstUserUuid(list) {
@@ -10960,10 +10976,10 @@ class ChatView extends BaseComponent {
       loadEarlier();
     }
 
-    function loadEarlier() {
+    function loadEarlier(pages = 1) {
       loadingEarlier = true;
       setHistoryTopLoading();
-      const nextLimit = historyLimit + HISTORY_PAGE;
+      const nextLimit = historyLimit + HISTORY_PAGE * pages;
       fetchHistory(nextLimit).then(result => {
         if (destroyed) return;
         historyLimit = nextLimit;
@@ -11076,7 +11092,7 @@ class ChatView extends BaseComponent {
           // so the check below sees the real position (and only pulls another page
           // when the tail is too short to fill the viewport).
           onNearHistoryTop = maybeLoadEarlier;
-          requestAnimationFrame(() => requestAnimationFrame(maybeLoadEarlier));
+          requestAnimationFrame(() => requestAnimationFrame(() => { maybeLoadEarlier(); historyDrawn(); }));
         }
       });
     }).catch((err) => {
@@ -11237,6 +11253,7 @@ class ChatView extends BaseComponent {
           const el = document.createElement('div');
           el.className = 'chat-msg chat-msg-user history';
           el.dataset.serializable = '1';
+          if (msg.uuid) el.dataset.promptUuid = msg.uuid;
           const chips = [...(msg.mentions || [])];
           if (msg.documents) chips.push(msg.documents > 1 ? `${msg.documents} PDF` : 'PDF');
           let userHtml = chips.length
@@ -11712,6 +11729,10 @@ class ChatView extends BaseComponent {
     focus() {
       inputEl?.focus({ preventScroll: true });
       if (!userHasScrolled) scrollToBottom();
+    },
+    /** Go to a passage the search across conversations found (chat/transcriptSearch.js). */
+    revealPassage(passage) {
+      return destroyed ? Promise.resolve(false) : search.reveal(passage);
     },
     /** Dictated words for the composer (VoiceDictation). Never sends. */
     insertDictation(text) {

@@ -6111,6 +6111,32 @@
       "purpose": "Explora los archivos de un proyecto, previsualízalos y mira exactamente qué cambió cada sesión de Claude, junto al código."
     }
   },
+  "conversationSearch": {
+    "title": "Buscar en todas las conversaciones",
+    "placeholder": "Buscar lo que se dijo en cualquier conversación",
+    "link": "Buscar dentro de las conversaciones",
+    "intro": "Encuentra dónde se dijo algo, en cualquier proyecto.",
+    "hint": "Todas las palabras deben estar en el mismo mensaje. Pon una frase exacta entre \"comillas\".",
+    "allProjects": "Todos los proyectos",
+    "anyTime": "Cualquier fecha",
+    "lastDays": "Últimos {count} días",
+    "searching": "Buscando...",
+    "indexing": "Leyendo tus conversaciones: {percent} %. Aún pueden faltar resultados.",
+    "summary": "Conversaciones: {conversations} · Mensajes: {messages}",
+    "firstShown": "Solo se muestran las primeras {count} conversaciones. Añade una palabra para acotar la búsqueda.",
+    "matches": "Mensajes coincidentes: {count}",
+    "noResults": "Ninguna conversación contiene \"{query}\"",
+    "failed": "La búsqueda no respondió. Inténtalo de nuevo en un momento.",
+    "you": "Tú",
+    "session": "Sesión",
+    "archived": "Archivada",
+    "remote": "Esta búsqueda lee las conversaciones guardadas en este ordenador. Las de un proyecto remoto están en su host.",
+    "notProject": "Esta conversación tuvo lugar en {folder}, que no es uno de tus proyectos.",
+    "addAndOpen": "Añadir el proyecto y abrir",
+    "folderGone": "Esta conversación tuvo lugar en {folder}. Esa carpeta ya no existe, así que no se puede reanudar.",
+    "loading": "Cargando...",
+    "notLoaded": "Más arriba"
+  },
   "projectImport": {
     "title": "Recupera tus proyectos de Claude Code",
     "introOne": "Ya has usado Claude en 1 carpeta de este equipo. ¿Añadirla a tus proyectos?",

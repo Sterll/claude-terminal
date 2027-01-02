@@ -6111,6 +6111,32 @@
       "purpose": "浏览项目的文件并预览，还能在代码旁边看到每个 Claude 会话具体改了什么。"
     }
   },
+  "conversationSearch": {
+    "title": "搜索所有对话",
+    "placeholder": "搜索任意对话中说过的内容",
+    "link": "搜索对话内容",
+    "intro": "在所有项目中查找某句话出现在哪里。",
+    "hint": "所有词必须出现在同一条消息中。完整短语请放在\"引号\"内。",
+    "allProjects": "所有项目",
+    "anyTime": "任意时间",
+    "lastDays": "最近 {count} 天",
+    "searching": "正在搜索...",
+    "indexing": "正在读取您的对话：{percent}%。结果可能尚不完整。",
+    "summary": "对话：{conversations} · 消息：{messages}",
+    "firstShown": "仅显示前 {count} 个对话。再添加一个词可缩小范围。",
+    "matches": "匹配的消息：{count}",
+    "noResults": "没有对话包含\"{query}\"",
+    "failed": "搜索没有响应，请稍后重试。",
+    "you": "您",
+    "session": "会话",
+    "archived": "已归档",
+    "remote": "此搜索读取保存在本机的对话。远程项目的对话保存在其主机上。",
+    "notProject": "此对话在 {folder} 中进行，它不是您的项目。",
+    "addAndOpen": "添加项目并打开",
+    "folderGone": "此对话在 {folder} 中进行。该文件夹已不存在，因此无法恢复。",
+    "loading": "加载中...",
+    "notLoaded": "在更早的消息中"
+  },
   "projectImport": {
     "title": "接续你的 Claude Code 项目",
     "introOne": "你已在这台电脑的 1 个文件夹中使用过 Claude。要将它添加到项目吗？",

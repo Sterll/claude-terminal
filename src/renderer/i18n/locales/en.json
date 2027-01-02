@@ -6111,6 +6111,32 @@
       "purpose": "Browse a project's files, preview them, and see exactly what each Claude session changed, next to the code."
     }
   },
+  "conversationSearch": {
+    "title": "Search all conversations",
+    "placeholder": "Search what was said in any conversation",
+    "link": "Search inside conversations",
+    "intro": "Find where something was said, in any project.",
+    "hint": "Every word has to be in the same message. Put an exact phrase in \"quotes\".",
+    "allProjects": "All projects",
+    "anyTime": "Any time",
+    "lastDays": "Last {count} days",
+    "searching": "Searching...",
+    "indexing": "Reading your conversations: {percent}%. Some results may still be missing.",
+    "summary": "Conversations: {conversations} · Messages: {messages}",
+    "firstShown": "Only the first {count} conversations are shown. Add a word to narrow the search.",
+    "matches": "Matching messages: {count}",
+    "noResults": "No conversation says \"{query}\"",
+    "failed": "The search did not answer. Try again in a moment.",
+    "you": "You",
+    "session": "Session",
+    "archived": "Archived",
+    "remote": "This search reads the conversations kept on this computer. Those of a remote project are on its host.",
+    "notProject": "This conversation ran in {folder}, which is not one of your projects.",
+    "addAndOpen": "Add the project and open",
+    "folderGone": "This conversation ran in {folder}. That folder no longer exists, so it cannot be resumed.",
+    "loading": "Loading...",
+    "notLoaded": "Further up"
+  },
   "projectImport": {
     "title": "Pick up your Claude Code projects",
     "introOne": "You have already used Claude in 1 folder on this machine. Add it to your projects?",

@@ -901,6 +901,14 @@ contextBridge.exposeInMainWorld('electron_api', {
     onChanged: createListener('away-changed'),
   },
 
+  // ==================== CONVERSATION SEARCH ====================
+  conversationSearch: {
+    open: () => ipcRenderer.invoke('conversation-search:open'),
+    // A project is named by its id, never a path
+    query: ({ query, projectId, days } = {}) => ipcRenderer.invoke('conversation-search:query', { query, projectId, days }),
+    onProgress: createListener('conversation-search:progress'),
+  },
+
   // ==================== WORKFLOW AUTOMATION ====================
   workflow: {
     getTriggerStatuses: () => ipcRenderer.invoke('workflow-trigger-status'),
