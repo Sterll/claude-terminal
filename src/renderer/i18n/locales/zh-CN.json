@@ -414,6 +414,7 @@
     "allAuthors": "所有作者",
     "branchFilter": "分支",
     "authorFilter": "作者",
+    "branches": "分支",
     "worktrees": "工作树",
     "noWorktrees": "没有工作树",
     "createWorktree": "创建工作树",

@@ -509,6 +509,7 @@
     "allAuthors": "Tous les auteurs",
     "branchFilter": "Branche",
     "authorFilter": "Auteur",
+    "branches": "Branches",
     "worktrees": "Worktrees",
     "noWorktrees": "Aucun worktree",
     "createWorktree": "Créer un worktree",
