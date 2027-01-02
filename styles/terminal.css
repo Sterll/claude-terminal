@@ -6,6 +6,19 @@
    file explorer panel, file tab viewer, tab mode toggle
    ============================================= */
 
+/* The stars Claude Code spins while it works, at one cell wide. Consolas and
+   Cascadia Code have none of these four, and the Windows fallback draws them
+   1.6 cells wide beside others that fit: the spinner swelled into the next word
+   on every cycle, twice over with a /btw question open. Only these characters
+   are taken from it, so nothing else and no cell size changes. Where the font
+   does not exist (macOS, Linux) the terminal falls back as before. */
+@font-face {
+  font-family: 'Terminal Spinner';
+  src: local('Segoe UI Symbol'), local('SegoeUISymbol');
+  unicode-range: U+2722, U+2733, U+273B, U+273D;
+  size-adjust: 62%;
+}
+
 /* Terminals Panel */
 .terminals-panel {
   flex: 1;

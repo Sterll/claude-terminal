@@ -122,6 +122,24 @@ function withContentBoxFit(FitAddon) {
 }
 
 /**
+ * Have the spinner's stars ready before the first terminal draws one.
+ *
+ * 'Terminal Spinner' (terminal.css) is a local font limited to those stars, and
+ * a font face is only loaded once one of its characters is asked for. A canvas
+ * does not redraw when that load ends, so the glyph atlas would keep the
+ * oversized fallback star it drew meanwhile.
+ *
+ * Never rejects: without it the terminal shows the fallback star, as before.
+ *
+ * @returns {Promise<void>}
+ */
+async function loadSpinnerGlyphs() {
+  try {
+    await document.fonts.load('14px "Terminal Spinner"', '\u273B');
+  } catch { /* the font is not on this machine */ }
+}
+
+/**
  * Load the terminal emulator and the fit addon.
  *
  * Memoized: concurrent callers share one fetch, later callers get the resolved
@@ -135,7 +153,8 @@ function loadXterm() {
 
   _corePromise = Promise.all([
     import('@xterm/xterm'),
-    import('@xterm/addon-fit')
+    import('@xterm/addon-fit'),
+    loadSpinnerGlyphs()
   ]).then(([xtermMod, fitMod]) => {
     const Terminal = pick(xtermMod, 'Terminal');
     const FitAddon = pick(fitMod, 'FitAddon');
@@ -380,6 +399,7 @@ function clearGlyphAtlas(terminal) {
 
 module.exports = {
   loadXterm,
+  loadSpinnerGlyphs,
   repaintWhenFontsSettle,
   getXtermSync,
   isXtermLoaded,

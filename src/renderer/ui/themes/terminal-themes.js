@@ -487,7 +487,8 @@ const FIVEM_TERMINAL_THEME = TERMINAL_THEMES.claude;
  */
 const TERMINAL_FONTS = {
   claude: {
-    fontFamily: 'Cascadia Code, Consolas, monospace',
+    // 'Terminal Spinner' (terminal.css) only holds the spinner's stars
+    fontFamily: '"Terminal Spinner", Cascadia Code, Consolas, monospace',
     fontSize: 14
   },
   fivem: {
