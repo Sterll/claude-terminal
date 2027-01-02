@@ -108,8 +108,18 @@ function pairRuns(lines) {
 
 // ── Rows ─────────────────────────────────────────────────────────────────────
 
-function row(cls, oldNo, newNo, sign, html) {
-  return `<div class="dr-row${cls ? ' ' + cls : ''}">`
+/**
+ * Where a line sits, for a comment left on it (chat/diffComments.js): its hunk,
+ * its side and its number. The hunk, because a file edited several times shows
+ * the same line number once per edit. Only when the caller takes comments.
+ */
+function spot(at, side, no) {
+  return at == null ? '' : ` data-at="${at}-${side}-${no}"`;
+}
+
+function row(cls, oldNo, newNo, sign, html, at = null) {
+  const where = newNo == null ? spot(at, 'o', oldNo) : spot(at, 'n', newNo);
+  return `<div class="dr-row${cls ? ' ' + cls : ''}"${where}>`
     + `<span class="dr-ln dr-ln-old">${oldNo == null ? '' : oldNo}</span>`
     + `<span class="dr-ln dr-ln-new">${newNo == null ? '' : newNo}</span>`
     + `<span class="dr-sign">${sign}</span>`
@@ -129,7 +139,7 @@ function hunkHeaderRow(hunk) {
  * One hunk as unified rows.
  * @param {{oldStart:number, oldLines:number, newStart:number, newLines:number, lines:string[]}} hunk
  */
-function renderHunkUnified(hunk, ext) {
+function renderHunkUnified(hunk, ext, at = null) {
   const lines = hunk.lines || [];
   const pairs = pairRuns(lines);
   let oldNo = hunk.oldStart;
@@ -142,13 +152,13 @@ function renderHunkUnified(hunk, ext) {
     if (sign === '-') {
       const mate = pairs.get(i);
       const html = mate == null ? highlightLine(text, ext) : markedLine(text, lines[mate].slice(1));
-      out.push(row('dr-del', oldNo++, null, '-', html));
+      out.push(row('dr-del', oldNo++, null, '-', html, at));
     } else if (sign === '+') {
       const mate = pairs.get(i);
       const html = mate == null ? highlightLine(text, ext) : markedLine(text, lines[mate].slice(1));
-      out.push(row('dr-add', null, newNo++, '+', html));
+      out.push(row('dr-add', null, newNo++, '+', html, at));
     } else {
-      out.push(row('', oldNo++, newNo++, ' ', highlightLine(text, ext)));
+      out.push(row('', oldNo++, newNo++, ' ', highlightLine(text, ext), at));
     }
   });
 
@@ -156,15 +166,15 @@ function renderHunkUnified(hunk, ext) {
 }
 
 /** Side-by-side: old on the left, new on the right, aligned per changed run. */
-function renderHunkSplit(hunk, ext) {
+function renderHunkSplit(hunk, ext, at = null) {
   const lines = hunk.lines || [];
   const pairs = pairRuns(lines);
   let oldNo = hunk.oldStart;
   let newNo = hunk.newStart;
   const out = [hunkHeaderRow(hunk)];
 
-  function side(cls, no, sign, html) {
-    return `<span class="dr-side${cls ? ' ' + cls : ''}">`
+  function side(cls, no, sign, html, which) {
+    return `<span class="dr-side${cls ? ' ' + cls : ''}"${no == null ? '' : spot(at, which, no)}>`
       + `<span class="dr-ln">${no == null ? '' : no}</span>`
       + `<span class="dr-sign">${sign}</span>`
       + `<span class="dr-code">${html}</span></span>`;
@@ -175,7 +185,7 @@ function renderHunkSplit(hunk, ext) {
     const sign = lines[i][0];
     if (sign === ' ') {
       const html = highlightLine(lines[i].slice(1), ext);
-      out.push(`<div class="dr-row dr-split">${side('', oldNo++, ' ', html)}${side('', newNo++, ' ', html)}</div>`);
+      out.push(`<div class="dr-row dr-split">${side('', oldNo++, ' ', html, 'o')}${side('', newNo++, ' ', html, 'n')}</div>`);
       i++;
       continue;
     }
@@ -192,10 +202,10 @@ function renderHunkSplit(hunk, ext) {
       const a = addLines[k];
       const left = d == null
         ? side('dr-empty', null, '', '')
-        : side('dr-del', oldNo++, '-', a == null ? highlightLine(d.slice(1), ext) : markedLine(d.slice(1), a.slice(1)));
+        : side('dr-del', oldNo++, '-', a == null ? highlightLine(d.slice(1), ext) : markedLine(d.slice(1), a.slice(1)), 'o');
       const right = a == null
         ? side('dr-empty', null, '', '')
-        : side('dr-add', newNo++, '+', d == null ? highlightLine(a.slice(1), ext) : markedLine(a.slice(1), d.slice(1)));
+        : side('dr-add', newNo++, '+', d == null ? highlightLine(a.slice(1), ext) : markedLine(a.slice(1), d.slice(1)), 'n');
       out.push(`<div class="dr-row dr-split">${left}${right}</div>`);
     }
     i = adds > i ? adds : i + 1;
@@ -209,6 +219,7 @@ function renderHunkSplit(hunk, ext) {
  * @param {object} [opts]
  * @param {string} [opts.filePath] - drives syntax highlighting
  * @param {'unified'|'split'} [opts.mode]
+ * @param {boolean} [opts.comments] - lines can be commented on (chat/diffComments.js)
  * @returns {string} HTML
  */
 function renderPatch(hunks, opts = {}) {
@@ -218,10 +229,11 @@ function renderPatch(hunks, opts = {}) {
   const ext = extOf(opts.filePath);
   const split = opts.mode === 'split';
   let rows = [];
-  for (const hunk of hunks) {
-    if (!hunk || !Array.isArray(hunk.lines)) continue;
-    rows = rows.concat(split ? renderHunkSplit(hunk, ext) : renderHunkUnified(hunk, ext));
-  }
+  hunks.forEach((hunk, i) => {
+    if (!hunk || !Array.isArray(hunk.lines)) return;
+    const at = opts.comments ? i : null;
+    rows = rows.concat(split ? renderHunkSplit(hunk, ext, at) : renderHunkUnified(hunk, ext, at));
+  });
   if (!rows.length) {
     return `<div class="dr-empty">${escapeHtml(t('chat.noDiffAvailable'))}</div>`;
   }
@@ -231,7 +243,7 @@ function renderPatch(hunks, opts = {}) {
     rows = rows.slice(0, MAX_LINES_RENDERED);
     note = `<div class="dr-truncated">${escapeHtml(t('chat.diffMoreLines', { count: hidden }))}</div>`;
   }
-  return `<div class="dr-diff${split ? ' dr-diff--split' : ''}">${rows.join('')}${note}</div>`;
+  return `<div class="dr-diff${split ? ' dr-diff--split' : ''}${opts.comments ? ' dr-diff--comments' : ''}">${rows.join('')}${note}</div>`;
 }
 
 /** Total +/- across a file's hunks. */

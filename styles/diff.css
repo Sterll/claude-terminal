@@ -47,6 +47,12 @@
   word-break: break-word;
 }
 
+/* A line that takes a comment: its numbers and its sign are the handle */
+.dr-diff--comments [data-at] .dr-ln,
+.dr-diff--comments [data-at] .dr-sign { cursor: pointer; }
+.dr-diff--comments .dr-row[data-at]:hover .dr-ln,
+.dr-diff--comments .dr-side[data-at]:hover .dr-ln { opacity: 1; color: var(--accent); }
+
 /* ── Hunk header ── */
 .dr-row.dr-hunk {
   background: rgba(59, 130, 246, 0.07);

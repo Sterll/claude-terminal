@@ -237,6 +237,82 @@
   font-size: var(--font-sm);
 }
 
+/* ── Review comments on the diffs (chat/diffComments.js) ── */
+.chat-changes-hint {
+  padding: 0 10px 6px;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.dr-comment {
+  margin: 4px 12px 8px 58px;
+  padding: 8px 10px;
+  max-width: 720px;
+  border: 1px solid var(--border-color);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-size: var(--font-sm);
+}
+.dr-comment-text {
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.dr-comment-where {
+  margin-bottom: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+.dr-comment textarea {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  resize: vertical;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+}
+.dr-comment textarea:focus { outline: none; border-color: var(--accent); }
+.dr-comment-actions { display: flex; gap: 6px; margin-top: 6px; }
+
+.dr-comment-actions button,
+.chat-review-bar button {
+  padding: 3px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+.dr-comment-actions button:hover,
+.chat-review-bar button:hover { background: var(--bg-hover); color: var(--text-primary); }
+.dr-comment-actions button.primary,
+.chat-review-bar button.primary {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  color: var(--text-primary);
+}
+
+.chat-review-bar {
+  position: sticky;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--ct-surface, var(--bg-secondary));
+}
+.chat-review-count { flex: 1; color: var(--text-primary); font-size: var(--font-sm); }
+
 /* ── Transcript search (Ctrl+F) ── */
 .chat-search {
   position: absolute;

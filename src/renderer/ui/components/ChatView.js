@@ -51,6 +51,7 @@ const { isCardFrame: isSubagentCardFrame, opensCard: opensOrphanCard, describeOr
 const { createContextSuggestions } = require('./chat/contextSuggestions');
 const { createFollowupChips } = require('./chat/followupChips');
 const { createWaitBanner } = require('./chat/waitBanner');
+const { createDiffComments, projectRelative } = require('./chat/diffComments');
 const { waitDateLabel } = require('./terminal/sessionWait');
 const { createAutoResume, outageKind, RESUME_PROMPT: RESUME_TURN_PROMPT } = require('./chat/autoResume');
 const { createPilotReports } = require('./chat/pilotReports');
@@ -5868,6 +5869,21 @@ class ChatView extends BaseComponent {
     updateChangesTab();
   }
 
+  /**
+   * An edit that went through is in the transcript only now: a panel on screen
+   * while Claude works read it when the edit was asked for, a moment too early,
+   * and kept showing the file without it. Left a beat for the CLI to write it.
+   */
+  const CHANGES_REREAD_MS = 300;
+  let changesRereadTimer = null;
+  function settleFileChange(toolUseId) {
+    if (!editedBy.delete(toolUseId)) return;
+    liveChangesStale = true;
+    if (changesPanelEl.hidden) return;
+    clearTimeout(changesRereadTimer);
+    changesRereadTimer = setTimeout(updateChangesTab, CHANGES_REREAD_MS);
+  }
+
   /** An edit that did not go through changed nothing: it was counted as it was asked for. */
   function forgetFileChange(toolUseId) {
     const path = editedBy.get(toolUseId);
@@ -5900,7 +5916,7 @@ class ChatView extends BaseComponent {
     _updateChangesBadge();
     // Re-render live only while the panel shows this session — repainting it
     // under someone reading a past session would collapse their open diffs.
-    if (!changesPanelEl.hidden) renderChangesPanel();
+    if (!changesPanelEl.hidden) repaintChangesPanel();
   }
 
   function switchChatTab(tab) {
@@ -5920,7 +5936,7 @@ class ChatView extends BaseComponent {
     else gitTab.hide();
     if (tab === 'tickets') ticketsTab.show();
     else ticketsTab.hide();
-    if (tab === 'changes') renderChangesPanel();
+    if (tab === 'changes') repaintChangesPanel();
     if (tab === 'artifacts') renderArtifactsPanel();
   }
 
@@ -5937,6 +5953,15 @@ class ChatView extends BaseComponent {
   // long resumed session — the transcript is the one to believe.
   let liveFileCount = null;
   let changesDiffMode = getSetting('filesDiffMode') === 'split' ? 'split' : 'unified';
+  // Comments left on the diffs, sent as one message (chat/diffComments.js)
+  const diffComments = createDiffComments({
+    panelEl: changesPanelEl,
+    shortPath: (path) => (remoteChat.isRemote ? require('../../../shared/remote-path').toPosix(path) : projectRelative(path, lastStartOpts?.cwd || project?.path)),
+    send: (text) => {
+      switchChatTab('conversation');
+      sendAsTyped(text);
+    },
+  });
 
   function _changesEntries() {
     return changesSourceEntries || new Map();
@@ -5977,12 +6002,31 @@ class ChatView extends BaseComponent {
     }
   }
 
+  /**
+   * Redraw the panel without taking anything from its reader: the diffs they
+   * opened, where they were, and the comment they are typing. Claude editing
+   * another file used to close every diff under them.
+   */
+  function repaintChangesPanel() {
+    const expanded = [...changesPanelEl.querySelectorAll('.chat-change-item.expanded')]
+      .map(el => [el.dataset.path, el.dataset.diffMode]);
+    const top = changesPanelEl.scrollTop;
+    const typing = diffComments.focused();
+    renderChangesPanel();
+    for (const [path, mode] of expanded) {
+      const el = changesPanelEl.querySelector(`.chat-change-item[data-path="${CSS.escape(path)}"]`);
+      if (el) toggleFileDiff(el, mode);
+    }
+    changesPanelEl.scrollTop = top;
+    diffComments.refocus(typing);
+  }
+
   function renderChangesPanel() {
     // Entering the tab after an edit landed: re-read the transcript, then
     // repaint. The tally already moved the badge, so this is never a blocker.
     if (liveChangesStale && !changesSourceLoading) {
       _loadChangesFor().then(() => {
-        if (!changesPanelEl.hidden) renderChangesPanel();
+        if (!changesPanelEl.hidden) repaintChangesPanel();
       });
     }
 
@@ -6041,8 +6085,10 @@ class ChatView extends BaseComponent {
           </button>
         </span>
       </div>
+      <div class="chat-changes-hint">${escapeHtml(t('chat.reviewHint'))}</div>
       <div class="chat-changes-list">${rows}</div>
     `;
+    diffComments.drawBar();
   }
 
   tabbarEl.addEventListener('click', (e) => {
@@ -6078,11 +6124,15 @@ class ChatView extends BaseComponent {
     if (mode === 'current') {
       diffEl.innerHTML = `<div class="chat-change-note">${escapeHtml(t('common.loading') || 'Loading...')}</div>`;
       const html = await _buildCurrentDiffHtml(path);
-      if (item.classList.contains('expanded') && item.dataset.diffMode === mode) diffEl.innerHTML = html;
+      if (item.classList.contains('expanded') && item.dataset.diffMode === mode) {
+        diffEl.innerHTML = html;
+        diffComments.paint(diffEl, path, mode);
+      }
       return;
     }
     // The session diff needs no I/O: the patch came with the transcript.
-    diffEl.innerHTML = DiffRenderer.renderPatch(entry.hunks, { filePath: path, mode: changesDiffMode });
+    diffEl.innerHTML = DiffRenderer.renderPatch(entry.hunks, { filePath: path, mode: changesDiffMode, comments: true });
+    diffComments.paint(diffEl, path, mode);
   }
 
   /**
@@ -6106,7 +6156,7 @@ class ChatView extends BaseComponent {
     }
     // Reshape git's textual output into the same hunks DiffRenderer draws, so
     // both readings of a file look alike.
-    return DiffRenderer.renderPatch(_parseUnifiedDiff(diff), { filePath, mode: changesDiffMode });
+    return DiffRenderer.renderPatch(_parseUnifiedDiff(diff), { filePath, mode: changesDiffMode, comments: true });
   }
 
   /** Textual unified diff -> structuredPatch-shaped hunks. */
@@ -6135,16 +6185,10 @@ class ChatView extends BaseComponent {
     if (e.target.closest('.chat-changes-split')) {
       changesDiffMode = changesDiffMode === 'split' ? 'unified' : 'split';
       setSetting('filesDiffMode', changesDiffMode);
-      // Repaint whatever diffs are open in the new layout.
-      const expanded = [...changesPanelEl.querySelectorAll('.chat-change-item.expanded')]
-        .map(el => [el.dataset.path, el.dataset.diffMode]);
-      renderChangesPanel();
-      for (const [path, mode] of expanded) {
-        const el = changesPanelEl.querySelector(`.chat-change-item[data-path="${CSS.escape(path)}"]`);
-        if (el) toggleFileDiff(el, mode);
-      }
+      repaintChangesPanel();
       return;
     }
+    if (diffComments.onClick(e)) return;
 
     const item = e.target.closest('.chat-change-item');
     if (!item || !item.dataset.path) return;
@@ -6156,10 +6200,13 @@ class ChatView extends BaseComponent {
       toggleFileDiff(item, 'current');
       return;
     }
-    toggleFileDiff(item);
+    // The file's own line only: a click in the diff selects text in it
+    if (e.target.closest('.chat-change-row')) toggleFileDiff(item);
   });
+  changesPanelEl.addEventListener('input', (e) => diffComments.onInput(e));
 
   changesPanelEl.addEventListener('keydown', (e) => {
+    if (diffComments.onKeydown(e)) return;
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const row = e.target.closest('.chat-change-row');
     if (!row) return;
@@ -7099,6 +7146,7 @@ class ChatView extends BaseComponent {
         }
         if (matchedMini) subagentTools.settle(matchedMini, block);
         if (block.is_error) forgetFileChange(block.tool_use_id);
+        else settleFileChange(block.tool_use_id);
       }
     }
     scrollToBottom();
@@ -9352,6 +9400,7 @@ class ChatView extends BaseComponent {
     const bgName = matchedCard.dataset.toolName;
     const outcome = outcomeOf(block, output);
     if (outcome !== 'done') forgetFileChange(block.tool_use_id);
+    else settleFileChange(block.tool_use_id);
     completeToolCard(matchedCard, outcome);
 
     const resultImages = imagesOfResult(block.content);
@@ -11459,6 +11508,7 @@ class ChatView extends BaseComponent {
       if (destroyed) return;
       destroyed = true;
       clearTimeout(initialSubmitTimer);
+      clearTimeout(changesRereadTimer);
       // Emit session recap event before closing (chat-mode sessions only)
       if (recapToolCount >= 2 && project?.id) {
         try {
