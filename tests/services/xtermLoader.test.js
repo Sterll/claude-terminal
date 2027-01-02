@@ -53,6 +53,38 @@ describe('loadWebgl', () => {
   });
 });
 
+describe('loadSpinnerGlyphs', () => {
+  const realFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  const setFonts = (fonts) => Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+  beforeEach(() => jest.resetModules());
+  afterEach(() => {
+    if (realFonts) Object.defineProperty(document, 'fonts', realFonts);
+    else delete document.fonts;
+  });
+
+  it('asks for the font with one of its own characters, or nothing would load', async () => {
+    const load = jest.fn().mockResolvedValue([]);
+    setFonts({ load });
+    await require(LOADER).loadSpinnerGlyphs();
+    expect(load).toHaveBeenCalledWith(expect.stringContaining('"Terminal Spinner"'), '\u273B');
+  });
+
+  it('never fails a terminal when the font is missing or fonts are unsupported', async () => {
+    setFonts({ load: jest.fn().mockRejectedValue(new Error('no such font')) });
+    await expect(require(LOADER).loadSpinnerGlyphs()).resolves.toBeUndefined();
+    setFonts(undefined);
+    await expect(require(LOADER).loadSpinnerGlyphs()).resolves.toBeUndefined();
+  });
+
+  it('is first in the Claude terminal font, and covers the oversized stars only', () => {
+    const { TERMINAL_FONTS } = require('../../src/renderer/ui/themes/terminal-themes');
+    expect(TERMINAL_FONTS.claude.fontFamily).toMatch(/^"Terminal Spinner", /);
+    const css = require('fs').readFileSync(require('path').join(__dirname, '../../styles/terminal.css'), 'utf8');
+    const face = css.match(/@font-face \{[^}]*'Terminal Spinner'[^}]*\}/)[0];
+    expect(face).toMatch(/unicode-range: U\+2722, U\+2733, U\+273B, U\+273D;/);
+  });
+});
+
 describe('attachWebglAddon', () => {
   beforeEach(() => jest.resetModules());
 
