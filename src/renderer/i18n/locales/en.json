@@ -414,6 +414,7 @@
     "allAuthors": "All authors",
     "branchFilter": "Branch",
     "authorFilter": "Author",
+    "branches": "Branches",
     "worktrees": "Worktrees",
     "noWorktrees": "No worktrees",
     "createWorktree": "Create Worktree",

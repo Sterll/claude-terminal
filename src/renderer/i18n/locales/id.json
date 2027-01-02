@@ -414,6 +414,7 @@
     "allAuthors": "Semua penulis",
     "branchFilter": "Branch",
     "authorFilter": "Penulis",
+    "branches": "Branch",
     "worktrees": "Worktree",
     "noWorktrees": "Tidak ada worktree",
     "createWorktree": "Buat Worktree",

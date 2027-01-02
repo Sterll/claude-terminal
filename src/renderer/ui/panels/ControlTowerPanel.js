@@ -1554,7 +1554,7 @@ function loadPanel(container) {
             <strong id="ct-total-cost">$0.00</strong>
             <span>${escapeHtml(t('controlTower.costToday'))}</span>
           </span>
-          <button class="btn-sm" id="ct-new-topic-btn" title="${escapeHtml(t('topics.newMessage'))}">
+          <button class="btn-sm btn-secondary" id="ct-new-topic-btn" title="${escapeHtml(t('topics.newMessage'))}">
             ${TOPIC_ICON}
             ${escapeHtml(t('controlTower.newTopic'))}
           </button>

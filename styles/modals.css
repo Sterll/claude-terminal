@@ -2686,13 +2686,12 @@ mark.qp-hl {
 
 /* ========== WHAT'S NEW ==========
    Shown once per version, at launch. "What moved" leads because it is the part
-   people are looking for; the release notes are the reading material below it. */
+   people are looking for; the release notes are the reading material below it. The
+   modal body does the scrolling. */
 .whats-new {
   display: flex;
   flex-direction: column;
   gap: 24px;
-  max-height: 60vh;
-  overflow-y: auto;
 }
 
 .whats-new-section-title {

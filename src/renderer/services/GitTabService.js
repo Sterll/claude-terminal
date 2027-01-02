@@ -957,7 +957,7 @@ async function handleCreateWorktree() {
         </label>
       </div>
       <div class="git-wt-field" id="wt-existing-field">
-        <label>${escapeHtml(t('git.branches'))}</label>
+        <label>${escapeHtml(t('gitTab.branches'))}</label>
         <select id="wt-branch-select" class="input">
           ${availableBranches.map(b => `<option value="${escapeAttr(b)}">${escapeHtml(b)}</option>`).join('')}
         </select>
