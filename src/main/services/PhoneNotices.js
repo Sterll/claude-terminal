@@ -98,6 +98,8 @@ function createPhoneNotices({ file, isAway, computer, send = sendPush, settleMs 
     keepOnly(guests) { const keep = new Set(guests); for (const guest of [...phones.keys()]) if (!keep.has(guest)) forget(guest); },
     visible(guest, on) { if (on) watching.add(guest); else watching.delete(guest); },
     gone(guest) { watching.delete(guest); },
+    /** Whether the user has the page in front of them on a phone. */
+    get watched() { return watching.size > 0; },
     update(tabs) {
       const before = known;
       known = new Map(tabs.map(tab => [tab.tabId, { state: stateOf(tab), tab }]));

@@ -33,6 +33,10 @@
  * (SessionWaitGuard), so the report waits for the next turn. In a topic
  * without a pilot nothing is owed, and nothing changes.
  *
+ * Before either comes what the session put aside while the user was away
+ * (services/AwayGuard.js): a turn ending without having asked for it is sent
+ * back to ask, since nothing else says that the session waits.
+ *
  * A failure here never holds a session up: the hook then lets it through.
  */
 
@@ -177,16 +181,22 @@ function createUserWaitGuard({ log = (...a) => console.warn(...a) } = {}) {
   }
 
   /**
-   * One reason at most to send a turn back: a wait on the user in prose
-   * first, then a word owed to the pilot. A date in prose is
-   * SessionWaitGuard's reason, so the report waits for the next turn.
+   * One reason at most to send a turn back: what was put aside first, then a
+   * wait on the user in prose, then a word owed to the pilot. A date in prose
+   * is SessionWaitGuard's reason, so the report waits for the next turn.
    */
-  async function stop(input, waitsElsewhere, owesReport) {
+  async function stop(input, { waitsElsewhere, owesReport, aside, internal }) {
     try {
-      if (input?.stop_hook_active) return {};
+      if (input?.stop_hook_active) {
+        aside?.ended({ working: !!input.background_tasks?.length });
+        return {};
+      }
+      const putAside = internal?.() ? null : aside?.reason();
+      if (putAside) return { decision: 'block', reason: putAside };
       const text = input?.last_assistant_message;
       if (waitsOnUser(text)) {
         if (waitsElsewhere?.()) return {};
+        aside?.sentBack();
         return { decision: 'block', reason: BLOCK_REASON };
       }
       if (typeof owesReport !== 'function') return {};
@@ -201,14 +211,16 @@ function createUserWaitGuard({ log = (...a) => console.warn(...a) } = {}) {
 
   /**
    * The SDK hooks of one tab's session.
-   * @param {{ waitsElsewhere?: () => boolean, owesReport?: () => Promise<boolean> }} [opts]
+   * @param {{ waitsElsewhere?: () => boolean, owesReport?: () => Promise<boolean>, aside?: object, internal?: () => boolean }} [opts]
    *   whether the session's wait on the user already goes through someone
-   *   else (its pilot), and whether it ends its turn owing its pilot a word
+   *   else (its pilot), whether it ends its turn owing its pilot a word, what
+   *   it put aside while the user was away (AwayGuard.turnEnd), and whether
+   *   the turn is one the app runs on its own
    */
-  function hooks({ waitsElsewhere = null, owesReport = null } = {}) {
+  function hooks(opts = {}) {
     return {
       PreToolUse: [{ matcher: 'mcp__.*', hooks: [pre] }],
-      Stop: [{ hooks: [(input) => stop(input, waitsElsewhere, owesReport)] }],
+      Stop: [{ hooks: [(input) => stop(input, opts)] }],
     };
   }
 

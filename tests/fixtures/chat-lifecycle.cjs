@@ -31,11 +31,13 @@ function load(sdkPromise, accountEnv = async () => null, listAccounts = async ()
     '../../shared/permission-modes': { isPermissionMode: () => true },
     '../../shared/model-options': require('../../src/shared/model-options'),
     '../../shared/auto-compact': require('../../src/shared/auto-compact'),
+    '../../shared/limit-reset': require('../../src/shared/limit-reset'),
     '../../shared/question-images': require('../../src/shared/question-images'),
     './UserWaitGuard': require('../../src/main/services/UserWaitGuard'),
     './SessionWaitGuard': require('../../src/main/services/SessionWaitGuard'),
     './SessionCallerStamp': require('../../src/main/services/SessionCallerStamp'),
     './PilotGuard': require('../../src/main/services/PilotGuard'),
+    './AwayGuard': require('../../src/main/services/AwayGuard'),
     // Never the machine's own session-waits.json.
     './SessionWaitService': { set: async () => ({ success: false, error: 'invalid' }), get: async () => null },
     '../../shared/user-action': require('../../src/shared/user-action'),

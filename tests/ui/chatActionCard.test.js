@@ -192,6 +192,55 @@ describe('the action card in a live conversation', () => {
   });
 });
 
+describe('what was put aside while the user was away', () => {
+  const { asideReason } = require('../../src/shared/away');
+  const QUESTION = { questions: [{ question: 'Which database?', header: 'DB', options: [] }] };
+  const open = async (history) => {
+    jest.resetModules();
+    const listeners = {};
+    window.electron_api = makeApiMock(listeners, [], history);
+    document.body.innerHTML = '<div id="w"></div>';
+    const wrapper = document.getElementById('w');
+    const { createChatView } = require('../../src/renderer/ui/components/ChatView');
+    const view = createChatView(wrapper, { id: 'p1', name: 'Test', path: '/tmp/test' }, history ? { resumeSessionId: 'sess-1' } : {});
+    await flush();
+    return { listeners, wrapper, view };
+  };
+  const notices = (wrapper) => [...wrapper.querySelectorAll('.chat-system-notice')].map((el) => el.textContent).filter((s) => s.includes('kept for later') || s.includes('plus tard'));
+
+  it('is one line in the conversation, live and replayed, and no card', async () => {
+    const calls = [
+      { id: 'toolu_q', name: 'AskUserQuestion', input: QUESTION, said: asideReason(['Which database?'], 'Carry on.') },
+      { id: 'toolu_a', name: TOOL, input: INPUT, said: asideReason([INPUT.title], 'Carry on.') },
+    ];
+    const live = await open();
+    live.view.sendMessage('go');
+    await flush();
+    const emit = (message) => live.listeners.onMessage({ sessionId: live.view.getSessionId(), message });
+    calls.forEach((c, index) => {
+      emit({ type: 'stream_event', event: { type: 'content_block_start', index, content_block: { type: 'tool_use', id: c.id, name: c.name } } });
+      emit({ type: 'stream_event', event: { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(c.input) } } });
+      emit({ type: 'stream_event', event: { type: 'content_block_stop', index } });
+      emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: c.id, content: c.said, is_error: true }] } });
+    });
+    await flush();
+    const seen = notices(live.wrapper);
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toContain('Which database?');
+    expect(seen[1]).toContain(INPUT.title);
+    expect(live.wrapper.querySelector('.chat-action-card, .chat-question-card')).toBeNull();
+    live.view.destroy();
+
+    const replay = await open(calls.flatMap((c) => [
+      { role: 'assistant', type: 'tool_use', toolName: c.name, toolInput: c.input, toolUseId: c.id },
+      { role: 'tool_result', toolUseId: c.id, output: c.said, isError: true },
+    ]));
+    expect(notices(replay.wrapper)).toEqual(seen);
+    expect(replay.wrapper.querySelector('.chat-action-card, .chat-question-card')).toBeNull();
+    replay.view.destroy();
+  });
+});
+
 describe('the action card in a replayed conversation', () => {
   let listeners, calls, wrapper, view;
 

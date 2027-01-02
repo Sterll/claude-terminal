@@ -55,6 +55,9 @@ function initializeServices(mainWindow) {
   // one that came due while the app was closed.
   try { require('./SessionWaitService').start(); } catch (e) { console.error('[Services] Session waits start failed:', e.message); }
 
+  // Whether the user is away: sessions then ask last instead of first.
+  try { require('./AwayService').start(); } catch (e) { console.error('[Services] Away start failed:', e.message); }
+
   // Track the CLI's own token refreshes on the machine-wide store, so the
   // account snapshot this app would restore from never falls behind a
   // refresh-token rotation. Required lazily, like the watchers below, to keep

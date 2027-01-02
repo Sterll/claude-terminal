@@ -195,7 +195,7 @@ function createSessionWaitGuard({ waits, now = () => Date.now(), log = (...a) =>
         if (input?.stop_hook_active) return {};
         const text = input?.last_assistant_message;
         // UserWaitGuard sends this turn back already, for its own reason.
-        if (waitsOnUser(text)) return {};
+        if (waitsOnUser(text) || getCtx()?.sentBack) return {};
         const dates = futureDatesIn(tailOf(text), now()).filter((d) => !offered.has(d.getTime()));
         if (!dates.length) return {};
         const ctx = getCtx() || {};

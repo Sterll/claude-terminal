@@ -894,6 +894,13 @@ contextBridge.exposeInMainWorld('electron_api', {
     onCronDue: createListener('session-cron-due'),
   },
 
+  // Whether the user is away from this computer
+  away: {
+    get: () => ipcRenderer.invoke('away-get'),
+    set: (on) => ipcRenderer.invoke('away-set', on),
+    onChanged: createListener('away-changed'),
+  },
+
   // ==================== WORKFLOW AUTOMATION ====================
   workflow: {
     getTriggerStatuses: () => ipcRenderer.invoke('workflow-trigger-status'),

@@ -17,7 +17,7 @@ const SYNCED = [
   'restoreTerminalSessions', 'dailyGoal', 'discoverySuggestionsEnabled', 'notificationsEnabled',
   // How conversations run
   'chatModel', 'effortLevel', 'aiCommitMessages', 'aiTabNaming', 'sessionBriefEnabled', 'enableFollowupSuggestions', 'chatOpenReadImages', 'enhancePrompts', 'autoClaudeMdUpdate',
-  'contextHandoffEnabled', 'contextHandoffThreshold', 'idleCompactEnabled', 'chatAutoResume', 'chatAutoCompactWindow', 'accountSwitchCarry', 'chatHibernateMinutes',
+  'contextHandoffEnabled', 'contextHandoffThreshold', 'idleCompactEnabled', 'chatAutoResume', 'awayAuto', 'chatAutoCompactWindow', 'accountSwitchCarry', 'chatHibernateMinutes',
   'chatSubagentEffort', 'personaName', 'personaInstructions', 'voiceLanguage', 'parallelMaxAgents',
 ];
 

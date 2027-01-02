@@ -1054,6 +1054,7 @@
       "themes": "Thèmes et ambiance",
       "zen": "Activer / quitter le mode zen",
       "toggleFocus": "Basculer la disposition Focus",
+      "away": "Je m’absente / Je suis de retour",
       "goTo": "Aller à : {screen}"
     }
   },
@@ -1513,6 +1514,8 @@
     "idleCompactDesc": "Une conversation de plus de 100k tokens perd son cache de prompts après une heure d'inactivité, et son message suivant relit tout l'historique au double du prix d'entrée. À 54 minutes, elle est compactée tant que le cache est chaud. Si le cache a déjà expiré, le message suivant attend un résumé écrit par Haiku et ouvre une nouvelle session dessus, ou la conversation est d'abord compactée si des tâches d'arrière-plan tournent encore.",
     "chatAutoResume": "Reprendre seules les conversations coupées",
     "chatAutoResumeDesc": "Quand une limite d'utilisation arrête un tour, la conversation reprend d'elle-même dès que la limite est levée, même si l'onglet ou l'application a été fermé entre-temps. Si l'API est injoignable, elle reprend dès qu'elle répond de nouveau. Chaque conversation l'indique, et vous pouvez l'annuler sur place.",
+    "awayAuto": "Me considérer absent quand je quitte l’ordinateur",
+    "awayAutoDesc": "Dès que l’ordinateur est verrouillé ou inutilisé depuis 10 minutes, les sessions gardent leurs questions pour plus tard, avancent sur ce qui n’en dépend pas, puis posent tout ensemble. Rien n’est jamais répondu à ta place. Le bouton en forme de porte dans la barre de titre le fait à la main.",
     "chatAutoCompactWindow": "Compaction automatique",
     "chatAutoCompactWindowDesc": "Taille à laquelle Claude Code compacte une conversation de lui-même. Par défaut, elle dépend du modèle : certains modèles à 1M de contexte compactent vers 400k tokens pour rendre les longues sessions moins coûteuses, d'autres utilisent presque toute leur fenêtre. La jauge de contexte indique où la conversation en cours sera compactée. La fenêtre complète laisse la conversation grandir jusqu'à la limite du modèle, pour un coût plus élevé par message. Tant que le relais ci-dessus est activé, c'est sa propre fenêtre qui s'applique. S'applique à partir de la prochaine session.",
     "chatAutoCompactDefault": "Valeur par défaut de Claude Code (dépend du modèle)",
@@ -6278,6 +6281,23 @@
       "worktree": "Création du worktree…",
       "session": "Démarrage de la session…"
     }
+  },
+  "away": {
+    "short": "Je m’absente",
+    "label": "Absent",
+    "off": "Je m’absente : les sessions gardent leurs questions pour plus tard et avancent sur le reste. Clic droit pour plus d’options.",
+    "on": "Tu es absent : les sessions gardent leurs questions pour plus tard et avancent sur le reste. Clique quand tu es de retour.",
+    "onAuto": "Personne n’a utilisé cet ordinateur depuis un moment : les sessions gardent leurs questions pour plus tard et avancent sur le reste. Clique quand tu es de retour.",
+    "autoOn": "L’activer tout seul quand je pars",
+    "autoOff": "Ne plus l’activer tout seul",
+    "autoDetail": "Ordinateur verrouillé, ou inutilisé depuis 10 minutes",
+    "back": "Te revoilà, absence de {duration}",
+    "waitingOne": "1 session t’attend.",
+    "waitingMany": "{count} sessions t’attendent.",
+    "resultsOne": "1 résultat à lire.",
+    "resultsMany": "{count} résultats à lire.",
+    "show": "Y aller",
+    "putAside": "Tu étais absent, gardé pour plus tard : {what}"
   },
   "devices": {
     "tabTitle": "Appareils",

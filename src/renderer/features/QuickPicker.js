@@ -280,6 +280,12 @@ function getBuiltinCommands() {
       action: () => require('../ambience/ThemeEngine').toggleZen(),
     },
     {
+      id: 'cmd-away',
+      label: t('quickPicker.cmd.away'),
+      icon: ICON.settings,
+      action: () => require('../ui/components/AwayButton').toggleAway(),
+    },
+    {
       id: 'cmd-layout-focus',
       label: t('quickPicker.cmd.toggleFocus'),
       icon: ICON.dashboard,

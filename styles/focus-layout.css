@@ -175,8 +175,10 @@ body.ct-layout-focus .focus-tools > * { -webkit-app-region: no-drag; }
   color: var(--text-secondary);
 }
 
-.focus-ambience-slot { display: contents; }
-.focus-ambience-slot .titlebar-ambience-btn { margin-right: 0; height: 30px; }
+.focus-ambience-slot,
+.focus-away-slot { display: contents; }
+.focus-ambience-slot .titlebar-ambience-btn,
+.focus-away-slot .titlebar-ambience-btn { margin-right: 0; height: 30px; }
 
 /* The git tools row, moved here: compact, icon-first. */
 body.ct-layout-focus .focus-tools .terminals-filter { display: flex !important; gap: 4px; }
@@ -561,7 +563,7 @@ body.ct-layout-focus .focus-tools :is(.filter-git-btn, .filter-btn-changes, .fil
   font-size: 11.5px;
 }
 
-body.ct-layout-focus .focus-ambience-slot .titlebar-ambience-btn {
+body.ct-layout-focus :is(.focus-ambience-slot, .focus-away-slot) .titlebar-ambience-btn {
   width: auto;
   padding: 0 8px;
 }
@@ -606,7 +608,7 @@ body.ct-layout-focus .chat-tabbar .chat-tab.active {
 body.ct-layout-focus .focus-tools { flex-shrink: 0; overflow: visible; }
 body.ct-layout-focus .focus-search { width: auto; flex: 1 1 220px; min-width: 120px; max-width: 260px; }
 body.ct-layout-focus .focus-right { flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
-body.ct-layout-focus .focus-ambience-slot .titlebar-ambience-btn { display: inline-flex; align-items: center; gap: 0; }
+body.ct-layout-focus :is(.focus-ambience-slot, .focus-away-slot) .titlebar-ambience-btn { display: inline-flex; align-items: center; gap: 0; }
 
 /* No repository, no actions: the git capsule would be an empty pill. */
 /* Invisible but still laid out, so its content can be measured again when a

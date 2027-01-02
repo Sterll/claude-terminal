@@ -1788,6 +1788,16 @@ class SettingsPanel extends BasePanel {
                     <span class="settings-toggle-slider"></span>
                   </label>
                 </div>
+                <div class="settings-toggle-row">
+                  <div class="settings-toggle-label">
+                    <div>${t('settings.awayAuto')}</div>
+                    <div class="settings-toggle-desc">${t('settings.awayAutoDesc')}</div>
+                  </div>
+                  <label class="settings-toggle">
+                    <input type="checkbox" id="away-auto-toggle" ${settings.awayAuto === true ? 'checked' : ''}>
+                    <span class="settings-toggle-slider"></span>
+                  </label>
+                </div>
                 <div class="settings-row">
                   <div class="settings-label">
                     <div>${t('settings.chatAutoCompactWindow')}</div>
@@ -2729,6 +2739,8 @@ class SettingsPanel extends BasePanel {
       const newIdleCompactEnabled = idleCompactToggle ? idleCompactToggle.checked : settings.idleCompactEnabled !== false;
       const autoResumeToggle = document.getElementById('chat-auto-resume-toggle');
       const newChatAutoResume = autoResumeToggle ? autoResumeToggle.checked : settings.chatAutoResume !== false;
+      const awayAutoToggle = document.getElementById('away-auto-toggle');
+      const newAwayAuto = awayAutoToggle ? awayAutoToggle.checked : settings.awayAuto === true;
       // Typed in thousands of tokens, stored in tokens.
       const handoffThresholdInput = document.getElementById('context-handoff-threshold-input');
       const parsedHandoffThreshold = handoffThresholdInput ? parseFloat(handoffThresholdInput.value) : NaN;
@@ -2867,6 +2879,7 @@ class SettingsPanel extends BasePanel {
         contextHandoffThreshold: newContextHandoffThreshold,
         idleCompactEnabled: newIdleCompactEnabled,
         chatAutoResume: newChatAutoResume,
+        awayAuto: newAwayAuto,
         chatAutoCompactWindow: newChatAutoCompactWindow,
         chatHibernateMinutes: newChatHibernateMinutes,
         chatSubagentEffort: newChatSubagentEffort,

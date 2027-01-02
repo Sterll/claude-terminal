@@ -959,6 +959,7 @@
       "themes": "Temas e ambiente",
       "zen": "Ativar / sair do modo zen",
       "toggleFocus": "Alternar o layout Focus",
+      "away": "Vou sair / Voltei",
       "goTo": "Ir para: {screen}"
     }
   },
@@ -1418,6 +1419,8 @@
     "idleCompactDesc": "Uma conversa com mais de 100k tokens perde o cache de prompts depois de uma hora ociosa, e a mensagem seguinte relê todo o histórico pelo dobro do preço de entrada. Aos 54 minutos ela é compactada enquanto o cache ainda está ativo. Se o cache já expirou, a mensagem seguinte espera um resumo escrito pelo Haiku e abre uma nova sessão sobre ele, ou a conversa é compactada antes quando ainda há tarefas em segundo plano rodando.",
     "chatAutoResume": "Retomar sozinhos os turnos interrompidos",
     "chatAutoResumeDesc": "Quando um limite de uso interrompe um turno, a conversa é retomada sozinha assim que o limite é liberado, mesmo que a aba ou o aplicativo tenha sido fechado. Se não for possível acessar a API, ela é retomada quando a API voltar a responder. Cada conversa mostra isso, e você pode cancelar ali mesmo.",
+    "awayAuto": "Considerar que saí quando deixo o computador",
+    "awayAutoDesc": "Assim que o computador é bloqueado ou fica 10 minutos sem uso, as sessões guardam as perguntas para depois, seguem com o que não depende delas e então perguntam tudo junto. Nada é respondido por você. O botão em forma de porta na barra de título faz isso manualmente.",
     "chatAutoCompactWindow": "Compactação automática",
     "chatAutoCompactWindowDesc": "Tamanho em que o Claude Code compacta uma conversa por conta própria. Por padrão depende do modelo: alguns modelos com 1M de contexto compactam perto de 400k tokens para baratear as sessões longas, outros usam quase toda a janela. O indicador de contexto mostra onde a conversa atual será compactada. A janela completa deixa a conversa crescer até o limite do modelo, com um custo maior por mensagem. Enquanto o revezamento acima estiver ativado, vale a janela dele. Vale a partir da próxima sessão.",
     "chatAutoCompactDefault": "Padrão do Claude Code (depende do modelo)",
@@ -6278,6 +6281,23 @@
       "worktree": "Criando o worktree…",
       "session": "Iniciando a sessão…"
     }
+  },
+  "away": {
+    "short": "Vou sair",
+    "label": "Ausente",
+    "off": "Vou sair: as sessões guardam as perguntas para depois e seguem com o resto. Clique com o botão direito para mais opções.",
+    "on": "Você está ausente: as sessões guardam as perguntas para depois e seguem com o resto. Clique quando voltar.",
+    "onAuto": "Ninguém usa este computador há algum tempo: as sessões guardam as perguntas para depois e seguem com o resto. Clique quando voltar.",
+    "autoOn": "Ativar sozinho quando eu sair",
+    "autoOff": "Parar de ativar sozinho",
+    "autoDetail": "Computador bloqueado ou sem uso por 10 minutos",
+    "back": "Você voltou, ausência de {duration}",
+    "waitingOne": "1 sessão espera por você.",
+    "waitingMany": "{count} sessões esperam por você.",
+    "resultsOne": "1 resultado para ler.",
+    "resultsMany": "{count} resultados para ler.",
+    "show": "Ver",
+    "putAside": "Você estava ausente, guardado para depois: {what}"
   },
   "devices": {
     "tabTitle": "Dispositivos",

@@ -959,6 +959,7 @@
       "themes": "Tema dan suasana",
       "zen": "Aktifkan / keluar mode zen",
       "toggleFocus": "Alihkan tata letak Focus",
+      "away": "Saya pergi / Saya kembali",
       "goTo": "Buka: {screen}"
     }
   },
@@ -1418,6 +1419,8 @@
     "idleCompactDesc": "Percakapan di atas 100k token kehilangan cache prompt-nya setelah satu jam menganggur, dan pesan berikutnya membaca ulang seluruh riwayat dengan dua kali harga input. Pada menit ke-54 percakapan dipadatkan selagi cache masih hangat. Jika cache sudah kedaluwarsa, pesan berikutnya menunggu ringkasan yang ditulis Haiku dan membuka sesi baru di atasnya, atau percakapan dipadatkan dulu bila tugas latar belakang masih berjalan.",
     "chatAutoResume": "Lanjutkan otomatis giliran yang terputus",
     "chatAutoResumeDesc": "Saat batas penggunaan menghentikan sebuah giliran, percakapan dilanjutkan sendiri begitu batas dibuka, meskipun tab atau aplikasi sempat ditutup. Jika API tidak dapat dijangkau, percakapan dilanjutkan setelah API menjawab lagi. Setiap percakapan menampilkannya, dan Anda dapat membatalkannya di sana.",
+    "awayAuto": "Anggap saya pergi saat saya meninggalkan komputer",
+    "awayAutoDesc": "Begitu komputer terkunci atau tidak dipakai selama 10 menit, sesi menyimpan pertanyaannya untuk nanti, melanjutkan yang tidak bergantung padanya, lalu menanyakan semuanya sekaligus. Tidak ada yang pernah dijawab atas nama Anda. Tombol berbentuk pintu di bilah judul melakukannya secara manual.",
     "chatAutoCompactWindow": "Pemadatan otomatis",
     "chatAutoCompactWindowDesc": "Ukuran saat Claude Code memadatkan percakapan dengan sendirinya. Secara default bergantung pada model: sebagian model dengan konteks 1M memadatkan di sekitar 400k token agar sesi panjang lebih hemat, yang lain memakai hampir seluruh jendelanya. Indikator konteks menunjukkan di mana percakapan ini akan dipadatkan. Jendela penuh membiarkan percakapan tumbuh sampai batas model terlebih dahulu, dengan biaya per pesan yang lebih tinggi. Selama estafet di atas aktif, jendelanya sendiri yang berlaku. Berlaku mulai sesi berikutnya.",
     "chatAutoCompactDefault": "Default Claude Code (bergantung pada model)",
@@ -6278,6 +6281,23 @@
       "worktree": "Membuat worktree…",
       "session": "Memulai sesi…"
     }
+  },
+  "away": {
+    "short": "Saya pergi",
+    "label": "Pergi",
+    "off": "Saya pergi: sesi menyimpan pertanyaannya untuk nanti dan melanjutkan yang lain. Klik kanan untuk opsi lain.",
+    "on": "Anda sedang pergi: sesi menyimpan pertanyaannya untuk nanti dan melanjutkan yang lain. Klik saat Anda kembali.",
+    "onAuto": "Komputer ini sudah lama tidak dipakai: sesi menyimpan pertanyaannya untuk nanti dan melanjutkan yang lain. Klik saat Anda kembali.",
+    "autoOn": "Aktifkan sendiri saat saya pergi",
+    "autoOff": "Jangan aktifkan sendiri lagi",
+    "autoDetail": "Komputer terkunci, atau tidak dipakai selama 10 menit",
+    "back": "Selamat datang kembali, Anda pergi selama {duration}",
+    "waitingOne": "1 sesi menunggu Anda.",
+    "waitingMany": "{count} sesi menunggu Anda.",
+    "resultsOne": "1 hasil untuk dibaca.",
+    "resultsMany": "{count} hasil untuk dibaca.",
+    "show": "Tampilkan",
+    "putAside": "Anda sedang pergi, disimpan untuk nanti: {what}"
   },
   "devices": {
     "tabTitle": "Perangkat",

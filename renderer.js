@@ -850,6 +850,15 @@ const settingsPanelReady = new Promise((resolve) => { _settingsPanelReady = reso
     settingsState,
     setSetting,
   });
+  require('./src/renderer/ui/components/AwayButton').mountAwayButton({
+    anchor: document.getElementById('titlebar-time'),
+    api: api.away,
+    getTerminals: () => terminalsState.get().terminals,
+    nextWaiting: () => TerminalManager.nextWaiting(),
+    showToast: (opts) => ToastComponent.showToast(opts),
+    settingsState,
+    setSetting,
+  });
   // The pixel Claude companion (settings.companionEnabled).
   try {
     require('./src/renderer/ui/companion/ClaudeCompanion').initCompanion({

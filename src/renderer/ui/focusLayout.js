@@ -95,6 +95,7 @@ function createFocusLayout(deps) {
         <button type="button" class="focus-icon-btn focus-stats-btn" id="focus-stats" aria-haspopup="dialog" title="${escapeHtml(t('focus.stats'))}">
           ${ICONS.clock}<span id="focus-stats-label"></span>
         </button>
+        <span class="focus-away-slot" id="focus-away-slot"></span>
         <span class="focus-ambience-slot" id="focus-ambience-slot"></span>
         <button type="button" class="focus-icon-btn" id="focus-settings" title="${escapeHtml(t('settings.title'))}" aria-label="${escapeHtml(t('settings.title'))}">${ICONS.gear}<span class="focus-label">${escapeHtml(t('focus.settingsShort'))}</span></button>
       </div>
@@ -436,6 +437,7 @@ function createFocusLayout(deps) {
       const ambienceBtn = document.querySelector('.titlebar-ambience-btn');
       if (ambienceBtn) ambienceBtn.dataset.focusLabel = t('ambience.buttonLabel');
       borrow(ambienceBtn, $('focus-ambience-slot'));
+      borrow(document.getElementById('away-btn'), $('focus-away-slot'));
       borrow(time, store);
       // The tab row is hidden here, and with it the "your turn" button at
       // its end: it moves beside the session chip (terminal/yourTurn.js).

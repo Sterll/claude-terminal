@@ -97,6 +97,7 @@ const { contextTokensFromMessage, contextTokensFromUsage, contextWindowFromResul
 const { resolveAutoCompactWindow, compactionFromContextUsage, compactionPoint } = require('../../../shared/auto-compact');
 const { parseTerminalCommand } = require('../../../shared/terminal-commands');
 const { isUserActionTool, cannotMessage, readUserActionResult } = require('../../../shared/user-action');
+const { readAside } = require('../../../shared/away');
 const { actionFromInput, settleActionCard, buildSettledActionCard, toggleActionSteps } = require('./chat/actionCard');
 const { RESTORED_PREFIX, findShutdownQuestion, answerText: interruptedAnswerText, parseAnswerText, isRestoredRequest } = require('./chat/interruptedQuestion');
 const { isCutReply, markReplyAborted } = require('./chat/abortedReply');
@@ -9289,6 +9290,8 @@ class ChatView extends BaseComponent {
     } catch (_) { /* no CSS.escape: treated as not on screen */ }
     if (card?.classList.contains('settled')) return;
     const output = extractResultText(block);
+    const aside = readAside(output);
+    if (aside && !card) { appendSystemNotice(t('away.putAside', { what: aside }), 'info'); return; }
     if (card) {
       let cardInput = input;
       if (!cardInput) {
@@ -9389,6 +9392,9 @@ class ChatView extends BaseComponent {
       }
     }
     if (!matchedCard) {
+      // A question never has a card of its own: put aside, it leaves this line.
+      const aside = block.is_error ? readAside(extractResultText(block)) : null;
+      if (aside) { appendSystemNotice(t('away.putAside', { what: aside }), 'info'); return; }
       console.warn('[ChatView] tool_result unmatched, tool_use_id:', block.tool_use_id, 'toolCards size:', toolCards.size);
       return;
     }
@@ -11288,6 +11294,15 @@ class ChatView extends BaseComponent {
 
         } else if (msg.role === 'assistant' && msg.type === 'tool_use') {
           if (msg.toolName === 'TodoWrite' || msg.toolName === 'TaskCreate' || msg.toolName === 'TaskUpdate' || msg.toolName === 'TaskList' || msg.toolName === 'TaskGet') continue;
+
+          // A question or an action put aside while the user was away
+          const aside = msg.toolName === 'AskUserQuestion' || isUserActionTool(msg.toolName) ? readAside(toolResults.get(msg.toolUseId)) : null;
+          if (aside) {
+            const el = buildSystemNotice(t('away.putAside', { what: aside }), 'info');
+            el.classList.add('history');
+            fragment.appendChild(el);
+            continue;
+          }
 
           // Same for an action the user was asked to take: it comes back as
           // the answered card, read from its result (chat/actionCard.js).

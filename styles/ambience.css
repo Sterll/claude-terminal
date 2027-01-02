@@ -2066,3 +2066,18 @@ body.compact-projects .project-item:not(.active):hover .terminal-count { visibil
 .customize-image-btn:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
 .customize-image-btn--ghost { background: color-mix(in srgb, var(--ct-text) 7%, transparent); color: var(--text-secondary); font-weight: 500; }
 .customize-image-btn--ghost:hover { background: color-mix(in srgb, var(--ct-text) 12%, transparent); color: var(--text-primary); }
+
+/* The "I'm away" switch beside it (AwayButton.js): an icon, and a label once on. */
+.titlebar-away-btn.on,
+body.ct-layout-focus .focus-away-slot .titlebar-away-btn.on {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 10px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+.titlebar-away-label:empty { display: none; }

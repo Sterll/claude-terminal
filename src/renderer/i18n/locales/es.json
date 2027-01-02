@@ -951,6 +951,7 @@
       "themes": "Temas y ambiente",
       "zen": "Activar / salir del modo zen",
       "toggleFocus": "Alternar la disposición Focus",
+      "away": "Me ausento / He vuelto",
       "goTo": "Ir a: {screen}"
     },
     "noResultFor": "Sin resultados para \"{query}\"",
@@ -1415,6 +1416,8 @@
     "idleCompactDesc": "Una conversación de más de 100k tokens pierde su caché de prompts tras una hora inactiva, y su siguiente mensaje vuelve a leer todo el historial al doble del precio de entrada. A los 54 minutos se compacta mientras la caché sigue activa. Si la caché ya ha expirado, el siguiente mensaje espera un resumen escrito por Haiku y abre una nueva sesión sobre él, o la conversación se compacta primero si aún hay tareas en segundo plano en curso.",
     "chatAutoResume": "Reanudar solos los turnos interrumpidos",
     "chatAutoResumeDesc": "Cuando un límite de uso detiene un turno, la conversación se reanuda sola en cuanto se levanta el límite, aunque la pestaña o la aplicación se hayan cerrado. Si no se puede acceder a la API, se reanuda cuando vuelve a responder. Cada conversación lo indica y puedes cancelarlo allí.",
+    "awayAuto": "Considerarme ausente cuando dejo el ordenador",
+    "awayAutoDesc": "En cuanto el ordenador se bloquea o lleva 10 minutos sin usarse, las sesiones guardan sus preguntas para más tarde, siguen con lo que no depende de ellas y luego lo preguntan todo junto. Nunca se responde nada por ti. El botón con forma de puerta de la barra de título lo hace a mano.",
     "chatAutoCompactWindow": "Compactación automática",
     "chatAutoCompactWindowDesc": "Tamaño al que Claude Code compacta una conversación por su cuenta. Por defecto depende del modelo: algunos modelos con 1M de contexto compactan hacia los 400k tokens para abaratar las sesiones largas, otros usan casi toda su ventana. El indicador de contexto muestra dónde se compactará la conversación actual. La ventana completa deja crecer la conversación hasta el límite del modelo, con un coste mayor por mensaje. Mientras el relevo de arriba está activado, se aplica su propia ventana. Se aplica a partir de la próxima sesión.",
     "chatAutoCompactDefault": "Valor por defecto de Claude Code (depende del modelo)",
@@ -6278,6 +6281,23 @@
       "worktree": "Creando el worktree…",
       "session": "Iniciando la sesión…"
     }
+  },
+  "away": {
+    "short": "Me ausento",
+    "label": "Ausente",
+    "off": "Me ausento: las sesiones guardan sus preguntas para más tarde y siguen con el resto. Clic derecho para más opciones.",
+    "on": "Estás ausente: las sesiones guardan sus preguntas para más tarde y siguen con el resto. Haz clic cuando vuelvas.",
+    "onAuto": "Nadie ha usado este ordenador desde hace un rato: las sesiones guardan sus preguntas para más tarde y siguen con el resto. Haz clic cuando vuelvas.",
+    "autoOn": "Activarlo solo cuando me voy",
+    "autoOff": "Dejar de activarlo solo",
+    "autoDetail": "Ordenador bloqueado o sin usar durante 10 minutos",
+    "back": "Has vuelto, estuviste ausente {duration}",
+    "waitingOne": "1 sesión te espera.",
+    "waitingMany": "{count} sesiones te esperan.",
+    "resultsOne": "1 resultado por leer.",
+    "resultsMany": "{count} resultados por leer.",
+    "show": "Ver",
+    "putAside": "Estabas ausente, guardado para más tarde: {what}"
   },
   "devices": {
     "tabTitle": "Dispositivos",

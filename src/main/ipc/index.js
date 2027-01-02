@@ -46,6 +46,7 @@ const { registerPreviewHandlers } = require('./preview.ipc');
 const { registerProjectTypeHandlers } = require('./project-types.ipc');
 const { registerSessionWaitHandlers } = require('./session-wait.ipc');
 const { registerSshHandlers } = require('./ssh.ipc');
+const { registerAwayHandlers } = require('./away.ipc');
 
 /**
  * Register all IPC handlers
@@ -101,6 +102,7 @@ function registerAllHandlers(mainWindow) {
   registerProjectTypeHandlers();
   registerSessionWaitHandlers();
   registerSshHandlers();
+  registerAwayHandlers();
 
   // Wire terminal PTY exits → workflow triggers (no circular dep)
   const terminalService = require('../services/TerminalService');

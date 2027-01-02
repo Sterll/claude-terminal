@@ -113,6 +113,7 @@ const isComputer = guest => guest.startsWith('pc:');
 const mayDrive = guest => !isComputer(guest) || (account.state().phase === 'ready' && account.state().drivable);
 
 function isAway() {
+  if (require('../services/AwayService').isAway()) return true;
   try { return require('electron').powerMonitor.getSystemIdleState(60) !== 'active'; } catch { return false; }
 }
 
@@ -164,6 +165,7 @@ function buildPeers() {
     onTabs: tabs => notices.update(tabs),
   });
   notices = createPhoneNotices({ file: path.join(dataDir, 'phone-push.json'), isAway, computer: os.hostname() });
+  require('../services/AwayService').setOnPhone(() => notices.watched);
   phones = createPhoneGuests({
     request: (guest, op, args) => host.request(guest, op, args),
     about: describeComputer,
