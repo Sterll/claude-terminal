@@ -7,6 +7,7 @@ const { marked } = require('marked');
 const DOMPurify = require('dompurify');
 const { escapeHtml, highlight } = require('../../utils');
 const { t } = require('../../i18n');
+const { isMediaName } = require('../../../shared/media-names');
 
 // Block renderers
 const { renderDiffBlock, renderMermaidBlock, renderSvgBlock, renderMathBlock, renderHtmlPreviewBlock } = require('./blocks/code');
@@ -227,7 +228,8 @@ function configure() {
         if (hexMatch) {
           return `<span class="chat-color-swatch"><span class="chat-color-dot" style="background:${escapeHtml(text)}"></span>${escapeHtml(text)}</span>`;
         }
-        return `<code class="chat-inline-code">${escapeHtml(text)}</code>`;
+        // In a conversation, the name of an image or a video opens it
+        return `<code class="chat-inline-code${isMediaName(text) ? ' chat-media-link' : ''}">${escapeHtml(text)}</code>`;
       },
 
       // ── Tables (interactive) ──

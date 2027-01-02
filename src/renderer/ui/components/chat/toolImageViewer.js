@@ -16,7 +16,7 @@ const { imageDataUrl } = require('./toolImages');
  * @param {object} deps
  * @param {HTMLElement} deps.root
  * @param {string} deps.holders selector of the elements that hold a result
- * @param {{ open: (srcs: string[], index: number) => void }} deps.lightbox
+ * @param {{ open: (srcs: string[], index: number, paths?: string[]) => void }} deps.lightbox
  * @param {(which: { toolUseId: string, agentCallId?: string, index: number }) => Promise<{ base64: string, mediaType: string }|null>} deps.loadImage
  * @param {(path: string) => Promise<string>} deps.urlOf the URL of an image path, rejects when its machine does not give it
  */
@@ -85,7 +85,7 @@ function createToolImageViewer({ root, holders, lightbox, loadImage, urlOf }) {
         probe.onerror = reject;
         probe.src = url;
       });
-      if (!destroyed) lightbox.open([url], 0);
+      if (!destroyed) lightbox.open([url], 0, [path]);
     } catch {
       if (destroyed) return;
       const Toast = require('../Toast');
@@ -103,7 +103,10 @@ function createToolImageViewer({ root, holders, lightbox, loadImage, urlOf }) {
     const img = e.target.closest('.chat-inline-img') || wrap?.querySelector('.chat-inline-img');
     if (img) {
       const all = [...(img.closest('.chat-inline-images')?.querySelectorAll('.chat-inline-img') || [img])];
-      lightbox.open(all.map(one => one.src), Math.max(0, all.indexOf(img)));
+      // The file of an image Claude read is the card's own path
+      const pathOf = one => one.closest('.chat-inline-img-wrap')?.dataset.imageSource
+        || one.closest('.chat-tool-content')?.querySelector('.chat-tool-content-path [data-file-path]')?.dataset.filePath || '';
+      lightbox.open(all.map(one => one.src), Math.max(0, all.indexOf(img)), all.map(pathOf));
       return true;
     }
     const link = e.target.closest('.chat-image-link');

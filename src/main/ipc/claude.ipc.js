@@ -14,6 +14,7 @@ const { supersededUuids } = require('../../shared/superseded-messages');
 const { parseQuestionImagesText } = require('../../shared/question-images');
 const { toolOutcome } = require('../../shared/tool-outcome');
 const { repliedInChat } = require('../../shared/replied-in-chat');
+const { findNamedMedia } = require('../utils/namedMedia');
 const { cliNoticeText } = require('../../shared/cli-notices');
 const {
   isTranscriptOnlyLine,
@@ -2736,6 +2737,20 @@ function registerClaudeHandlers() {
     } catch (err) {
       console.error('[chat-tool-image] Error:', err.message);
       return { success: false, error: err.message, ...remoteFailure(err) };
+    }
+  });
+
+  // The images and videos a question or a reply names, where the session left them
+  ipcMain.handle('chat-find-media', async (_event, { projectPath, sessionId, names } = {}) => {
+    try {
+      // On a host, the renderer asks for the file under the project's folder
+      if (isRemotePath(projectPath)) return { success: false, error: 'Not available for a remote project' };
+      const transcript = sessionId ? await localTranscript(projectPath, sessionId) : null;
+      const files = await findNamedMedia({ names, projectPath, walkFromEnd: transcript ? onLine => forEachLineFromEnd(transcript, onLine) : null });
+      return { success: true, files };
+    } catch (err) {
+      console.error('[chat-find-media] Error:', err.message);
+      return { success: false, error: err.message };
     }
   });
 

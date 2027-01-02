@@ -39,7 +39,7 @@ describe('what main accepts from the renderer', () => {
     const ok = { base64: 'QUJD', mediaType: 'image/png' };
     expect(usableImages([ok, { base64: '', mediaType: 'image/png' }, { base64: 'QQ', mediaType: 'image/svg+xml' }, null, { ...ok, name: 'x' }]))
       .toEqual([ok, ok]);
-    expect(usableImages(Array(9).fill(ok))).toHaveLength(MAX_QUESTION_IMAGES);
+    expect(usableImages(Array(MAX_QUESTION_IMAGES + 4).fill(ok))).toHaveLength(MAX_QUESTION_IMAGES);
     expect(usableImages('nope')).toEqual([]);
   });
 });

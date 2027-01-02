@@ -157,7 +157,18 @@ function createQuestionImages({ card, groups, activeGroup, onDrop }) {
     fieldOf(group).focus();
   });
 
+  /** Images made for a field rather than attached by hand, in place of the last ones from that source. */
+  function put(group, source, images) {
+    const list = listOf(stepOf(group));
+    list.splice(0, list.length, ...list.filter((image) => image.source !== source));
+    const room = MAX_QUESTION_IMAGES - total() - reads.size;
+    if (images.length > room) warn(t('chat.attachTooMany', { max: MAX_QUESTION_IMAGES }));
+    list.push(...images.slice(0, Math.max(0, room)).map((image) => ({ ...image, source })));
+    draw(group);
+  }
+
   return {
+    put,
     /** Null when every image has landed, else a promise for when they have. */
     ready: () => (reads.size ? Promise.all([...reads]) : null),
     count: (step) => listOf(step).length,

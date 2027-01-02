@@ -61,6 +61,9 @@ const { createElapsedTimer } = require('./chat/elapsedTimer');
 const { createVoiceButton } = require('./chat/voiceButton');
 const { joinPrefix } = require('../../services/voice/transcript');
 const { createLightbox } = require('./chat/lightbox');
+const { createMediaReview, emptyReview } = require('./chat/mediaReview');
+const { createCardMedia } = require('./chat/cardMedia');
+const { mediaKind } = require('../../../shared/media-names');
 const { attachExportMenu } = require('./chat/exportConversation');
 const { createTranscriptSearch } = require('./chat/transcriptSearch');
 const { createAttachmentTray } = require('./chat/attachmentTray');
@@ -427,7 +430,8 @@ class ChatView extends BaseComponent {
   const recapUserPrompts = []; // first 5 user prompts
   const recapSessionStartTime = Date.now();
 
-  const lightbox = createLightbox();
+  const mediaReview = createMediaReview();
+  const lightbox = createLightbox({ onAnnotate: ({ url, name }) => annotate({ url, name: projectFs.isRemote(name) ? require('../../../shared/remote-path').toPosix(name) : name, kind: 'image' }) });
 
   // ── Build DOM ──
 
@@ -972,6 +976,14 @@ class ChatView extends BaseComponent {
     for (const image of images) if (image.base64) attachments.push(image);
     if (images.length) attachments.render();
     setInputText([text, draft].filter(Boolean).join('\n'));
+    inputEl.focus();
+  }
+
+  /** Text and pictures for the message being written, after what it already holds. */
+  function addToComposer({ text, images }) {
+    for (const image of images) attachments.push(image);
+    if (images.length) attachments.render();
+    setInputText([getInputText().trim(), text].filter(Boolean).join('\n\n'));
     inputEl.focus();
   }
 
@@ -3720,6 +3732,60 @@ class ChatView extends BaseComponent {
     },
   });
 
+  /** The image and video files among some names, where this session left them. */
+  async function locateMedia(names) {
+    if (peer || !project.path) return [];
+    let paths;
+    if (projectFs.isRemote(project.path)) {
+      paths = Object.fromEntries(names.map(name => [name, resolveImagePath(/[\\/]/.test(name) ? name : `./${name}`, imageBase())]));
+    } else {
+      const res = await api.chat.findMedia({ projectPath: project.path, sessionId: [...transcriptSessions].pop(), names }).catch(() => null);
+      paths = res?.files || {};
+    }
+    const files = await Promise.all(names.filter(name => paths[name])
+      .map(name => imageUrl(paths[name]).then(url => ({ name, url }), () => null)));
+    return destroyed ? [] : files.filter(Boolean);
+  }
+
+  const cardMedia = createCardMedia({
+    locate: locateMedia,
+    review: mediaReview,
+    onDrawn(card) {
+      if (userHasScrolled || card.offsetHeight <= messagesEl.clientHeight) { scrollToBottom(); return; }
+      // Too tall to show whole: from the question, not from its button. At once,
+      // since the end of the chat is followed again from the first scroll near it.
+      userHasScrolled = true;
+      card.scrollIntoView({ block: 'start' });
+    },
+  });
+
+  /** Notes on a file that no card asks about: they wait here, then go to the composer. */
+  const openReviews = new Map();
+
+  function annotate({ url, name, kind }) {
+    const key = name || url;
+    if (!openReviews.has(key)) openReviews.set(key, emptyReview());
+    mediaReview.open({
+      url, name, kind,
+      state: openReviews.get(key),
+      submitLabel: t('chat.mediaToMessage'),
+      onSubmit(notes) {
+        openReviews.delete(key);
+        if (activeChatTab !== 'conversation') switchChatTab('conversation');
+        addToComposer(notes);
+      },
+    });
+  }
+
+  /** A file named in a reply. */
+  async function openNamedMedia(name) {
+    const [file] = await locateMedia([name]);
+    if (destroyed) return;
+    if (!file) require('./Toast').showToast({ message: `${t('chat.fileNotFound')}: ${name}`, type: 'warning' });
+    else if (mediaKind(name) === 'video') annotate({ ...file, kind: 'video' });
+    else lightbox.open([file.url], 0, [name]);
+  }
+
   const readImages = createReadImages({
     root: messagesEl,
     enabled: () => getSetting('chatOpenReadImages') === true,
@@ -3908,6 +3974,12 @@ class ChatView extends BaseComponent {
     // Same for the images of a message or of a tool's output, and the paths to one
     if (toolImages.handleClick(e) || subagentTools.handleToggle(e.target)) {
       e.stopPropagation();
+      return;
+    }
+
+    const mediaLink = e.target.closest('.chat-media-link');
+    if (mediaLink && !peer) {
+      openNamedMedia(mediaLink.textContent);
       return;
     }
 
@@ -4560,7 +4632,7 @@ class ChatView extends BaseComponent {
         const questions = JSON.parse(card.dataset.questions || '[]');
         const answers = JSON.parse(card.dataset.collectedAnswers || '{}');
         const group = card.querySelector('.chat-question-group.active');
-        const chosen = group?.querySelector('.chat-question-option.selected') || group?.querySelector('.chat-question-custom-input')?.value.trim() || images.length;
+        const chosen = group?.querySelector('.chat-question-option.selected') || group?.querySelector('.chat-question-custom-input')?.value.trim() || images.length || cardMedia.notesOf(group);
         const current = chosen ? collectCurrentAnswer(card) : null;
         if (current) answers[current.question] = current.answer;
         result = { behavior: 'allow', updatedInput: repliedInput(questions, answers) };
@@ -5183,7 +5255,7 @@ class ChatView extends BaseComponent {
   function resolvedQuestionHtml(answers, images = [], replied = []) {
     const pairsHtml = Object.entries(answers).map(([question, answer]) => {
       const { text, imagesHtml } = answerParts(answer, images);
-      return `<div class="chat-qa-pair">
+      return `<div class="chat-qa-pair${text.includes('\n') ? ' long' : ''}">
         <span class="chat-qa-question">${escapeHtml(question)}</span>
         ${text ? `<span class="chat-qa-answer">${escapeHtml(text)}</span>` : ''}
       </div>${imagesHtml}`;
@@ -5266,16 +5338,18 @@ class ChatView extends BaseComponent {
     const customInput = group.querySelector('.chat-question-custom-input');
     const attached = questionImages.get(card);
     const count = attached?.count(step) || 0;
+    const notes = cardMedia.notesOf(group);
 
     let answer = '';
     if (customInput && customInput.value.trim()) {
       answer = customInput.value.trim();
     } else if (selected.length > 0) {
       answer = Array.from(selected).map(s => s.dataset.label).join(', ');
-    } else if (!count) {
+    } else if (!count && !notes) {
       answer = q.options[0]?.label || '';
     }
-    // Images alone are an answer: nothing was picked in the user's name
+    // Images and notes alone are an answer: nothing was picked in the user's name
+    answer = [answer, notes].filter(Boolean).join('\n\n');
     return { question: q.question, answer: count ? tagAnswer(answer, attached.countBefore(step), count) : answer };
   }
 
@@ -7803,7 +7877,9 @@ class ChatView extends BaseComponent {
       el.scrollIntoView({ behavior: 'smooth', block: 'end' });
     });
 
-    takeImages(el, el.querySelectorAll('.chat-question-group'), () => el.querySelector('.chat-question-group.active'));
+    const groups = [...el.querySelectorAll('.chat-question-group')];
+    takeImages(el, groups, () => el.querySelector('.chat-question-group.active'));
+    cardMedia.attach(el, groups, questions, questionImages.get(el));
 
     // Enter key on custom inputs advances or submits
     el.querySelectorAll('.chat-question-custom-input').forEach(inp => {
@@ -11799,6 +11875,7 @@ class ChatView extends BaseComponent {
       toolImages.destroy();
       readImages.destroy();
       lightbox.destroy();
+      mediaReview.destroy();
       // Remove global listeners
       search.destroy();
       window.removeEventListener('blur', _onShiftBlur);

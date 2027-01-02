@@ -5,14 +5,23 @@
  * it has to sit above the composer, the tab strip and the modals, and nesting
  * it in a scroll container that clips its own overflow would fight all three.
  *
- * Owns nothing of the conversation — hand it a list of URLs and an index. The
+ * Owns nothing of the conversation — hand it a list of URLs and an index, and
+ * the files they come from when those are known, for `onAnnotate`. The
  * key handler is bound on open and released on close, so a closed lightbox
  * leaves no listener behind to swallow Escape from whatever has focus next.
  */
 
-function createLightbox() {
+const { t } = require('../../../i18n');
+const { escapeHtml } = require('../../../utils');
+
+/**
+ * @param {{ onAnnotate?: (image: { url: string, name: string }) => void }} [deps]
+ *   without it the image can only be looked at
+ */
+function createLightbox({ onAnnotate } = {}) {
   let el = null;
   let images = [];
+  let names = [];
   let index = 0;
 
   function ensure() {
@@ -30,6 +39,10 @@ function createLightbox() {
       <button class="chat-lightbox-next" aria-label="Next">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
       </button>
+      ${onAnnotate ? `<button class="chat-lightbox-annotate">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-1L19 8l-3-3L5 16z"/><path d="M14 7l3 3"/></svg>
+        ${escapeHtml(t('chat.mediaAnnotate'))}
+      </button>` : ''}
       <img class="chat-lightbox-img" alt="" />
       <div class="chat-lightbox-counter"></div>
     `;
@@ -37,13 +50,18 @@ function createLightbox() {
 
     el.querySelector('.chat-lightbox-backdrop').addEventListener('click', close);
     el.querySelector('.chat-lightbox-close').addEventListener('click', close);
+    el.querySelector('.chat-lightbox-annotate')?.addEventListener('click', () => {
+      close();
+      onAnnotate({ url: images[index], name: names[index] || '' });
+    });
     el.querySelector('.chat-lightbox-prev').addEventListener('click', () => navigate(-1));
     el.querySelector('.chat-lightbox-next').addEventListener('click', () => navigate(1));
   }
 
-  function open(srcs, startIndex) {
+  function open(srcs, startIndex, paths = []) {
     ensure();
     images = srcs;
+    names = paths;
     index = startIndex;
     updateImage();
     requestAnimationFrame(() => el?.classList.add('active'));

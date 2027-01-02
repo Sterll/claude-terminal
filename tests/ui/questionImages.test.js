@@ -144,7 +144,7 @@ test('an image dropped on the card answers it, and stays out of the composer', a
   expect(wrapper.querySelector('.chat-dragover')).toBeNull();
 });
 
-test('a removed image is not sent, a file that is no image is refused, and five is the most', async () => {
+test('a removed image is not sent, a file that is no image is refused, and ten is the most', async () => {
   const card = await ask(LOOK);
   paste(card, png());
   await settle();
@@ -154,9 +154,9 @@ test('a removed image is not sent, a file that is no image is refused, and five 
   expect(thumbs(card)).toHaveLength(0);
   expect(document.body.textContent).toContain('notes.md');
 
-  paste(card, ...Array.from({ length: 7 }, (_, i) => png(`${i}.png`)));
+  paste(card, ...Array.from({ length: 12 }, (_, i) => png(`${i}.png`)));
   await settle();
-  expect(thumbs(card)).toHaveLength(5);
+  expect(thumbs(card)).toHaveLength(10);
   card.querySelectorAll('.chat-image-remove').forEach(() => card.querySelector('.chat-image-remove').click());
   press(card);
   await settle();

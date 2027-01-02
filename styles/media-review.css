@@ -1,0 +1,437 @@
+/* Images and videos to judge: on a question card (chat/cardMedia.js), and over
+   the whole window to annotate them (chat/mediaReview.js). */
+
+/* ── On a question card ── */
+.chat-question-media {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.chat-media-item {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--bg-primary);
+}
+
+/* A height of its own: the card does not jump as its pictures load */
+.chat-media-item > img,
+.chat-media-item > video {
+  display: block;
+  width: 100%;
+  height: 180px;
+  object-fit: contain;
+}
+
+.chat-question-media.single .chat-media-item > img,
+.chat-question-media.single .chat-media-item > video {
+  height: min(340px, 42vh);
+}
+
+.chat-media-item > img {
+  cursor: zoom-in;
+}
+
+.chat-media-item figcaption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 10px;
+  border-top: 1px solid var(--border-color);
+  font-size: var(--font-xs);
+  color: var(--text-secondary);
+}
+
+.chat-media-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-media-annotate {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-media-annotate:hover,
+.chat-media-annotate:focus-visible {
+  background: var(--bg-hover);
+}
+
+.chat-media-annotate.noted {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.chat-media-annotate svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* A file named in a reply opens on click, unless it is on another computer */
+.chat-view:not(.peer) .chat-messages .chat-media-link {
+  cursor: pointer;
+}
+
+.chat-view:not(.peer) .chat-messages .chat-media-link:hover {
+  text-decoration: underline;
+}
+
+/* An answer with notes in it is read, not glanced at */
+.chat-qa-pair.long {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.chat-qa-pair.long .chat-qa-question,
+.chat-qa-pair.long .chat-qa-answer {
+  max-width: 100%;
+  white-space: pre-line;
+}
+
+.chat-qa-pair.long .chat-qa-answer {
+  margin-left: 0;
+  padding: 6px 10px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* ── Over the whole window ── */
+.media-review {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--ct-bg, var(--bg-primary));
+  color: var(--text-primary);
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 320px;
+  -webkit-app-region: no-drag;
+}
+
+.media-review button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.media-review button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.media-review svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.mr-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mr-frame {
+  position: relative;
+}
+
+.mr-frame[hidden] {
+  display: none;
+}
+
+.mr-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mr-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.mr-error {
+  color: var(--text-secondary);
+  font-size: var(--font-base);
+}
+
+.mr-side {
+  grid-row: 1 / -1;
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px;
+  background: var(--ct-surface, var(--bg-secondary));
+  border-left: 1px solid var(--border-color);
+  font-size: var(--font-sm);
+}
+
+.mr-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mr-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.mr-head button,
+.mr-tools button,
+.mr-transport button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+}
+
+.mr-head button:hover,
+.mr-tools button:hover:not(:disabled),
+.mr-transport button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.mr-tools {
+  display: flex;
+  gap: 4px;
+}
+
+.mr-tools [aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.mr-tools [data-mr="undo"] {
+  margin-left: auto;
+}
+
+.mr-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.mr-notes {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mr-notes li {
+  display: flex;
+  align-items: flex-start;
+  border-radius: var(--radius-sm);
+}
+
+.mr-notes li:hover {
+  background: var(--bg-hover);
+}
+
+.mr-notes button {
+  border: 0;
+  background: none;
+  padding: 6px 8px;
+}
+
+.mr-notes [data-mr="open"] {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  text-align: left;
+}
+
+.mr-notes [data-mr="delete"] {
+  color: var(--text-muted);
+}
+
+.mr-notes [data-mr="delete"] svg {
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+}
+
+.mr-note-at,
+.mr-at,
+.mr-time {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.mr-note-text {
+  min-width: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.mr-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mr-editor textarea {
+  order: -1;
+  flex-basis: 100%;
+  resize: vertical;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  line-height: 1.45;
+}
+
+.mr-editor textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.mr-editor [data-mr="add"] {
+  margin-left: auto;
+  padding: 6px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+}
+
+.media-review .mr-submit {
+  padding: 9px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--bg-primary);
+  font-weight: 600;
+}
+
+.mr-transport {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px 14px;
+  font-size: var(--font-sm);
+}
+
+.mr-bar {
+  position: relative;
+  flex: 1;
+  margin: 0 8px;
+}
+
+.mr-bar input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* The thumb is 16px wide and stops at the ends of the track */
+.mr-marks {
+  position: absolute;
+  inset: -14px 8px auto;
+  height: 0;
+}
+
+.mr-marks i {
+  position: absolute;
+  transform: translateX(-50%);
+  font-style: normal;
+  font-size: var(--font-2xs);
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.mr-speed {
+  padding: 4px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+/* ── The lightbox's way in ── */
+.chat-lightbox-annotate {
+  position: absolute;
+  top: 16px;
+  right: 64px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--ct-surface-2, var(--bg-tertiary));
+  color: var(--text-primary);
+  font-size: var(--font-sm);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.chat-lightbox-annotate:hover {
+  background: var(--bg-hover);
+}
+
+.chat-lightbox-annotate svg {
+  width: 14px;
+  height: 14px;
+}

@@ -22,7 +22,7 @@
 const IMAGE_MEDIA_TYPES = Object.freeze(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
 /** How many images one card may carry, all its questions together. */
-const MAX_QUESTION_IMAGES = 5;
+const MAX_QUESTION_IMAGES = 10;
 
 const LEAD = 'The user attached images to their answer to your question. [Image n] in the answer is the nth image below.';
 /** The same for a reply that answers no question: a note, a reason to refuse. */
