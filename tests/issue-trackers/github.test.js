@@ -75,6 +75,41 @@ describe('which issues are the user\'s', () => {
     expect(sent()).toEqual(['Repositories', 'Issues', 'Issues', 'Issues']);
   });
 
+  test('past ten minutes the repositories are read again behind the list, which does not wait', async () => {
+    const at = jest.spyOn(Date, 'now');
+    try {
+      let down = false;
+      const c = client({ fetch: async (...args) => (down && JSON.parse(args[1].body).query.includes('query Repositories') ? fixture.reply(502, null) : fixture.fetch(...args)) });
+      at.mockReturnValue(1_000_000);
+      await list({}, c);
+      at.mockReturnValue(1_000_000 + 11 * 60 * 1000);
+      down = true;
+      expect((await list({}, c)).issues.length).toBeGreaterThan(0);
+      down = false;
+      at.mockReturnValue(1_000_000 + 22 * 60 * 1000);
+      await list({}, c);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await list({}, c);
+      expect(sent().filter((name) => name === 'Repositories')).toHaveLength(2);
+    } finally {
+      at.mockRestore();
+    }
+  });
+
+  test('labels and people are asked for only where the user can write, and a list stands without them', async () => {
+    const metadata = await client().metadata();
+    expect(metadata.people.map((p) => p.id)).toContain('grace');
+    expect(metadata.labels.length).toBeGreaterThan(0);
+    const details = fixture.requests().filter((r) => r.name === 'Details');
+    expect(details).toHaveLength(1);
+    expect(Object.values(details[0].variables)).not.toContain('handbook');
+
+    const slow = client({ fetch: async (...args) => (args[1].body.includes('query Details') ? fixture.reply(504, null) : fixture.fetch(...args)) });
+    const bare = await slow.metadata();
+    expect(bare.containers).toEqual(metadata.containers);
+    expect(bare.people.map((p) => p.id)).toEqual(['ada']);
+  });
+
   test('a repository list that failed is asked again, not remembered', async () => {
     let broken = true;
     const c = client({ fetch: async (...args) => (broken ? fixture.reply(502, null) : fixture.fetch(...args)) });

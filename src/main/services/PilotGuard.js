@@ -95,11 +95,11 @@ const MATCHER = '^mcp__.+__pilot_report$';
 const ASK_MATCHER = 'AskUserQuestion';
 const ACTION_MATCHER = '^mcp__.+__request_user_action$';
 /**
- * Every MCP tool whose name ends in `issue` or `ticket`: wide enough for the
+ * Every MCP tool whose name ends in `issue` or `ticket`, and GitHub's `issue_write`: wide enough for the
  * trackers' create tools below, whatever their casing, while the rest of a
  * session's MCP calls never reach the hook. filesTicket decides.
  */
-const TICKET_MATCHER = '^mcp__.+__.*(?:[Ii]ssue|[Tt]icket)$';
+const TICKET_MATCHER = '^mcp__.+__(?:.*(?:[Ii]ssue|[Tt]icket)|issue_write)$';
 const REPORT_TOOL = new RegExp(MATCHER);
 /**
  * A tracker's tool that files a new ticket: `create_issue` and its kin
@@ -108,10 +108,13 @@ const REPORT_TOOL = new RegExp(MATCHER);
  */
 const NEW_TICKET_TOOL = /^mcp__.+__(?:(?:jira_)?create[_-]?(?:issue|ticket)|new[_-]?(?:issue|ticket))$/i;
 const SAVE_ISSUE_TOOL = /^mcp__.+__save[_-]?issue$/i;
+/** GitHub's own server does both with one tool, told which by its `method`. */
+const WRITE_ISSUE_TOOL = /^mcp__.+__issue_write$/;
 
 function filesTicket(toolName, toolInput) {
   if (typeof toolName !== 'string') return false;
   if (NEW_TICKET_TOOL.test(toolName)) return true;
+  if (WRITE_ISSUE_TOOL.test(toolName)) return toolInput?.method === 'create';
   return SAVE_ISSUE_TOOL.test(toolName) && !toolInput?.id;
 }
 const MAX_TEXT = 4000;

@@ -76,7 +76,7 @@ function load() {
 const REPORT_TOOL = 'mcp__claude-terminal__pilot_report';
 const reportHook = (hooks) => hooks.PreToolUse.find((m) => m.matcher === '^mcp__.+__pilot_report$').hooks[0];
 const askHook = (hooks) => hooks.PreToolUse.find((m) => m.matcher === 'AskUserQuestion').hooks[0];
-const ticketHook = (hooks) => hooks.PreToolUse.find((m) => m.matcher === '^mcp__.+__.*(?:[Ii]ssue|[Tt]icket)$').hooks[0];
+const ticketHook = (hooks) => hooks.PreToolUse.find((m) => m.matcher === '^mcp__.+__(?:.*(?:[Ii]ssue|[Tt]icket)|issue_write)$').hooks[0];
 
 test('a tab\'s session gets the hooks; a session without a tab does not', async () => {
   const { service, query } = load();

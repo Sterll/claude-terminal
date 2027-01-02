@@ -150,6 +150,10 @@ describe('a ticket a topic\'s session files', () => {
     // Reads and updates reach the hook, and are not tickets filed.
     expect(filesTicket('mcp__claude_ai_Linear__get_issue', { id: 'DEMO-12' })).toBe(false);
     expect(filesTicket(LINEAR, { id: 'DEMO-12', state: 'Done' })).toBe(false);
+    // GitHub's own server creates and updates with one tool.
+    expect(matcher.test('mcp__github__issue_write')).toBe(true);
+    expect(filesTicket('mcp__github__issue_write', { method: 'create', title: 'x' })).toBe(true);
+    expect(filesTicket('mcp__github__issue_write', { method: 'update', issue_number: 4 })).toBe(false);
     expect(matcher.test('mcp__claude-terminal__tab_send')).toBe(false);
     expect(matcher.test('Bash')).toBe(false);
   });

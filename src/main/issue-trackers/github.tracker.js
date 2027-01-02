@@ -49,14 +49,19 @@ const CLOSE_REASONS = { completed: 'COMPLETED', not_planned: 'NOT_PLANNED' };
 const WRITE_PERMISSIONS = ['ADMIN', 'MAINTAIN', 'WRITE'];
 
 /**
- * The user's repositories, most recently pushed first, 25 to a page: each
- * brings its labels and the people it can be assigned to, and GitHub cuts a
- * request off after ten seconds. Past this many pages the oldest are left out
- * (an issue there still shows when it is assigned to the user or theirs).
+ * The user's repositories, most recently pushed first. Past this many pages the
+ * oldest are left out (an issue there still shows when it is assigned to the
+ * user, opened by them, or in a repository of their own).
  */
-const REPOSITORY_PAGE = 25;
-const REPOSITORY_MAX_PAGES = 12;
+const REPOSITORY_PAGE = 100;
+const REPOSITORY_MAX_PAGES = 2;
 const ACCOUNT_TTL_MS = 10 * 60 * 1000;
+/**
+ * Labels and assignable people come apart, and only for the repositories the
+ * user can write to: in a large public one they merely read, listing its
+ * people takes GitHub three seconds, and it cuts a request off after ten.
+ */
+const DETAILS_PAGE = 20;
 
 /** How many repositories a bare number typed in the search is looked up in. */
 const LOOKUP_MAX = 30;
@@ -432,7 +437,7 @@ function createClient({ secret, fetch, server = null }) {
   const ctx = { secret, fetch, address: addressOf(server) };
   let account = null; // { at, value: Promise } of the last readAccount()
 
-  /** The user and the repositories they can write to, with each one's labels and people. */
+  /** The user and the repositories they can write to. */
   async function readAccount() {
     const repositories = [];
     let login = '';
@@ -451,8 +456,6 @@ function createClient({ secret, fetch, server = null }) {
             nodes {
               id nameWithOwner viewerPermission
               owner { login }
-              labels(first: 100) { nodes { name color } }
-              assignableUsers(first: 100) { nodes { login avatarUrl } }
             }
             pageInfo { hasNextPage endCursor }
           }
@@ -462,7 +465,7 @@ function createClient({ secret, fetch, server = null }) {
       login = viewer.login;
       for (const r of nodesOf(viewer.repositories)) {
         if (!WRITE_PERMISSIONS.includes(r.viewerPermission)) continue;
-        repositories.push({ id: r.nameWithOwner, nodeId: r.id, owner: r.owner.login, labels: nodesOf(r.labels), people: nodesOf(r.assignableUsers) });
+        repositories.push({ id: r.nameWithOwner, nodeId: r.id, owner: r.owner.login });
       }
       const { hasNextPage, endCursor } = viewer.repositories.pageInfo;
       if (!hasNextPage || !endCursor) break;
@@ -471,13 +474,38 @@ function createClient({ secret, fetch, server = null }) {
     return { login, viewer, repositories };
   }
 
-  /** Every list needs it, so it is kept: the request a list costs is then the list's own. */
+  /**
+   * Every list needs it, so it is kept: the request a list costs is then the
+   * list's own. Reading it takes seconds, so an old one still serves while the
+   * next is read, and stays if that one fails.
+   */
   function getAccount({ refresh = false } = {}) {
-    if (account && !refresh && Date.now() - account.at < ACCOUNT_TTL_MS) return account.value;
+    if (account && !refresh) {
+      if (Date.now() - account.at < ACCOUNT_TTL_MS) return account.value;
+      account.at = Date.now();
+      const { value } = account;
+      readAccount().then((next) => { if (account?.value === value) account = { at: Date.now(), value: Promise.resolve(next) }; }, () => {});
+      return value;
+    }
     const entry = { at: Date.now(), value: readAccount() };
     account = entry;
     entry.value.catch(() => { if (account === entry) account = null; });
     return entry.value;
+  }
+
+  /** Labels and people of some repositories, for the menus: what GitHub will not give of them is left out. */
+  async function readDetails(repositories) {
+    const variables = {};
+    repositories.forEach((r, i) => { [variables[`owner${i}`], variables[`name${i}`]] = r.id.split('/'); });
+    try {
+      const data = await request(ctx, `query Details(${repositories.map((_, i) => `$owner${i}: String!, $name${i}: String!`).join(', ')}) {
+        ${repositories.map((_, i) => `at${i}: repository(owner: $owner${i}, name: $name${i}) { labels(first: 100) { nodes { name color } } assignableUsers(first: 100) { nodes { login avatarUrl } } }`).join('\n')}
+      }`, variables, { partial: true });
+      return repositories.map((_, i) => data[`at${i}`]).filter(Boolean);
+    } catch (err) {
+      if (err.code !== 'PROVIDER') throw err;
+      return [];
+    }
   }
 
   /** The issues at these places, leaving out the numbers that are nothing there, or a pull request. */
@@ -544,9 +572,11 @@ function createClient({ secret, fetch, server = null }) {
       const { viewer, repositories } = await getAccount({ refresh: true });
       const people = new Map([[viewer.login, toPerson(viewer)]]);
       const labels = new Map();
-      for (const r of repositories) {
-        for (const p of r.people) if (!people.has(p.login)) people.set(p.login, toPerson(p));
-        for (const l of r.labels) if (!labels.has(l.name.toLowerCase())) labels.set(l.name.toLowerCase(), toLabel(l));
+      const chunks = [];
+      for (let i = 0; i < repositories.length; i += DETAILS_PAGE) chunks.push(repositories.slice(i, i + DETAILS_PAGE));
+      for (const r of (await Promise.all(chunks.map(readDetails))).flat()) {
+        for (const p of nodesOf(r.assignableUsers)) if (!people.has(p.login)) people.set(p.login, toPerson(p));
+        for (const l of nodesOf(r.labels)) if (!labels.has(l.name.toLowerCase())) labels.set(l.name.toLowerCase(), toLabel(l));
       }
       return {
         keys: [], // a key starts with its repository, not with a prefix

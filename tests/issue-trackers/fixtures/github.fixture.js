@@ -266,7 +266,9 @@ const ROOT = {
         const all = REPOSITORIES.filter((r) => r.member !== false && !!r.archived === isArchived);
         const start = after ? Number(after) : 0;
         return {
-          nodes: all.slice(start, start + first).map(repositoryNode),
+          // GitHub takes three seconds to list the people of one large public
+          // repository, and cuts the whole request off after ten.
+          nodes: all.slice(start, start + first).map(repositoryNode).map((r) => ({ ...r, assignableUsers: () => { throw new TimedOut(); } })),
           pageInfo: { hasNextPage: start + first < all.length, endCursor: String(start + first) },
         };
       },
@@ -319,6 +321,8 @@ const ROOT = {
     },
   },
 };
+
+class TimedOut extends Error {}
 
 // ── A GraphQL reader, as much of one as the adapter's documents need ─────────
 
@@ -461,6 +465,7 @@ async function fetch(url, init = {}) {
     requests.push({ name: doc.name, query, variables });
     return reply(200, execute(doc, variables || {}));
   } catch (err) {
+    if (err instanceof TimedOut) return reply(504, null);
     if (err instanceof GraphQLError) return reply(200, { errors: [{ message: err.message, type: err.type || undefined }] });
     throw err;
   }
