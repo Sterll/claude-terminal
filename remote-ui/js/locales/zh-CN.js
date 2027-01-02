@@ -30,7 +30,7 @@ export default {
 
   'chat.placeholder': '给 Claude 发消息', 'chat.send': '发送', 'chat.stop': '停止', 'chat.attach': '添加附件', 'chat.photo': '照片或图片', 'chat.pdf': 'PDF 文档', 'chat.file': '项目文件',
   'chat.empty': '告诉 Claude 您想做什么。', 'chat.older': '显示更早的消息', 'chat.latest': '最新消息', 'chat.loading': '正在加载对话',
-  'chat.thinking': 'Claude 正在思考', 'chat.writing': 'Claude 正在输入', 'chat.working': 'Claude 正在工作', 'chat.interrupted': '已中断', 'chat.queued': '本轮结束后读取',
+  'chat.thinking': 'Claude 正在思考', 'chat.writing': 'Claude 正在输入', 'chat.working': 'Claude 正在工作', 'chat.interrupted': '已中断', 'chat.queued': 'Claude 会在下一步读取',
   'chat.notSent': '未发送', 'chat.image': '图片', 'chat.imageGone': '图片不可用。点按重试', 'chat.resumed': '对话从以上内容的摘要继续', 'chat.summing': 'Claude 正在总结对话，以便在新对话中继续', 'chat.pdfs.one': '1 个 PDF', 'chat.pdfs.other': '{count} 个 PDF', 'chat.fromSession': '来自另一个对话的消息', 'chat.compacted': '对话已压缩以腾出空间', 'chat.error': 'Claude 因错误停止',
   'chat.closed': '此对话已在电脑上关闭。', 'chat.close': '关闭对话', 'chat.closeHint': '仍保留在项目的以往对话中。', 'chat.cannotClose': '还有其他对话向它汇报，请先关闭它们。', 'chat.changes': '项目改动',
   'chat.tooBig': '文件太大（最大 8 MB）。', 'chat.maxTurns': '已达到轮数上限。发送消息以继续。',

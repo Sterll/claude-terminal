@@ -28,6 +28,7 @@ const { isPermissionMode } = require('../../shared/permission-modes');
 const { normalizeSubagentEffort, withSubagentEffort } = require('../../shared/model-options');
 const { resolveAutoCompactWindow } = require('../../shared/auto-compact');
 const { questionImagesText, usableImages } = require('../../shared/question-images');
+const { repliedInChat } = require('../../shared/replied-in-chat');
 const { settingsFile } = require('../utils/paths');
 
 /**
@@ -531,6 +532,8 @@ function createMessageQueue(onIdle) {
     },
     /** Resolves once everything pushed so far has been written to the CLI. */
     written() {
+      // The SDK is already asking for the next one: nothing is on its way.
+      if (waitResolve && !queue.length) return Promise.resolve();
       return new Promise(resolve => { onTaken.push(resolve); });
     },
     iterable
@@ -1522,7 +1525,9 @@ class ChatService {
     const answers = reason === 'answered' && toolName === 'AskUserQuestion' && result?.behavior === 'allow'
       ? plainAnswers(result.updatedInput?.answers)
       : null;
-    this._send('chat-permission-resolved', { sessionId, requestId, toolName, reason, ...(answers ? { answers } : {}) });
+    // The questions of it they answered in the chat (shared/replied-in-chat.js)
+    const replied = answers ? repliedInChat(result.updatedInput) : [];
+    this._send('chat-permission-resolved', { sessionId, requestId, toolName, reason, ...(answers ? { answers } : {}), ...(replied.length ? { repliedInChat: replied } : {}) });
   }
 
   /**
@@ -1582,12 +1587,14 @@ class ChatService {
    * and the Control Tower).
    * @param {string} requestId
    * @param {Object} result
-   * @param {{ images?: Array<{ base64: string, mediaType: string }> }} [extra]
-   *   images attached to the answer (shared/question-images.js)
+   * @param {{ images?: Array<{ base64: string, mediaType: string }>, afterMessage?: boolean }} [extra]
+   *   `images` attached to the answer (shared/question-images.js);
+   *   `afterMessage`: the user replied in the chat instead of on the card, so
+   *   the message just sent has to be in the CLI before this answer
    * @returns {boolean} false when nothing was pending under that id — it timed
    *   out, was aborted, or another surface already answered it.
    */
-  resolvePermission(requestId, result, { images } = {}) {
+  resolvePermission(requestId, result, { images, afterMessage = false } = {}) {
     const pending = this.pendingPermissions.get(requestId);
     if (!pending) return false;
     this.pendingPermissions.delete(requestId);
@@ -1612,9 +1619,9 @@ class ChatService {
     // tool ends along with its result. Part of the answer, so nothing here
     // that sendMessage does for a prompt of the user's.
     const attached = usableImages(images);
-    if (attached.length && session.messageQueue) {
+    if ((attached.length || afterMessage) && session.messageQueue) {
       const question = pending.toolName === 'AskUserQuestion';
-      session.messageQueue.push({
+      if (attached.length) session.messageQueue.push({
         type: 'user',
         message: { role: 'user', content: this._buildContent(questionImagesText(pending.toolUseId, attached.length, { question }), attached) },
         parent_tool_use_id: null,
@@ -2128,6 +2135,7 @@ class ChatService {
         msgCount++;
         // Where the session's turns begin and end, for the word it owes its
         // pilot (PilotGuard.turnsFor). A result comes after the turn's Stop hook.
+        if (message.type === 'command_lifecycle') this._noteMessageLifecycle(session, message);
         if (message.type === 'result') session?.pilotTurns?.ended();
         else if (message.type === 'assistant' || message.type === 'stream_event') session?.pilotTurns?.active();
         // Forward native SDK prompt suggestions as a dedicated event
@@ -2516,6 +2524,42 @@ ${stderrLog || ''}`.toLowerCase();
     if (!session.pendingUserMessages?.length) return;
     session.pendingUserMessages = session.pendingUserMessages
       .filter(m => !ids.includes(m.userMessageUuid));
+  }
+
+  /**
+   * Where a message handed to the CLI has got to: `queued`, then `started`
+   * once a turn reads it, or `cancelled` when it was taken back first.
+   *
+   * A message sent during a turn is folded into it between two tool calls,
+   * and no reply frame carries its uuid before the turn's `result`. A limit
+   * refused after that point throws instead of giving one, so the message
+   * stayed pending and the account switch sent it a second time, on top of a
+   * resume that already held it.
+   */
+  _noteMessageLifecycle(session, { command_uuid: uuid, state }) {
+    if (!session || !uuid) return;
+    if (state !== 'started' && state !== 'cancelled') return;
+    session.pendingUserMessages = (session.pendingUserMessages || []).filter(m => m.userMessageUuid !== uuid);
+  }
+
+  /**
+   * Take back a message the CLI has not read yet.
+   * @param {string} sessionId
+   * @param {string} uuid the message's own (`userMessageUuid`)
+   * @returns {Promise<boolean>} false when it was already read, or when this
+   *   CLI cannot give one back (an older one, on a remote host)
+   */
+  async withdrawMessage(sessionId, uuid) {
+    const session = this.sessions.get(sessionId);
+    if (!session || typeof uuid !== 'string' || !uuid) return false;
+    if (typeof session.queryStream?.cancelAsyncMessage !== 'function') return false;
+    const pending = (session.pendingUserMessages || []).find(m => m.userMessageUuid === uuid);
+    const withdrawn = await session.queryStream.cancelAsyncMessage(uuid) === true;
+    if (withdrawn) {
+      this._noteMessageLifecycle(session, { command_uuid: uuid, state: 'cancelled' });
+      if (pending) session.pilotTurns?.withdrawn(pending.text);
+    }
+    return withdrawn;
   }
 
   prepareSwitchAccount(sessionId) {

@@ -94,6 +94,40 @@ describe('account switch with a message still in flight', () => {
     expect(chatService.prepareSwitchAccount(SID).pendingUserMessages).toEqual([]);
   });
 
+  // Folded into a turn at work, a message is named by no reply frame before
+  // the result, which a limit refused after that point never gives.
+  test('drops a message a turn read on its way, keeps the one still waiting', async () => {
+    openSession();
+    chatService.sendMessage(SID, 'read between two tools', [], [], 'uuid-4');
+    chatService.sendMessage(SID, 'not read yet', [], [], 'uuid-5');
+    await chatService._processStream(SID, (async function* () {
+      yield { type: 'command_lifecycle', command_uuid: 'uuid-4', state: 'queued' };
+      yield { type: 'command_lifecycle', command_uuid: 'uuid-5', state: 'queued' };
+      yield { type: 'command_lifecycle', command_uuid: 'uuid-4', state: 'started' };
+    })());
+
+    expect(chatService.prepareSwitchAccount(SID).pendingUserMessages.map(m => m.userMessageUuid)).toEqual(['uuid-5']);
+  });
+
+  test('a message taken back is not sent again', async () => {
+    const withdrawn = jest.fn();
+    const cancelAsyncMessage = jest.fn(async uuid => uuid === 'uuid-6');
+    openSession({ queryStream: { cancelAsyncMessage }, pilotTurns: { pushed: () => {}, withdrawn } });
+    chatService.sendMessage(SID, 'never mind', [], [], 'uuid-6');
+    chatService.sendMessage(SID, 'this one', [], [], 'uuid-7');
+
+    expect(await chatService.withdrawMessage(SID, 'uuid-6')).toBe(true);
+    expect(await chatService.withdrawMessage(SID, 'uuid-7')).toBe(false);
+    expect(withdrawn.mock.calls).toEqual([['never mind']]);
+    expect(chatService.prepareSwitchAccount(SID).pendingUserMessages.map(m => m.userMessageUuid)).toEqual(['uuid-7']);
+  });
+
+  test('an older CLI cannot give a message back', async () => {
+    openSession({ queryStream: {} });
+    expect(await chatService.withdrawMessage(SID, 'uuid-8')).toBe(false);
+    expect(await chatService.withdrawMessage('unknown', 'uuid-8')).toBe(false);
+  });
+
   test('drops every member of an acknowledged batch', async () => {
     openSession();
     chatService.sendMessage(SID, 'first', [], [], 'uuid-a');

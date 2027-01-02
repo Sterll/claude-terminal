@@ -33,6 +33,7 @@ function load(sdkPromise, accountEnv = async () => null, listAccounts = async ()
     '../../shared/auto-compact': require('../../src/shared/auto-compact'),
     '../../shared/limit-reset': require('../../src/shared/limit-reset'),
     '../../shared/question-images': require('../../src/shared/question-images'),
+    '../../shared/replied-in-chat': require('../../src/shared/replied-in-chat'),
     './UserWaitGuard': require('../../src/main/services/UserWaitGuard'),
     './SessionWaitGuard': require('../../src/main/services/SessionWaitGuard'),
     './SessionCallerStamp': require('../../src/main/services/SessionCallerStamp'),

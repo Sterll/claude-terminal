@@ -14,6 +14,8 @@
  * renderer (its card in the chat, its tab's tooltip).
  */
 
+const { isRepliedInChat } = require('./replied-in-chat');
+
 const USER_ACTION_TOOL = 'request_user_action';
 
 /** The full name the CLI gives the tool: `mcp__<server>__request_user_action`. */
@@ -52,7 +54,7 @@ const INTERRUPTED = /^\[(?:Tool call|Request) interrupted|doesn't want to procee
  * the user's answer (refused before anyone saw it).
  *
  * @param {string|null|undefined} output the tool_result text
- * @returns {{ outcome: 'done'|'cannot'|'interrupted'|'none', note: string }}
+ * @returns {{ outcome: 'done'|'cannot'|'replied'|'interrupted'|'none', note: string }}
  */
 function readUserActionResult(output) {
   const text = typeof output === 'string' ? output.trim() : '';
@@ -64,6 +66,7 @@ function readUserActionResult(output) {
   const cannot = CANNOT.exec(text);
   if (cannot) return { outcome: 'cannot', note: (cannot[1] || '').trim() };
   if (CANNOT_LOOSE.test(text)) return { outcome: 'cannot', note: '' };
+  if (isRepliedInChat(text)) return { outcome: 'replied', note: '' };
   if (INTERRUPTED.test(text)) return { outcome: 'interrupted', note: '' };
   return { outcome: 'none', note: '' };
 }

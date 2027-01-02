@@ -13,6 +13,7 @@ const { isApiErrorMessage } = require('../../shared/api-error');
 const { supersededUuids } = require('../../shared/superseded-messages');
 const { parseQuestionImagesText } = require('../../shared/question-images');
 const { toolOutcome } = require('../../shared/tool-outcome');
+const { repliedInChat } = require('../../shared/replied-in-chat');
 const { cliNoticeText } = require('../../shared/cli-notices');
 const {
   isTranscriptOnlyLine,
@@ -711,6 +712,9 @@ function collectLineMessages(obj) {
           // rather than as a tool call named after nothing the user saw.
           const answers = obj.toolUseResult?.answers;
           if (answers && typeof answers === 'object' && !Array.isArray(answers)) msg.answers = answers;
+          // The questions of that card they answered in the chat instead.
+          const replied = repliedInChat(obj.toolUseResult);
+          if (replied.length) msg.repliedInChat = replied;
           // Counted, not carried: whoever shows them asks for each (loadHistoryImage).
           const images = imagesIn(block.content).length;
           if (images) msg.imageCount = images;

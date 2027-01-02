@@ -30,7 +30,7 @@ export default {
 
   'chat.placeholder': 'Mensagem para o Claude', 'chat.send': 'Enviar', 'chat.stop': 'Parar', 'chat.attach': 'Anexar', 'chat.photo': 'Foto ou imagem', 'chat.pdf': 'Documento PDF', 'chat.file': 'Arquivo do projeto',
   'chat.empty': 'Diga ao Claude o que você quer fazer.', 'chat.older': 'Mostrar mensagens mais antigas', 'chat.latest': 'Últimas mensagens', 'chat.loading': 'Carregando a conversa',
-  'chat.thinking': 'Claude está pensando', 'chat.writing': 'Claude está escrevendo', 'chat.working': 'Claude está trabalhando', 'chat.interrupted': 'Interrompido', 'chat.queued': 'Será lida ao fim do turno atual',
+  'chat.thinking': 'Claude está pensando', 'chat.writing': 'Claude está escrevendo', 'chat.working': 'Claude está trabalhando', 'chat.interrupted': 'Interrompido', 'chat.queued': 'Claude vai ler no próximo passo',
   'chat.notSent': 'Não enviada', 'chat.image': 'Imagem', 'chat.imageGone': 'Imagem indisponível. Toque para tentar de novo', 'chat.resumed': 'A conversa continuou a partir de um resumo do que está acima', 'chat.summing': 'O Claude resume a conversa para continuar em uma nova', 'chat.pdfs.one': '1 PDF', 'chat.pdfs.other': '{count} PDFs', 'chat.fromSession': 'Mensagem de outra conversa', 'chat.compacted': 'Conversa resumida para abrir espaço', 'chat.error': 'Um erro parou o Claude',
   'chat.closed': 'Esta conversa foi fechada no computador.', 'chat.close': 'Fechar a conversa', 'chat.closeHint': 'Ela continua nas conversas anteriores do projeto.', 'chat.cannotClose': 'Outras conversas se reportam a esta: feche-as antes.', 'chat.changes': 'Mudanças do projeto',
   'chat.tooBig': 'O arquivo é grande demais (máximo de 8 MB).', 'chat.maxTurns': 'Limite de turnos atingido. Envie uma mensagem para continuar.',

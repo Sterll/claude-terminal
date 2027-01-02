@@ -18,11 +18,12 @@ const { readUserActionResult } = require('../../../../shared/user-action');
 const { readTaggedAnswer } = require('../../../../shared/question-images');
 const { answerImagesHtml } = require('./questionImages');
 
-const OUTCOMES = ['done', 'cannot', 'interrupted', 'none'];
+const OUTCOMES = ['done', 'cannot', 'replied', 'interrupted', 'none'];
 
 const ICONS = {
   done: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>',
   cannot: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
+  replied: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></svg>',
   interrupted: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>',
   none: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 11h14v2H5z"/></svg>',
 };
@@ -33,6 +34,7 @@ function outcomeLabel(outcome) {
   switch (outcome) {
     case 'done': return t('chat.userActionOutcomeDone');
     case 'cannot': return t('chat.userActionOutcomeCannot');
+    case 'replied': return t('chat.repliedInChat');
     case 'interrupted': return t('chat.interrupted');
     default: return t('chat.userActionOutcomeNone');
   }

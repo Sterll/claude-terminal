@@ -47,3 +47,9 @@ test('any other queued message is a message, not the images of a question', asyn
   const messages = await replay({ type: 'attachment', attachment: { type: 'queued_command', prompt: 'and then this' } });
   expect(messages.map((m) => [m.role, m.text])).toEqual([['user', 'go'], ['user', 'and then this']]);
 });
+
+test('questions answered in the chat come back with the ones answered on the card', async () => {
+  const toolUseResult = { answers: { 'A?': 'yes' }, annotations: { 'B?': { unanswered: 'replied_in_chat' } } };
+  const [, answer] = await replay({ type: 'user', uuid: 'r1', toolUseResult, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_q', content: 'x' }] } });
+  expect(answer).toMatchObject({ role: 'tool_result', answers: { 'A?': 'yes' }, repliedInChat: ['B?'] });
+});

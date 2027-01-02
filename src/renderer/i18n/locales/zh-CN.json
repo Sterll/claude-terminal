@@ -2298,7 +2298,7 @@
     "suggestTodos": "查找并修复代码中的 {count} TODO [Tab]",
     "suggestGit": "为 {count} 修改的文件建议提交消息 [Tab]",
     "suggestionsLabel": "建议",
-    "queuePlaceholder": "将后续消息排队...",
+    "queuePlaceholder": "补充说明，Claude 会在下一步读取...",
     "thinking": "思考",
     "toolCall": "工具调用",
     "cost": "成本",
@@ -2618,7 +2618,7 @@
     "previewContextPack": "上下文包预览",
     "editPlan": "编辑计划",
     "doneEditing": "编辑完成",
-    "queued": "排队",
+    "queued": "Claude 会在下一步读取",
     "forkSession": "从这里分叉",
     "rewindFiles": "将文件倒回到此处",
     "rewindSuccess": "文件回退成功",
@@ -2834,7 +2834,16 @@
     },
     "tabTickets": "工单",
     "mentionTickets": "工单",
-    "mentionTicketsNoTracker": "尚未连接工单追踪器。请在“设置”中的“工单”里连接。"
+    "mentionTicketsNoTracker": "尚未连接工单追踪器。请在“设置”中的“工单”里连接。",
+    "queuedParked": "本轮结束、切换模型后，Claude 会读取",
+    "queuedRead": "已读",
+    "queuedNow": "立即",
+    "queuedNowHint": "让 Claude 立即读取。正在运行的命令或子代理会在后台继续。",
+    "queuedWithdraw": "撤回",
+    "queuedWithdrawHint": "将消息移出队列，放回输入框",
+    "queuedTooLate": "Claude 已经读过了",
+    "cardPlaceholder": "在卡片上回答，或在此输入回复...",
+    "repliedInChat": "已在聊天中回复"
   },
   "hooks": {
     "consent": {

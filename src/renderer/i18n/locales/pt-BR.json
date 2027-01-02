@@ -2298,7 +2298,7 @@
     "suggestTodos": "Encontrar e corrigir os {count} TODO(s) no código [Tab]",
     "suggestGit": "Sugerir uma mensagem de commit para os {count} arquivos modificados [Tab]",
     "suggestionsLabel": "Sugestões",
-    "queuePlaceholder": "Enfileirar uma mensagem de acompanhamento...",
+    "queuePlaceholder": "Acrescente algo, Claude lê no próximo passo...",
     "thinking": "Pensando",
     "toolCall": "Chamada de ferramenta",
     "cost": "Custo",
@@ -2618,7 +2618,7 @@
     "previewContextPack": "Prévia do pacote de contexto",
     "editPlan": "Editar plano",
     "doneEditing": "Concluir edição",
-    "queued": "Na fila",
+    "queued": "Claude vai ler no próximo passo",
     "forkSession": "Criar fork a partir daqui",
     "rewindFiles": "Voltar os arquivos até aqui",
     "rewindSuccess": "Arquivos revertidos com sucesso",
@@ -2834,7 +2834,16 @@
     },
     "tabTickets": "Tickets",
     "mentionTickets": "Tickets",
-    "mentionTicketsNoTracker": "Nenhum gerenciador de tickets conectado. Conecte um em Configurações, Tickets."
+    "mentionTicketsNoTracker": "Nenhum gerenciador de tickets conectado. Conecte um em Configurações, Tickets.",
+    "queuedParked": "Claude vai ler no fim deste turno, com o modelo já trocado",
+    "queuedRead": "Lida",
+    "queuedNow": "Agora",
+    "queuedNowHint": "Fazer Claude ler agora. Um comando ou subagente em andamento continua em segundo plano.",
+    "queuedWithdraw": "Retirar",
+    "queuedWithdrawHint": "Tirar a mensagem da fila e devolvê-la à caixa de texto",
+    "queuedTooLate": "Claude já tinha lido",
+    "cardPlaceholder": "Responda no cartão, ou escreva sua resposta aqui...",
+    "repliedInChat": "Respondido no chat"
   },
   "hooks": {
     "consent": {

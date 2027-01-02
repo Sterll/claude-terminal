@@ -76,8 +76,8 @@ function registerChatHandlers() {
   // Permission response from renderer (allow/deny). Resolves to false when the
   // prompt is no longer pending (timed out, aborted, or answered elsewhere) so
   // the card can say so instead of showing an approval that went nowhere.
-  ipcMain.handle('chat-permission-response', (_event, { requestId, result, images }) => {
-    return chatService.resolvePermission(requestId, result, { images });
+  ipcMain.handle('chat-permission-response', (_event, { requestId, result, images, afterMessage }) => {
+    return chatService.resolvePermission(requestId, result, { images, afterMessage: afterMessage === true });
   });
 
   // Whether a tab has a pilot to report to (PilotGuard asks, the renderer knows)
@@ -212,6 +212,16 @@ function registerChatHandlers() {
     } catch (err) {
       console.error('[chat-background-work] Error:', err.message);
       return { success: false, error: err.message };
+    }
+  });
+
+  // Take back a message sent during a turn, as long as Claude has not read it
+  ipcMain.handle('chat-withdraw-message', async (_event, { sessionId, uuid } = {}) => {
+    try {
+      return { success: true, withdrawn: await chatService.withdrawMessage(sessionId, uuid) };
+    } catch (err) {
+      console.error('[chat-withdraw-message] Error:', err.message);
+      return { success: false, withdrawn: false, error: err.message };
     }
   });
 

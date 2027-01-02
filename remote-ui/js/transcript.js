@@ -185,8 +185,19 @@ export function createTranscript({ onChange = () => {} } = {}) {
     settle();
     onChange();
   }
+  /** Where a message sent during a turn has got to: read at Claude's next step, or taken back before. */
+  function onLifecycle({ command_uuid: uuid, state }) {
+    const block = blocks.find(entry => entry.kind === 'user' && entry.uuid === uuid);
+    if (!block || (state !== 'queued' && block.status !== 'queued')) return;
+    if (state === 'cancelled') { blocks = blocks.filter(entry => entry !== block); known.delete(uuid); return; }
+    block.status = state === 'queued' ? 'queued' : null;
+    // Behind those already waiting, in the order they were sent
+    if (state === 'queued') blocks = [...blocks.filter(entry => entry !== block), block];
+    touch(block);
+  }
   function onMessage(message) {
     if (!message || message.parent_tool_use_id) return; // a subagent's own: its call stands for it
+    if (message.type === 'command_lifecycle') { onLifecycle(message); return; }
     if (message.type === 'stream_event') { running = true; onStream(message.event || {}); }
     else if (message.type === 'assistant') onAssistant(message);
     else if (message.type === 'user') { for (const part of Array.isArray(message.message?.content) ? message.message.content : []) if (part.type === 'tool_result') finishFrom(part); }

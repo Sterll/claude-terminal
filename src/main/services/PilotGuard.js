@@ -358,9 +358,14 @@ function createPilotGuard({ askChild, emit, log = (...a) => console.warn(...a) }
       /** A message went into the session's queue. */
       pushed(text) {
         const m = classify(text);
-        if (open) { queued.push(m); return; }
+        if (open) { queued.push({ ...m, text }); return; }
         read([m]);
         start([...next, m]);
+      },
+      /** The user took a message back before a turn read it. */
+      withdrawn(text) {
+        const i = queued.findLastIndex((m) => m.text === text);
+        if (i >= 0) queued.splice(i, 1);
       },
       /** The stream shows a turn at work (an assistant message, a delta). */
       active() {

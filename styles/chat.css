@@ -563,9 +563,50 @@ mark.chat-search-hit.current {
   margin: 0;
 }
 
-/* Queued message */
-.chat-msg-user.queued {
+/* A message sent while Claude works (chat/queuedMessages.js): dimmed until it
+   is read, with a line under it saying when that will be. */
+.chat-msg-user.queued > :not(.chat-msg-queue) {
   opacity: 0.6;
+}
+
+.chat-msg-queue {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 4px 0 0 14px;
+  font-size: var(--font-xs);
+  color: var(--text-tertiary);
+}
+
+.chat-msg-queue.read {
+  color: var(--success);
+}
+
+.chat-msg-queue-btn {
+  display: none;
+  padding: 2px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-msg-user.can-act .chat-msg-queue-btn {
+  display: inline-block;
+}
+
+.chat-msg-queue-btn:hover:not(:disabled),
+.chat-msg-queue-btn:focus-visible {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.chat-msg-queue-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* What another session sent this one (chat/sessionMessages.js), drawn apart
@@ -754,19 +795,6 @@ mark.chat-search-hit.current {
   border-radius: 0;
   background: none;
   font-size: var(--font-sm);
-}
-
-.chat-msg-queued-badge {
-  display: inline-block;
-  font-size: 0.5625rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-secondary);
-  background: rgba(255, 255, 255, 0.06);
-  padding: 2px 8px;
-  border-radius: 10px;
-  margin-bottom: 4px;
 }
 
 /* Enhanced prompt badge */
@@ -2747,6 +2775,7 @@ mark.chat-search-hit.current {
 .chat-action-card.outcome-done .chat-action-outcome-icon { color: var(--success); }
 .chat-action-card.outcome-cannot .chat-action-outcome-icon { color: var(--danger); }
 .chat-action-card.outcome-interrupted .chat-action-outcome-icon { color: var(--warning); }
+.chat-action-card.outcome-replied .chat-action-outcome-icon { color: var(--info); }
 
 .chat-action-outcome {
   flex-shrink: 0;
@@ -3349,6 +3378,14 @@ hr.chat-plan-separator {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Answered in the chat rather than on the card: the message under it is the answer */
+.chat-qa-answer.in-chat {
+  font-weight: 400;
+  color: var(--text-tertiary);
+  background: none;
+  border-color: var(--border-color);
 }
 
 .chat-question-header {

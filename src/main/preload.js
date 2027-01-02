@@ -599,6 +599,7 @@ contextBridge.exposeInMainWorld('electron_api', {
     onTaskUpdate: createListener('chat-task-update'),
     onBackgroundTasks: createListener('chat-background-tasks'),
     backgroundWork: (params) => ipcRenderer.invoke('chat-background-work', params),
+    withdrawMessage: (params) => ipcRenderer.invoke('chat-withdraw-message', params),
     respondElicitation: (params) => ipcRenderer.send('chat-elicitation-response', params),
     onElicitationRequest: createListener('chat-elicitation-request'),
     reloadSkills: (params) => ipcRenderer.invoke('chat-reload-skills', params || {}),

@@ -9,6 +9,8 @@
 
 'use strict';
 
+const { isRepliedInChat } = require('./replied-in-chat');
+
 /** How SessionWaitGuard's answer to a call it handled itself begins. */
 const HANDLED_BY_APP = 'Claude Terminal handles scheduled jobs for this conversation itself';
 
@@ -23,7 +25,8 @@ const STOPPED = /^\s*\[(?:Request interrupted by user|Tool call interrupted)/;
 function toolOutcome(isError, text = '') {
   if (isError !== true) return 'done';
   const said = String(text || '');
-  if (said.includes(HANDLED_BY_APP)) return 'done';
+  // A card the user answered in the chat is answered, not failed
+  if (said.includes(HANDLED_BY_APP) || isRepliedInChat(said)) return 'done';
   if (REFUSED.test(said)) return 'refused';
   return STOPPED.test(said) ? 'stopped' : 'failed';
 }

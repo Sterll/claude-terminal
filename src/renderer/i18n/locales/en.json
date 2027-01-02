@@ -2298,7 +2298,7 @@
     "suggestTodos": "Find and fix the {count} TODO(s) in the code [Tab]",
     "suggestGit": "Suggest a commit message for the {count} modified files [Tab]",
     "suggestionsLabel": "Suggestions",
-    "queuePlaceholder": "Queue a follow-up message...",
+    "queuePlaceholder": "Add something, Claude reads it at its next step...",
     "thinking": "Thinking",
     "toolCall": "Tool call",
     "cost": "Cost",
@@ -2618,7 +2618,7 @@
     "previewContextPack": "Context Pack Preview",
     "editPlan": "Edit plan",
     "doneEditing": "Done editing",
-    "queued": "Queued",
+    "queued": "Claude will read it at its next step",
     "forkSession": "Fork from here",
     "rewindFiles": "Rewind files to here",
     "rewindSuccess": "Files rewound successfully",
@@ -2834,7 +2834,16 @@
     },
     "tabTickets": "Tickets",
     "mentionTickets": "Tickets",
-    "mentionTicketsNoTracker": "No ticket tracker is connected. Connect one in Settings, Tickets."
+    "mentionTicketsNoTracker": "No ticket tracker is connected. Connect one in Settings, Tickets.",
+    "queuedParked": "Claude will read it when this turn ends, once the model has changed",
+    "queuedRead": "Read",
+    "queuedNow": "Now",
+    "queuedNowHint": "Have Claude read it right away. A command or a subagent at work goes on in the background.",
+    "queuedWithdraw": "Take back",
+    "queuedWithdrawHint": "Take the message out of the queue and back into the composer",
+    "queuedTooLate": "Claude had already read it",
+    "cardPlaceholder": "Answer on the card, or write your reply here...",
+    "repliedInChat": "Answered in the chat"
   },
   "hooks": {
     "consent": {

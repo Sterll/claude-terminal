@@ -2295,7 +2295,7 @@
     "suggestTodos": "Buscar y corregir los {count} TODO(s) en el código [Tab]",
     "suggestGit": "Sugerir un mensaje de commit para los {count} archivos modificados [Tab]",
     "suggestionsLabel": "Sugerencias",
-    "queuePlaceholder": "Encolar un mensaje de seguimiento...",
+    "queuePlaceholder": "Añade algo, Claude lo leerá en su próximo paso...",
     "thinking": "Pensando",
     "toolCall": "Llamada a herramienta",
     "cost": "Coste",
@@ -2591,7 +2591,7 @@
     "mentionDoc": "Docs del workspace",
     "mentionNoContextPacks": "No se encontraron packs de contexto. Crea uno en Ajustes > Biblioteca.",
     "mentionNoPrompts": "No se encontraron plantillas de prompt. Crea una en Ajustes > Biblioteca.",
-    "queued": "En cola",
+    "queued": "Claude lo leerá en su próximo paso",
     "forkSession": "Bifurcar desde aquí",
     "rewindFiles": "Restaurar archivos hasta aquí",
     "rewindSuccess": "Archivos restaurados con éxito",
@@ -2831,7 +2831,16 @@
     },
     "tabTickets": "Tickets",
     "mentionTickets": "Tickets",
-    "mentionTicketsNoTracker": "No hay ningún gestor de tickets conectado. Conecta uno en Ajustes, Tickets."
+    "mentionTicketsNoTracker": "No hay ningún gestor de tickets conectado. Conecta uno en Ajustes, Tickets.",
+    "queuedParked": "Claude lo leerá al acabar este turno, con el modelo ya cambiado",
+    "queuedRead": "Leído",
+    "queuedNow": "Ahora",
+    "queuedNowHint": "Hacer que Claude lo lea ya. Un comando o un subagente en curso sigue en segundo plano.",
+    "queuedWithdraw": "Retirar",
+    "queuedWithdrawHint": "Sacar el mensaje de la cola y devolverlo al cuadro de texto",
+    "queuedTooLate": "Claude ya lo había leído",
+    "cardPlaceholder": "Responde en la tarjeta, o escribe tu respuesta aquí...",
+    "repliedInChat": "Respondido en el chat"
   },
   "hooks": {
     "consent": {

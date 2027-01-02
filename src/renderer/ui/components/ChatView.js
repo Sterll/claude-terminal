@@ -82,6 +82,8 @@ const { createSidePanel } = require('./chat/sidePanel');
 const { createSideGit } = require('./chat/sideGit');
 const { createSideTickets } = require('./chat/sideTickets');
 const { createSupersededTracker } = require('./chat/superseded');
+const { createQueuedMessages } = require('./chat/queuedMessages');
+const { REPLIED_IN_CHAT, repliedInput } = require('../../../shared/replied-in-chat');
 
 /** Paperclip, for the chip an attached file leaves in the composer. */
 const ATTACHMENT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>';
@@ -935,6 +937,43 @@ class ChatView extends BaseComponent {
   // What the CLI replaced (`supersedes`): the stream's entries learn their
   // message uuid from their frame, and the ones a later frame names go.
   const superseded = createSupersededTracker({ messagesEl, getPruner: () => transcriptPruner });
+
+  // What is sent while Claude works: when it is read, and what can be done
+  // about it until then.
+  const queuedMessages = createQueuedMessages({
+    messagesEl,
+    getPruner: () => transcriptPruner,
+    t,
+    escapeHtml,
+    canAct: !peer,
+    backgroundWork: () => api.chat.backgroundWork({ sessionId }),
+    stopTurn: () => stopTurn(),
+    withdraw: async (uuid) => (await api.chat.withdrawMessage({ sessionId, uuid }))?.withdrawn === true,
+    onWithdrawn: returnToComposer,
+    // The turn before it is over, and the next one opens on this message:
+    // working again from now, not from the first word of the reply.
+    onRead: () => {
+      if (isStreaming || switchingAccount) return;
+      turnHadAssistantContent = false;
+      turnErrorShown = false;
+      setStreaming(true);
+      appendThinkingIndicator();
+    },
+    onTooLate: () => require('./Toast').showToast({ message: t('chat.queuedTooLate'), type: 'info' }),
+  });
+
+  /** A message taken back before Claude read it, ahead of what is being typed. */
+  function returnToComposer({ text = '', images = [], mentions = [] }) {
+    const at = conversationHistory.findLastIndex(m => m.role === 'user' && m.content === text);
+    if (at >= 0) conversationHistory.splice(at, 1);
+    const draft = getInputText().trim();
+    for (const mention of mentions) pendingMentions.push(mention);
+    if (mentions.length) renderMentionChips();
+    for (const image of images) if (image.base64) attachments.push(image);
+    if (images.length) attachments.render();
+    setInputText([text, draft].filter(Boolean).join('\n'));
+    inputEl.focus();
+  }
 
   // ── Export conversation ──
 
@@ -4310,6 +4349,12 @@ class ChatView extends BaseComponent {
     // Reset scroll detection when user sends a message
     resetScrollDetection();
 
+    // The card this message is written instead of using. Not one that came up
+    // as Enter was pressed, nor for what another session sent.
+    const replyingTo = sendingFromOutside || peer || text.startsWith('/')
+      ? []
+      : openCards().filter(card => Date.now() - Number(card.dataset.shownAt || 0) > CARD_SEEN_MS);
+
     // Snapshot images and mentions, then clear pending
     const images = hasImages ? attachments.take() : [];
     const mentions = hasMentions ? pendingMentions.splice(0) : [];
@@ -4352,7 +4397,7 @@ class ChatView extends BaseComponent {
     // Read before this send marks the tab as streaming: whether the message
     // would wake a conversation whose prompt cache has expired.
     const idlePlan = idleSendPlan(text);
-    const isQueued = isStreaming && sessionId;
+    const isQueued = isStreaming && sessionId ? (pendingModelPush || pendingEffortPush ? 'parked' : true) : false;
     const userMsgUuid = outsideUuid || crypto.randomUUID();
     appendUserMessage(enhancedText, images, mentions, isQueued, wasEnhanced ? text : null, userMsgUuid);
     if (enhancedText) conversationHistory.push({ role: 'user', content: enhancedText });
@@ -4442,12 +4487,16 @@ class ChatView extends BaseComponent {
           // which is also how a pick survives one of the early
           // `turnEnded: false` stops above. Flush it now.
           if (!isStreaming) flushPendingSelection();
+          // Claude ends the turn on the card, and the message opens the next
+          settleByChat(replyingTo);
         } else {
           const result = await dispatch();
           if (destroyed) return;
           if (!result.success) {
             appendError(result.error || t('chat.errorOccurred'));
             if (!isStreaming) setStreaming(false);
+          } else {
+            settleByChat(replyingTo);
           }
         }
       }
@@ -4481,7 +4530,61 @@ class ChatView extends BaseComponent {
     }
   }
 
+  /** How long a card has to have been there for a message to be a reply to it. */
+  const CARD_SEEN_MS = 1200;
+
+  /** The cards that ask the user something in their own words: not a tool's permission. */
+  function openCards() {
+    return [...messagesEl.querySelectorAll('.chat-question-card:not(.resolved):not(.restored), .chat-plan-card:not(.resolved), .chat-action-card:not(.resolved)')];
+  }
+
+  /** What the composer is for, while Claude works or waits on a card. */
+  function syncComposerHint() {
+    if (openCards().length) inputEl.dataset.placeholder = t('chat.cardPlaceholder');
+    else if (isStreaming) inputEl.dataset.placeholder = t('chat.queuePlaceholder');
+  }
+
+  /**
+   * The user wrote in the composer instead of using the card: it closes, and
+   * the message just sent is the reply (shared/replied-in-chat.js). What they
+   * had already chosen on it goes too.
+   */
+  function settleByChat(cards) {
+    for (const card of cards) {
+      if (card.classList.contains('resolved')) continue;
+      const { requestId } = card.dataset;
+      _clearPermTimers(requestId);
+      const images = attachedImages(card);
+      let result = { behavior: 'deny', message: REPLIED_IN_CHAT };
+      if (card.classList.contains('chat-question-card')) {
+        const questions = JSON.parse(card.dataset.questions || '[]');
+        const answers = JSON.parse(card.dataset.collectedAnswers || '{}');
+        const group = card.querySelector('.chat-question-group.active');
+        const chosen = group?.querySelector('.chat-question-option.selected') || group?.querySelector('.chat-question-custom-input')?.value.trim() || images.length;
+        const current = chosen ? collectCurrentAnswer(card) : null;
+        if (current) answers[current.question] = current.answer;
+        result = { behavior: 'allow', updatedInput: repliedInput(questions, answers) };
+        card.innerHTML = resolvedQuestionHtml(answers, images, questions.map(q => q.question).filter(q => !Object.hasOwn(answers, q)));
+      } else if (card.classList.contains('chat-action-card')) {
+        let input = {};
+        try { input = JSON.parse(card.dataset.toolInput || '{}'); } catch (_) { /* drawn from our own JSON */ }
+        settleActionCard(card, { ...actionFromInput(input), outcome: 'replied' }, renderMarkdown);
+      } else {
+        card.classList.add('rejected');
+        card.querySelectorAll('.chat-plan-actions, .chat-plan-feedback').forEach(row => row.remove());
+      }
+      card.classList.add('resolved');
+      _respondPermission({ requestId, result, afterMessage: true, ...imagesPayload(images) }).then((accepted) => {
+        if (destroyed) return;
+        if (!accepted) { markCardStale(card); return; }
+        setStatus('thinking', t('chat.thinking'));
+      });
+    }
+  }
+
   function _clearTerminalPendingPermission() {
+    // Every card settled goes through here
+    queueMicrotask(() => { if (!destroyed) syncComposerHint(); });
     if (!terminalId) return;
     try { updateTerminal(terminalId, { pendingPermission: null }); } catch (_) {}
   }
@@ -5074,16 +5177,20 @@ class ChatView extends BaseComponent {
    *
    * @param {Record<string, string|string[]>} answers
    * @param {Array<{base64: string, mediaType: string}>} [images] attached to them
+   * @param {string[]} [replied] the questions answered in the chat instead
    * @returns {string}
    */
-  function resolvedQuestionHtml(answers, images = []) {
+  function resolvedQuestionHtml(answers, images = [], replied = []) {
     const pairsHtml = Object.entries(answers).map(([question, answer]) => {
       const { text, imagesHtml } = answerParts(answer, images);
       return `<div class="chat-qa-pair">
         <span class="chat-qa-question">${escapeHtml(question)}</span>
         ${text ? `<span class="chat-qa-answer">${escapeHtml(text)}</span>` : ''}
       </div>${imagesHtml}`;
-    }).join('');
+    }).join('') + replied.map(question => `<div class="chat-qa-pair">
+        <span class="chat-qa-question">${escapeHtml(question)}</span>
+        <span class="chat-qa-answer in-chat">${escapeHtml(t('chat.repliedInChat'))}</span>
+      </div>`).join('');
     return `
       <div class="chat-question-header resolved">
         <div class="chat-perm-icon">
@@ -5278,9 +5385,6 @@ class ChatView extends BaseComponent {
     if (queued) el.classList.add('queued');
     if (uuid) el.dataset.userMessageUuid = uuid;
     let html = '';
-    if (queued) {
-      html += `<span class="chat-msg-queued-badge">${escapeHtml(t('chat.queued') || 'Queued')}</span>`;
-    }
     if (originalText) {
       html += `<span class="chat-msg-enhanced-badge" title="${escapeHtml(originalText)}">${escapeHtml(t('settings.promptEnhanced') || 'Enhanced')}</span>`;
     }
@@ -5308,6 +5412,10 @@ class ChatView extends BaseComponent {
       html += fromSession;
     } else if (text) {
       html += `<div class="chat-msg-content">${renderMarkdown(text)}</div>`;
+    }
+    if (queued) {
+      html += queuedMessages.lineHtml({ parked: queued === 'parked' });
+      queuedMessages.track(uuid, { text: originalText || text, images: Array.isArray(images) ? images : [], mentions });
     }
     el.innerHTML = html;
     // The badge's click is delegated on messagesEl, not bound here: this entry
@@ -7853,6 +7961,7 @@ class ChatView extends BaseComponent {
     // them stayed live the whole time. They are enabled now; a pick made
     // mid-turn is held and pushed to the SDK when the turn ends.
     if (!streaming && turnEnded) {
+      queuedMessages.onTurnEnd();
       flushPendingSelection();
       ticketsWiring.flushCards();
     }
@@ -7860,7 +7969,7 @@ class ChatView extends BaseComponent {
     if (streaming) {
       turnFailed = false;
       elapsedTimer.start();
-      inputEl.dataset.placeholder = t('chat.queuePlaceholder') || 'Queue a follow-up message...';
+      syncComposerHint();
       setStatus('thinking', t('chat.thinking'));
     } else {
       // Leave the total on screen: the turn's duration is the answer the user
@@ -8708,6 +8817,8 @@ class ChatView extends BaseComponent {
   const unsubMessage = api.chat.onMessage(({ sessionId: sid, message }) => {
     if (sid !== sessionId) return;
     noteActivity();
+    queuedMessages.onFrame(message);
+    if (message.type === 'command_lifecycle') return;
     // Any frame of a reply or a result says the API answered
     if (message.type !== 'system') apiRetry.clear();
     // The main loop's calls are what keep its prompt cache alive
@@ -9023,12 +9134,7 @@ class ChatView extends BaseComponent {
           model = event.message.model;
           updateStatusInfo();
         }
-        // Clear queued badges — this message is now being processed
-        for (const qEl of messagesEl.querySelectorAll('.chat-msg-user.queued')) {
-          qEl.classList.remove('queued');
-          const badge = qEl.querySelector('.chat-msg-queued-badge');
-          if (badge) badge.remove();
-        }
+        queuedMessages.onReplyStart();
         break;
 
       case 'content_block_start': {
@@ -10333,6 +10439,8 @@ class ChatView extends BaseComponent {
     noteActivity();
     removeThinkingIndicator();
     appendPermissionCard(data);
+    for (const card of openCards()) card.dataset.shownAt ||= String(Date.now());
+    syncComposerHint();
     const userAction = isUserActionTool(data.toolName);
 
     // Track pending permission on the terminal entry so MCP `tab_status`
@@ -10430,7 +10538,7 @@ class ChatView extends BaseComponent {
     // them, as when the user answers it here.
     if (reason === 'answered' && data.answers && card.classList.contains('chat-question-card')) {
       card.classList.add('resolved');
-      card.innerHTML = resolvedQuestionHtml(data.answers);
+      card.innerHTML = resolvedQuestionHtml(data.answers, [], data.repliedInChat);
       setStatus('thinking', t('chat.thinking'));
       return;
     }
@@ -11129,6 +11237,7 @@ class ChatView extends BaseComponent {
     // The card carries the real size so it can be fetched in full on expand.
     const clippedResults = new Map();
     const questionAnswers = new Map();
+    const questionsInChat = new Map();
     const answerImages = new Map();
     const failedResults = new Set();
     // Questions the app's quit cut off and the user answered since, in a message
@@ -11142,6 +11251,7 @@ class ChatView extends BaseComponent {
         toolResults.set(msg.toolUseId, msg.output || '');
         if (msg.outputTruncated) clippedResults.set(msg.toolUseId, msg.outputLength || 0);
         if (msg.answers) questionAnswers.set(msg.toolUseId, msg.answers);
+        if (msg.repliedInChat) questionsInChat.set(msg.toolUseId, msg.repliedInChat);
         if (msg.isError) failedResults.add(msg.toolUseId);
       }
     }
@@ -11334,10 +11444,11 @@ class ChatView extends BaseComponent {
           // collapsed into its summary, which is what the transcript holds.
           if (msg.toolName === 'AskUserQuestion') {
             const answers = questionAnswers.get(msg.toolUseId);
-            if (answers && Object.keys(answers).length) {
+            const inChat = questionsInChat.get(msg.toolUseId);
+            if (inChat || (answers && Object.keys(answers).length)) {
               const el = document.createElement('div');
               el.className = 'chat-question-card resolved history';
-              el.innerHTML = resolvedQuestionHtml(answers, answerImages.get(msg.toolUseId));
+              el.innerHTML = resolvedQuestionHtml(answers || {}, answerImages.get(msg.toolUseId), inChat);
               fragment.appendChild(el);
             } else if (msg.toolUseId !== openQuestion && toolResults.has(msg.toolUseId) && ['refused', 'stopped'].includes(outcomeFor(msg.toolUseId))) {
               const asked = (Array.isArray(msg.toolInput?.questions) ? msg.toolInput.questions : [])
@@ -11566,6 +11677,7 @@ class ChatView extends BaseComponent {
       artifactRegistry.flush();
       transcriptPruner?.destroy();
       superseded.destroy();
+      queuedMessages.destroy();
       gitTab.destroy();
       sessionBrief.destroy();
       sidePanel.destroy();

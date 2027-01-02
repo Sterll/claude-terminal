@@ -2298,7 +2298,7 @@
     "suggestTodos": "Temukan dan perbaiki {count} TODO dalam kode [Tab]",
     "suggestGit": "Sarankan pesan commit untuk {count} file yang diubah [Tab]",
     "suggestionsLabel": "Saran",
-    "queuePlaceholder": "Antrekan pesan lanjutan...",
+    "queuePlaceholder": "Tambahkan sesuatu, Claude membacanya di langkah berikutnya...",
     "thinking": "Berpikir",
     "toolCall": "Pemanggilan tool",
     "cost": "Biaya",
@@ -2618,7 +2618,7 @@
     "previewContextPack": "Pratinjau Context Pack",
     "editPlan": "Edit rencana",
     "doneEditing": "Selesai mengedit",
-    "queued": "Dalam antrean",
+    "queued": "Claude akan membacanya di langkah berikutnya",
     "forkSession": "Fork dari sini",
     "rewindFiles": "Kembalikan file ke titik ini",
     "rewindSuccess": "File berhasil dikembalikan",
@@ -2834,7 +2834,16 @@
     },
     "tabTickets": "Tiket",
     "mentionTickets": "Tiket",
-    "mentionTicketsNoTracker": "Belum ada pelacak tiket yang terhubung. Hubungkan di Pengaturan, Tiket."
+    "mentionTicketsNoTracker": "Belum ada pelacak tiket yang terhubung. Hubungkan di Pengaturan, Tiket.",
+    "queuedParked": "Claude akan membacanya setelah giliran ini, saat model sudah berganti",
+    "queuedRead": "Dibaca",
+    "queuedNow": "Sekarang",
+    "queuedNowHint": "Minta Claude membacanya sekarang. Perintah atau subagen yang berjalan berlanjut di latar belakang.",
+    "queuedWithdraw": "Tarik kembali",
+    "queuedWithdrawHint": "Keluarkan pesan dari antrean dan kembalikan ke kotak tulis",
+    "queuedTooLate": "Claude sudah membacanya",
+    "cardPlaceholder": "Jawab di kartu, atau tulis balasan Anda di sini...",
+    "repliedInChat": "Dijawab di chat"
   },
   "hooks": {
     "consent": {

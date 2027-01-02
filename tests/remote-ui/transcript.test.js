@@ -128,3 +128,16 @@ test('a subagent, an unknown event and a broken one change nothing', () => {
   talk.apply('constructor', {}); talk.apply('chat-message', {});
   expect(talk.blocks).toEqual([]);
 });
+
+test('a message sent during a turn waits under it until Claude reads it, or goes when taken back', () => {
+  const step = (uuid, state) => talk.apply('chat-message', { message: { type: 'command_lifecycle', command_uuid: uuid, state } });
+  const status = uuid => talk.blocks.find(block => block.uuid === uuid)?.status;
+  talk.apply('chat-user-message', { text: 'go', uuid: 'u1' }); step('u1', 'queued'); step('u1', 'started'); expect(status('u1')).toBe(null);
+  say('Working');
+  talk.apply('chat-user-message', { text: 'and this', uuid: 'u2' }); step('u2', 'queued');
+  talk.apply('chat-user-message', { text: 'or that', uuid: 'u3' }); step('u3', 'queued');
+  expect(status('u2')).toBe('queued');
+  say('More', 'm2'); expect(shown()).toEqual(['user:go', 'text:Working', 'text:More', 'user:and this', 'user:or that']);
+  step('u3', 'cancelled'); step('u2', 'started'); step('u1', 'cancelled');
+  expect(shown()).toEqual(['user:go', 'text:Working', 'text:More', 'user:and this']); expect(status('u2')).toBe(null);
+});
