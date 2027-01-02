@@ -5540,9 +5540,13 @@ class ChatView extends BaseComponent {
   /**
    * One transcript line per (re)start naming what the session runs on. The
    * footer says the same, but the transcript is what gets read back later,
-   * and what an export keeps.
+   * and what an export keeps. The CLI introduces itself again at every turn:
+   * only the first time counts.
    */
+  let introducedSession = null;
   function appendSessionModelNotice() {
+    if (introducedSession === sessionId) return;
+    introducedSession = sessionId;
     const models = allCatalogModels();
     const row = (model && matchModel(models, model)) || matchModel(models, selectedModel);
     const parts = [row ? row.displayName : (model || selectedModel || '')];

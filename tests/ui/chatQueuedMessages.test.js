@@ -275,4 +275,13 @@ describe('in a chat tab', () => {
     await type('wait');
     expect(answers()).toEqual([]);
   });
+
+  it('the line naming the model is written once per session, not at every turn', async () => {
+    await working();
+    const init = { type: 'system', subtype: 'init', model: 'claude-opus-5-6' };
+    frame(init);
+    frame({ type: 'result', subtype: 'success' });
+    frame(init);
+    expect(wrapper.querySelectorAll('.chat-system-notice')).toHaveLength(1);
+  });
 });
