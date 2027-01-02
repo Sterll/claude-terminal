@@ -5,6 +5,9 @@
  * touching this file. A key is typed here, handed to main once through
  * `issueTrackers.connect`, and cleared from the input whatever the answer:
  * from then on the renderer only ever sees it masked.
+ *
+ * A provider the app is already signed in to elsewhere (`auth.appAccount`) is
+ * also offered without a key: one click, and main reads the credential itself.
  */
 
 'use strict';
@@ -51,8 +54,10 @@ function connectionHtml(conn, { canTest }) {
     </div>`;
 }
 
-function providerHtml(provider, connections) {
+function providerHtml(provider, connections, { appAccount = false } = {}) {
   const mine = connections.filter((c) => c.provider === provider.id);
+  const offered = appAccount && !mine.length; // once connected, the button has done its work
+  const hint = provider.auth?.hintKey ? `<p class="tickets-provider-hint">${escapeHtml(t(provider.auth.hintKey))}</p>` : '';
   const help = provider.auth?.helpUrl
     ? `<a href="#" class="tickets-help-link" data-url="${escapeHtml(provider.auth.helpUrl)}">${escapeHtml(t('tickets.settings.helpLink', { provider: provider.name }))}</a>`
     : '';
@@ -60,6 +65,7 @@ function providerHtml(provider, connections) {
     <div class="settings-card tickets-provider" data-provider="${escapeHtml(provider.id)}" data-provider-name="${escapeHtml(provider.name)}">
       <div class="tickets-provider-name">${escapeHtml(provider.name)}</div>
       ${mine.map((c) => connectionHtml(c, { canTest: true })).join('')}
+      ${offered ? `<button type="button" class="btn-sm tickets-app-account">${escapeHtml(t('tickets.settings.useAppAccount', { provider: provider.name }))}</button>` : ''}
       <div class="tickets-connect-form">
         <input type="password" class="tickets-key-input" autocomplete="off" spellcheck="false"
                placeholder="${escapeHtml(t('tickets.settings.keyPlaceholder', { provider: provider.name }))}"
@@ -70,6 +76,7 @@ function providerHtml(provider, connections) {
         ${help}
         <span class="tickets-status" role="status" aria-live="polite"></span>
       </div>
+      ${hint}
     </div>`;
 }
 
@@ -114,8 +121,15 @@ async function mountTicketsSettings(root, { api }) {
       root.innerHTML = `<div class="tickets-empty">${escapeHtml(t('tickets.settings.noProviders'))}</div>`;
       return;
     }
+    // A question to the credential store: asked here only, not with the
+    // providers, which every chat tab lists.
+    const signedIn = await Promise.all(providers.providers.map(async (p) => {
+      if (!p.auth?.appAccount) return false;
+      const res = await bridge.appAccount(p.id).catch(() => null);
+      return !!(res?.ok && res.available);
+    }));
     const orphaned = connections.connections.filter((c) => !c.available);
-    root.innerHTML = providers.providers.map((p) => providerHtml(p, connections.connections)).join('')
+    root.innerHTML = providers.providers.map((p, i) => providerHtml(p, connections.connections, { appAccount: signedIn[i] })).join('')
       + (orphaned.length ? unavailableHtml(orphaned) : '');
   }
 
@@ -129,10 +143,18 @@ async function mountTicketsSettings(root, { api }) {
       setTimeout(() => input.classList.remove('error'), 1000);
       return;
     }
+    await settle(card, button, async () => {
+      const res = await bridge.connect(card.dataset.provider, key);
+      input.value = '';
+      return res;
+    });
+  }
+
+  /** Run a connect, then say how it went: on the card when it failed, on the redrawn one when it did not. */
+  async function settle(card, button, run) {
     button.disabled = true;
     setStatus(card, t('tickets.settings.checking'), 'pending');
-    const res = await bridge.connect(card.dataset.provider, key);
-    input.value = '';
+    const res = await run();
     if (!res?.ok) {
       button.disabled = false;
       setStatus(card, errorMessage(res, card.dataset.providerName), 'error');
@@ -155,6 +177,8 @@ async function mountTicketsSettings(root, { api }) {
       api.dialog.openExternal(target.dataset.url);
     } else if (target.matches('.tickets-connect')) {
       await connect(card);
+    } else if (target.matches('.tickets-app-account')) {
+      await settle(card, target, () => bridge.connectAppAccount(card.dataset.provider));
     } else if (target.matches('.tickets-test')) {
       target.disabled = true;
       setStatus(card, t('tickets.settings.checking'), 'pending');

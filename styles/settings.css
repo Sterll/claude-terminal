@@ -3445,6 +3445,29 @@
   cursor: not-allowed;
 }
 
+/* The account the app is already signed in to: first, above the key it saves typing. */
+.btn-sm.tickets-app-account {
+  margin-top: 4px;
+  background: var(--accent);
+  color: var(--ct-bg);
+}
+
+.btn-sm.tickets-app-account:hover {
+  background: var(--accent-hover);
+}
+
+.btn-sm.tickets-app-account:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.tickets-provider-hint {
+  margin: 8px 0 0;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
 .tickets-provider-foot {
   display: flex;
   justify-content: space-between;

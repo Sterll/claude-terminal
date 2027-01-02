@@ -1156,6 +1156,8 @@
       "testOk": "The key works.",
       "disconnect": "Disconnect",
       "helpLink": "Create a personal API key in {provider}",
+      "useAppAccount": "Use the {provider} account already connected",
+      "hintGithub": "The token needs the \"repo\" scope, which covers every repository you can write to. A fine-grained token also works, for the repositories of one owner: give it the Issues permission, read and write.",
       "unavailable": "No longer supported by this version",
       "noProviders": "No ticket tracker is available in this build.",
       "loadFailed": "Could not read the tracker connections: {message}",

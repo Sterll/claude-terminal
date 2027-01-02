@@ -10,7 +10,9 @@ const {
   STATE_CATEGORIES,
   LIMITS,
   formatRef,
+  shortKey,
   parseRef,
+  ticketBlock,
   extractKeyedRefs,
   sanitizePerson,
   sanitizeComment,
@@ -32,6 +34,21 @@ describe('refs', () => {
     expect(formatRef('linear', 'ENG-142')).toBe('linear:ENG-142');
     expect(parseRef('linear:ENG-142')).toEqual({ provider: 'linear', key: 'ENG-142' });
     expect(parseRef('github:#12')).toEqual({ provider: 'github', key: '#12' });
+    expect(parseRef(formatRef('github', 'acme/api.server#12'))).toEqual({ provider: 'github', key: 'acme/api.server#12' });
+  });
+
+  test('a key as long as a repository can make it is kept whole, and a longer one is no issue', () => {
+    const key = `${'o'.repeat(39)}/${'r'.repeat(100)}#123456`;
+    expect(sanitizeIssue(minimal({ key }), 'github').issue.ref).toBe(`github:${key}`);
+    expect(sanitizeIssue(minimal({ parent: { ...minimal(), key } }), 'github').issue.parent.ref).toBe(`github:${key}`);
+    expect(sanitizeIssue(minimal({ key: 'k'.repeat(LIMITS.key + 1) }), 'github').issue).toBeNull();
+    expect(ticketBlock(key, 'x')).toContain(`<ticket key="${key}">`);
+  });
+
+  test('shortKey drops the owner of a repository and leaves every other key whole', () => {
+    expect(shortKey('acme/api.server#12')).toBe('api.server#12');
+    for (const key of ['ENG-142', '#12', '']) expect(shortKey(key)).toBe(key);
+    expect(shortKey(null)).toBe('');
   });
 
   test.each([

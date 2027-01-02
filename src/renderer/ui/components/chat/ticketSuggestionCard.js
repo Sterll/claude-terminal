@@ -19,6 +19,7 @@
 const { t } = require('../../../i18n');
 const { escapeHtml } = require('../../../utils');
 const { sourceLabel } = require('./ticketsTab');
+const { keyHtml } = require('../../panels/issues/issueView');
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v1.5a2.5 2.5 0 0 0 0 5V16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1.5a2.5 2.5 0 0 0 0-5z"/></svg>';
 
@@ -41,7 +42,7 @@ function createSuggestionCard(suggestions, { onConfirm, onDismiss }) {
         <li>
           <label class="ticket-suggestion-item">
             <input type="checkbox" checked data-ref="${escapeHtml(s.ref)}">
-            <span class="issue-key">${escapeHtml(keyOf(s.ref))}</span>
+            <span class="issue-key">${keyHtml(keyOf(s.ref))}</span>
             <span class="ticket-suggestion-title">${escapeHtml(s.title || '')}</span>
             <span class="ticket-suggestion-why">${escapeHtml(sourceLabel(s.source))}${s.evidence ? ` · ${escapeHtml(s.evidence)}` : ''}</span>
           </label>

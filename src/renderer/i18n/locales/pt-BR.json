@@ -1156,6 +1156,8 @@
       "testOk": "A chave funciona.",
       "disconnect": "Desconectar",
       "helpLink": "Criar uma chave de API pessoal no {provider}",
+      "useAppAccount": "Usar a conta do {provider} já conectada",
+      "hintGithub": "O token precisa do escopo \"repo\", que cobre todos os repositórios em que você pode escrever. Um token de permissões detalhadas (fine-grained) também serve, para os repositórios de um único dono: dê a ele a permissão Issues, de leitura e escrita.",
       "unavailable": "Não é mais compatível com esta versão",
       "noProviders": "Nenhum gerenciador de tickets está disponível nesta versão.",
       "loadFailed": "Não foi possível ler as conexões dos gerenciadores: {message}",

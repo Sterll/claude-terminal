@@ -560,7 +560,7 @@ function createClient({ secret, fetch }) {
           parent { children(first: 100) { nodes { state { type } } pageInfo { hasNextPage } } }
         }
       }
-      ${ISSUE_FIELDS}`, { id: key }, { notFound: 'Issue' });
+      ${ISSUE_FIELDS}`, { id: identifier(key) || key }, { notFound: 'Issue' }); // typed in any case
       const node = data.issue;
       if (!node) throw trackerError('NOT_FOUND', `No Linear issue ${key}`);
       const comments = (node.comments?.nodes || [])

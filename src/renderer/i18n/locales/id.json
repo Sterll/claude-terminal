@@ -1156,6 +1156,8 @@
       "testOk": "Kunci berfungsi.",
       "disconnect": "Putuskan",
       "helpLink": "Buat kunci API pribadi di {provider}",
+      "useAppAccount": "Gunakan akun {provider} yang sudah terhubung",
+      "hintGithub": "Token memerlukan cakupan \"repo\", yang mencakup semua repositori yang dapat Anda tulisi. Token fine-grained juga bisa, untuk repositori milik satu pemilik: beri izin Issues, baca dan tulis.",
       "unavailable": "Tidak lagi didukung oleh versi ini",
       "noProviders": "Tidak ada pelacak tiket yang tersedia di versi ini.",
       "loadFailed": "Tidak dapat membaca koneksi pelacak: {message}",

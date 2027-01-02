@@ -34,6 +34,15 @@ test('lists each ticket, checked, with why it was detected; tracker text is esca
   expect(card.textContent).toContain(t('chat.tickets.cardNote'));
 });
 
+test('a key that names its repository reads whole, and is confirmed by its whole ref', async () => {
+  const onConfirm = jest.fn(async () => ({ ok: true }));
+  const card = createSuggestionCard([{ ref: 'github:acme/api.server#12', title: 'Rate limit', source: 'prompt' }], { onConfirm, onDismiss: jest.fn() });
+  expect(card.querySelector('.issue-key').textContent).toBe('acme/api.server#12');
+  card.querySelector('.ticket-suggestion-confirm').click();
+  await flush();
+  expect(onConfirm).toHaveBeenCalledWith(['github:acme/api.server#12']);
+});
+
 test('linking confirms what is checked and dismisses the rest', async () => {
   const { card, onConfirm, onDismiss } = mount();
   card.querySelectorAll('input[type="checkbox"]')[1].checked = false;

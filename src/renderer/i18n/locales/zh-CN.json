@@ -1156,6 +1156,8 @@
       "testOk": "密钥可用。",
       "disconnect": "断开连接",
       "helpLink": "在 {provider} 中创建个人 API 密钥",
+      "useAppAccount": "使用已连接的 {provider} 账户",
+      "hintGithub": "令牌需要 “repo” 权限范围，它涵盖您拥有写入权限的所有仓库。也可以使用细粒度令牌（fine-grained），但仅限单个所有者的仓库：请授予 Issues 的读写权限。",
       "unavailable": "此版本已不再支持",
       "noProviders": "此版本中没有可用的工单追踪器。",
       "loadFailed": "无法读取追踪器连接：{message}",

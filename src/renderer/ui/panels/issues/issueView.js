@@ -497,7 +497,7 @@ function rowHtml(issue, { selected = false, now, sessions = 0, depth = 0, last =
     return `
     <div class="issue-row context${selected ? ' selected' : ''}" role="row" tabindex="0" data-ref="${escapeHtml(issue.ref)}" data-key="${escapeHtml(issue.key)}"${hint ? ` title="${escapeHtml(t('tickets.subIssues.contextParent'))}"` : ''}${depthAttrs(depth, last)}>
       ${priorityIcon(null)}
-      <span class="issue-key">${escapeHtml(issue.key)}</span>
+      <span class="issue-key">${keyHtml(issue.key)}</span>
       ${issue.state ? stateDot(issue.state) : '<span class="issue-state" aria-hidden="true"></span>'}
       <span class="issue-title-cell"><span class="issue-title">${escapeHtml(issue.title)}</span>${progressHtml(issue.subIssues)}</span>
     </div>`;
@@ -506,7 +506,7 @@ function rowHtml(issue, { selected = false, now, sessions = 0, depth = 0, last =
   return `
     <div class="issue-row${selected ? ' selected' : ''}" role="row" tabindex="0" data-ref="${escapeHtml(issue.ref)}" data-key="${escapeHtml(issue.key)}"${depthAttrs(depth, last)}>
       ${priorityIcon(issue.priority)}
-      <span class="issue-key">${escapeHtml(issue.key)}</span>
+      <span class="issue-key">${keyHtml(issue.key)}</span>
       ${stateDot(issue.state)}
       <span class="issue-title-cell"><span class="issue-title">${escapeHtml(issue.title)}</span>${progressHtml(issue.subIssues)}</span>
       ${labelsHtml(issue.labels)}
@@ -516,6 +516,18 @@ function rowHtml(issue, { selected = false, now, sessions = 0, depth = 0, last =
       ${avatarHtml(issue.assignee)}
       <span class="issue-updated" title="${escapeHtml(issue.updatedAt || '')}">${escapeHtml(issue.updatedAt ? relativeTime(issue.updatedAt, now) : '')}</span>
     </div>`;
+}
+
+/**
+ * A key as a row shows it. One that names its repository (`owner/repo#123`)
+ * is in two parts, so that where there is no room for all of it the
+ * repository is cut and the number never is. The text stays the key.
+ */
+function keyHtml(key) {
+  const s = String(key ?? '');
+  const at = s.lastIndexOf('#');
+  if (at <= 0) return escapeHtml(s);
+  return `<span class="issue-key-scope" title="${escapeHtml(s)}">${escapeHtml(s.slice(0, at))}</span><span class="issue-key-number">${escapeHtml(s.slice(at))}</span>`;
 }
 
 function groupHeaderIcon(group) {
@@ -548,10 +560,10 @@ function cardHtml(issue, { selected = false, draggable = false, sessions = 0 } =
   return `
     <div class="issue-card${selected ? ' selected' : ''}" tabindex="0" data-ref="${escapeHtml(issue.ref)}" data-key="${escapeHtml(issue.key)}"${draggable ? ' draggable="true"' : ''}>
       <div class="issue-card-top">
-        <span class="issue-key">${escapeHtml(issue.key)}</span>
+        <span class="issue-key">${keyHtml(issue.key)}</span>
         ${avatarHtml(issue.assignee, 'issue-avatar-sm')}
       </div>
-      ${issue.parent ? `<div class="issue-card-parent" title="${escapeHtml(t('tickets.subIssues.parentOf', { key: issue.parent.key }))}"><span class="issue-key">${escapeHtml(issue.parent.key)}</span> ${escapeHtml(issue.parent.title)}</div>` : ''}
+      ${issue.parent ? `<div class="issue-card-parent" title="${escapeHtml(t('tickets.subIssues.parentOf', { key: issue.parent.key }))}"><span class="issue-key">${keyHtml(issue.parent.key)}</span> ${escapeHtml(issue.parent.title)}</div>` : ''}
       <div class="issue-card-title">${escapeHtml(issue.title)}</div>
       <div class="issue-card-meta">
         ${priorityIcon(issue.priority)}
@@ -621,7 +633,7 @@ function detailHtml(issue, { renderMarkdown, providerName, metadata, editableFie
 
   return `
     <div class="issue-detail-head">
-      <span class="issue-key">${escapeHtml(issue.key)}</span>
+      <span class="issue-key">${keyHtml(issue.key)}</span>
       <button type="button" class="issue-detail-close" aria-label="${escapeHtml(t('common.close'))}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
@@ -684,6 +696,7 @@ module.exports = {
   priorityLabel,
   categoryLabel,
   relativeTime,
+  keyHtml,
   rowHtml,
   groupsHtml,
   nestIssues,

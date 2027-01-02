@@ -31,6 +31,7 @@
 
 const { t } = require('../i18n');
 const { isRemoteProject } = require('../../shared/remote-capabilities');
+const { shortKey } = require('../../shared/issue-trackers');
 const remotePathLib = require('../../shared/remote-path');
 
 const api = () => window.electron_api;
@@ -39,6 +40,17 @@ const terminals = () => require('../state/terminals.state');
 
 const keyOf = (ref) => String(ref || '').slice(String(ref || '').indexOf(':') + 1);
 
+/**
+ * A key as a branch can carry it: `eng-142`, and for a key that names its
+ * repository (`owner/repo#123`) its number alone, since the branch is in a
+ * repository already, `/` would make folders of it and `#` starts a comment
+ * in a shell.
+ */
+function branchKey(key) {
+  const s = String(key || '');
+  return s.slice(s.lastIndexOf('#') + 1).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
 /** The branch a ticket's session works on: the tracker's suggestion, else `key-slug-of-title`. */
 function branchFor(issue) {
   if (issue?.branchName) return issue.branchName;
@@ -46,7 +58,9 @@ function branchFor(issue) {
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
     .slice(0, 40).replace(/-+$/, '');
-  return [String(issue?.key || 'ticket').toLowerCase(), slug].filter(Boolean).join('-');
+  const key = branchKey(issue?.key);
+  // A branch named by digits alone reads as a commit to git and to people.
+  return [!key || (!slug && /^\d+$/.test(key)) ? 'ticket' : '', key, slug].filter(Boolean).join('-');
 }
 
 /** Where its worktree goes: beside the project, as the "New worktree" modal puts it. */
@@ -214,7 +228,7 @@ async function launch({ project, topic = null, connectionId, ref = null, issue =
     cwd: dir,
     // The key says which ticket, the title what it is; locked, so the first
     // message (the brief) does not rename it.
-    name: `${ticket.key} ${ticket.title || ''}`.trim().slice(0, 48),
+    name: `${shortKey(ticket.key)} ${ticket.title || ''}`.trim().slice(0, 48),
     nameCustom: true,
     initialTickets: [{ ref: ticket.ref || ref, connectionId, title: ticket.title }],
     ...(send ? { initialPrompt: brief } : { draftPrompt: brief }),

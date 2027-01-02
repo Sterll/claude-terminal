@@ -17,6 +17,7 @@ const GITHUB_CLIENT_ID = 'Ov23liYfl42qwDVVk99l';
 // GitHub Enterprise configurable hostnames
 let config = {
   apiHostname: 'api.github.com',
+  apiHost: 'api.github.com', // with its port, for a server on another one
   webHostname: 'github.com',
 };
 
@@ -73,11 +74,17 @@ function isTokenRejected() {
   return tokenRejected;
 }
 
+/** Where the configured GitHub answers, as an origin: always https, whatever the setting says. */
+function getApiOrigin() {
+  return `https://${config.apiHost}`;
+}
+
 function configure(newConfig) {
   if (newConfig.githubApiUrl) {
     try {
       const url = new URL(newConfig.githubApiUrl);
       config.apiHostname = url.hostname;
+      config.apiHost = url.host;
     } catch (e) {
       console.error('[GitHubAuth] Invalid API URL:', newConfig.githubApiUrl);
     }
@@ -1365,6 +1372,7 @@ module.exports = {
   getRateLimitState,
   // New: GitHub Enterprise config
   configure,
+  getApiOrigin,
   // New: PR Reviews
   getPullRequestReviews,
   createPullRequestReview,

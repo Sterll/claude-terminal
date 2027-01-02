@@ -66,6 +66,18 @@ function getAll() {
   return [...registry().values()];
 }
 
+/** An adapter's help page. One it cannot work out costs the link, not the card. */
+function helpUrlOf(def) {
+  const { helpUrl } = def.auth;
+  if (typeof helpUrl !== 'function') return helpUrl || null;
+  try {
+    const url = helpUrl();
+    return /^https:\/\//.test(url) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * What the renderer may know about each adapter: plain data, no functions,
  * nothing that depends on a connection.
@@ -76,12 +88,19 @@ function describeTrackers(defs) {
   return defs.map((def) => ({
     id: def.id,
     name: def.name,
-    auth: { type: def.auth.type, helpUrl: def.auth.helpUrl || null },
+    auth: {
+      type: def.auth.type,
+      helpUrl: helpUrlOf(def),
+      hintKey: def.auth.hintKey || null,
+      // Whether the provider has such a sign-in at all, not whether the user is signed in.
+      appAccount: typeof def.auth.appAccount === 'function',
+    },
     capabilities: {
       priority: def.capabilities.priority,
       labels: def.capabilities.labels,
       estimate: def.capabilities.estimate,
       comments: def.capabilities.comments,
+      dueDate: def.capabilities.dueDate !== false,
       write: [...def.capabilities.write],
     },
   }));

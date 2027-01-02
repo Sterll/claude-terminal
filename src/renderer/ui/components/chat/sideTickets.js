@@ -42,7 +42,7 @@ function linkedRowHtml(link, hit) {
       ${issue ? issueView.stateDot(issue.state) : '<span class="issue-state" data-category="backlog"></span>'}
       <div class="chat-side-ticket-main">
         <div class="chat-side-ticket-line">
-          <span class="chat-side-ticket-key">${escapeHtml(key)}</span>
+          <span class="chat-side-ticket-key">${issueView.keyHtml(key)}</span>
           <span class="chat-side-ticket-title">${escapeHtml(issue?.title || link.title || key)}</span>
         </div>
         <div class="chat-side-ticket-meta">${meta}</div>
@@ -57,7 +57,7 @@ function suggestedRowHtml(link) {
       <span class="issue-state" data-category="backlog"></span>
       <div class="chat-side-ticket-main">
         <div class="chat-side-ticket-line">
-          <span class="chat-side-ticket-key">${escapeHtml(key)}</span>
+          <span class="chat-side-ticket-key">${issueView.keyHtml(key)}</span>
           <span class="chat-side-ticket-title">${escapeHtml(link.title || key)}</span>
         </div>
         <div class="chat-side-ticket-meta"><span class="chat-side-ticket-why">${escapeHtml(why)}</span></div>

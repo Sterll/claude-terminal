@@ -28,7 +28,9 @@ const TICKET_LOOKUP_TIMEOUT_MS = 5000;
  * @returns {Promise<{ link: { ref: string, connectionId: string, title: string }|null, key: string|null, note: string|null }>}
  */
 async function ticketForNewTab(issueTrackers, rawKey, { timeoutMs = TICKET_LOOKUP_TIMEOUT_MS } = {}) {
-  const key = typeof rawKey === 'string' ? rawKey.trim().toUpperCase() : '';
+  // As typed: each tracker reads its own keys in any case (getIssue), and only
+  // some of them are upper case (`owner/repo#123` is not).
+  const key = typeof rawKey === 'string' ? rawKey.trim() : '';
   if (!key) return { link: null, key: null, note: null };
   let timer = null;
   const late = new Promise((resolve) => {
@@ -60,7 +62,7 @@ async function lookUp(issueTrackers, key) {
   for (const { id } of connections || []) {
     const res = await issueTrackers.getIssue(id, key).catch(() => null);
     if (res?.ok && res.issue?.ref) {
-      return { link: { ref: res.issue.ref, connectionId: id, title: res.issue.title || '' }, key, note: null };
+      return { link: { ref: res.issue.ref, connectionId: id, title: res.issue.title || '' }, key: res.issue.key || key, note: null };
     }
   }
   return {

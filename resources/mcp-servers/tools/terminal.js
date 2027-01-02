@@ -118,7 +118,7 @@ const tools = [
         mode: { type: 'string', enum: ['terminal', 'chat'], description: 'Terminal mode (default: terminal)' },
         name: { type: 'string', description: 'Name of the new tab, kept as given (the first message does not rename it)' },
         prompt: { type: 'string', description: 'First message the new Claude session starts with (chat mode only)' },
-        ticket: { type: 'string', description: 'Key of the ticket the new session works on (e.g. "ENG-312"), looked up in the connected ticket trackers and linked to the session, as its Tickets tab would (chat mode only). A key no tracker knows leaves the tab open without it, and the result says so.' },
+        ticket: { type: 'string', description: 'Key of the ticket the new session works on (e.g. "ENG-312", or "owner/repo#123" for a GitHub issue), looked up in the connected ticket trackers and linked to the session, as its Tickets tab would (chat mode only). A key no tracker knows leaves the tab open without it, and the result says so.' },
         topic: {
           type: 'string',
           description: 'Which topic the new tab joins: "inherit" (default) for the calling session\'s own, "none" for no topic, or a topic name to join the open topic of that name or start a new one',
@@ -224,7 +224,7 @@ async function handle(name, args) {
         mode,
       };
       const prompt = typeof args.prompt === 'string' && args.prompt.trim() ? args.prompt : null;
-      const ticket = typeof args.ticket === 'string' && args.ticket.trim() ? args.ticket.trim().slice(0, 40) : null;
+      const ticket = typeof args.ticket === 'string' && args.ticket.trim() ? args.ticket.trim().slice(0, 200) : null; // LIMITS.key in src/shared/issue-trackers.js
       // Only a Claude session reads a first message or works on a ticket: a
       // shell would drop both without a word.
       if ((prompt || ticket) && mode !== 'chat') {

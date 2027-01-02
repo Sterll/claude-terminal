@@ -68,6 +68,13 @@ describe('the MCP tool (resources/mcp-servers/tools/terminal.js)', () => {
     expect(JSON.parse(res.content[0].text)).toMatchObject({ tabId: 'tab-9', ticket: 'DEMO-101' });
   });
 
+  test('a key that names its repository reaches the app whole', async () => {
+    const key = `${'o'.repeat(39)}/${'r'.repeat(100)}#1234`;
+    const call = terminal.handle('terminal_create', { project: 'demo-app', mode: 'chat', ticket: key });
+    expect(await answerNextTrigger({ ok: true, tabId: 'tab-9', mode: 'chat', projectId: 'p1', ticket: key })).toMatchObject({ ticket: key });
+    await call;
+  });
+
   test('a ticket the app could not link is said in the answer, the tab open all the same', async () => {
     const call = terminal.handle('terminal_create', { project: 'demo-app', mode: 'chat', ticket: 'DEMO-999' });
     await answerNextTrigger({ ok: true, tabId: 'tab-9', mode: 'chat', projectId: 'p1', ticketNote: 'Ticket DEMO-999 was not found in any connected tracker. The tab was opened without it.' });
@@ -131,7 +138,8 @@ describe('the ticket a new tab is linked to (features/mcpTabTicket.js)', () => {
   const issue = { ref: 'linear:DEMO-101', key: 'DEMO-101', title: 'Release notes' };
   const trackers = (found = { 'conn-b': issue }, connections = [{ id: 'conn-a' }, { id: 'conn-b' }]) => ({
     connections: jest.fn(async () => ({ ok: true, connections })),
-    getIssue: jest.fn(async (connectionId, key) => (found[connectionId]?.key === key
+    // As every adapter does: a key in any case, answered with its real spelling.
+    getIssue: jest.fn(async (connectionId, key) => (found[connectionId]?.key.toLowerCase() === key.toLowerCase()
       ? { ok: true, issue: found[connectionId] }
       : { ok: false, error: 'not found' })),
   });
@@ -139,9 +147,15 @@ describe('the ticket a new tab is linked to (features/mcpTabTicket.js)', () => {
   test('each connected tracker is asked in turn; the one that knows the key gives the link', async () => {
     const issueTrackers = trackers();
     const res = await ticketForNewTab(issueTrackers, ' demo-101 ');
-    expect(issueTrackers.getIssue.mock.calls).toEqual([['conn-a', 'DEMO-101'], ['conn-b', 'DEMO-101']]);
+    expect(issueTrackers.getIssue.mock.calls).toEqual([['conn-a', 'demo-101'], ['conn-b', 'demo-101']]);
     // The shape the Tickets panel passes as initialTickets.
     expect(res).toEqual({ link: { ref: 'linear:DEMO-101', connectionId: 'conn-b', title: 'Release notes' }, key: 'DEMO-101', note: null });
+  });
+
+  test('a key is not upper-cased on its way: not every tracker writes its own that way', async () => {
+    const found = { 'conn-b': { ref: 'github:acme/App#7', key: 'acme/App#7', title: 'Crash' } };
+    expect(await ticketForNewTab(trackers(found), 'acme/app#7'))
+      .toEqual({ link: { ref: 'github:acme/App#7', connectionId: 'conn-b', title: 'Crash' }, key: 'acme/App#7', note: null });
   });
 
   test('a tracker that throws does not stop the others', async () => {

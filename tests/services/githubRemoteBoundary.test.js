@@ -1,7 +1,7 @@
 /** @jest-environment node */
 jest.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }));
 jest.mock('keytar', () => ({}));
-const { parseGitHubRemote, configure, ssoRequirement, labelsOf } = require('../../src/main/services/GitHubAuthService');
+const { parseGitHubRemote, configure, ssoRequirement, labelsOf, getApiOrigin } = require('../../src/main/services/GitHubAuthService');
 afterEach(() => configure({ githubHostname: 'github.com' }));
 test('GitHub token eligibility requires the exact configured host', () => {
   for (const value of ['https://evil-github.com/a/b', 'https://evil.test/github.com/a/b', 'https://github.com@evil.test/a/b', 'git@evil-github.com:a/b', 'https://github.com:8443/a/b']) expect(parseGitHubRemote(value)).toBeNull();
@@ -10,6 +10,19 @@ test('GitHub token eligibility requires the exact configured host', () => {
   configure({ githubHostname: 'git.example.test:8443' });
   expect(parseGitHubRemote('https://git.example.test:8443/owner/repo.git')).toEqual({ owner: 'owner', repo: 'repo' });
   expect(parseGitHubRemote('https://github.com/owner/repo.git')).toBeNull();
+});
+
+test('the API origin is the configured host with its port, and https whatever the setting says', () => {
+  expect(getApiOrigin()).toBe('https://api.github.com');
+  try {
+    configure({ githubApiUrl: 'https://git.example.test:8443/api/v3' });
+    expect(getApiOrigin()).toBe('https://git.example.test:8443');
+    configure({ githubApiUrl: 'http://git.example.test/api/v3' });
+    expect(getApiOrigin()).toBe('https://git.example.test');
+  } finally {
+    configure({ githubApiUrl: 'https://api.github.com' });
+  }
+  expect(getApiOrigin()).toBe('https://api.github.com');
 });
 
 test('the SSO page is only taken from a "required" header on the configured GitHub host', () => {

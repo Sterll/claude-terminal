@@ -41,6 +41,18 @@ test('an explicit link is stored with its source and broadcast', async () => {
   expect(stored.sessions['sess-1'].projectId).toBe('p1');
 });
 
+test('a ref whose key names its repository is stored, answered and counted like any other', async () => {
+  const ref = 'github:acme/api.server#12';
+  await links.suggest('tab:7', { ref, connectionId: 'github-1', title: 'Rate limit', source: 'prompt' });
+  await links.confirm('tab:7', [ref]);
+  await links.rekey('tab:7', 'sess-1');
+  const again = createIssueLinkService({ storePath, broadcast });
+  expect(await again.get('sess-1')).toEqual([expect.objectContaining({ ref, status: 'linked' })]);
+  expect(await again.counts()).toEqual({ [ref]: 1 });
+  await again.dismiss('sess-1', [ref]);
+  expect(statusOf(await again.get('sess-1'), ref)).toBe('dismissed');
+});
+
 test('detection only suggests a ticket the session has never seen', async () => {
   expect(await links.suggest('sess-1', { ...ENG155, source: 'tool', evidence: 'save_issue' })).toBe(true);
   expect(await links.suggest('sess-1', { ...ENG155, source: 'pr' })).toBe(false);

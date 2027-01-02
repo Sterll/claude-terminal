@@ -1153,6 +1153,8 @@
       "testOk": "La clave funciona.",
       "disconnect": "Desconectar",
       "helpLink": "Crear una clave API personal en {provider}",
+      "useAppAccount": "Usar la cuenta de {provider} ya conectada",
+      "hintGithub": "El token necesita el permiso «repo», que cubre todos los repositorios en los que puedes escribir. También sirve un token de permisos detallados (fine-grained), para los repositorios de un solo propietario: dale el permiso Issues, de lectura y escritura.",
       "unavailable": "Ya no es compatible con esta versión",
       "noProviders": "No hay ningún gestor de tickets disponible en esta versión.",
       "loadFailed": "No se pudieron leer las conexiones: {message}",

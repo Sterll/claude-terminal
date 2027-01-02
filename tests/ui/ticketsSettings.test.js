@@ -28,7 +28,10 @@ const CONNECTION = {
   available: true,
 };
 
-function makeApi({ providers = [TRACKER], connections = [] } = {}) {
+// One the app can already be signed in to, and that says what its key needs.
+const SIGNED_IN = { ...TRACKER, auth: { ...TRACKER.auth, hintKey: 'tickets.settings.hintGithub', appAccount: true } };
+
+function makeApi({ providers = [TRACKER], connections = [], signedIn = true } = {}) {
   const state = { connections: [...connections] };
   return {
     state,
@@ -37,6 +40,11 @@ function makeApi({ providers = [TRACKER], connections = [] } = {}) {
       providers: jest.fn(async () => ({ ok: true, providers })),
       connections: jest.fn(async () => ({ ok: true, connections: state.connections })),
       connect: jest.fn(async () => {
+        state.connections = [CONNECTION];
+        return { ok: true, connection: CONNECTION };
+      }),
+      appAccount: jest.fn(async () => ({ ok: true, available: signedIn })),
+      connectAppAccount: jest.fn(async () => {
         state.connections = [CONNECTION];
         return { ok: true, connection: CONNECTION };
       }),
@@ -150,6 +158,57 @@ test('test reports whether the stored key still works', async () => {
   card().querySelector('.tickets-test').click();
   await flush();
   expect(status().textContent).toBe(t('tickets.settings.errorAuth'));
+});
+
+describe('a provider the app is already signed in to', () => {
+  const button = () => card().querySelector('.tickets-app-account');
+
+  test('connects in one click, without a key, and the button goes once it is done', async () => {
+    const api = makeApi({ providers: [SIGNED_IN] });
+    await mountTicketsSettings(root, { api });
+    expect(button().textContent).toBe(t('tickets.settings.useAppAccount', { provider: 'Fake Tracker' }));
+    button().click();
+    await flush();
+    await flush();
+    expect(api.issueTrackers.connectAppAccount).toHaveBeenCalledWith('fake');
+    expect(api.issueTrackers.connect).not.toHaveBeenCalled();
+    expect(status().textContent).toBe(t('tickets.settings.connected', { workspace: 'Acme' }));
+    expect(button()).toBeNull();
+  });
+
+  test('a refusal is explained like any other, and the button can be tried again', async () => {
+    const api = makeApi({ providers: [SIGNED_IN] });
+    api.issueTrackers.connectAppAccount.mockResolvedValueOnce({ ok: false, code: 'NETWORK', error: 'x' });
+    await mountTicketsSettings(root, { api });
+    button().click();
+    await flush();
+    expect(status().textContent).toBe(t('tickets.settings.errorNetwork', { provider: 'Fake Tracker' }));
+    expect(button().disabled).toBe(false);
+  });
+
+  test('not offered when nobody is signed in, when it cannot be told, or by a provider without one', async () => {
+    await mountTicketsSettings(root, { api: makeApi({ providers: [SIGNED_IN], signedIn: false }) });
+    expect(button()).toBeNull();
+
+    const locked = makeApi({ providers: [SIGNED_IN] });
+    locked.issueTrackers.appAccount.mockRejectedValueOnce(new Error('credential store locked'));
+    await mountTicketsSettings(root, { api: locked });
+    expect(card()).not.toBeNull();
+    expect(button()).toBeNull();
+
+    const plain = makeApi();
+    await mountTicketsSettings(root, { api: plain });
+    expect(button()).toBeNull();
+    expect(plain.issueTrackers.appAccount).not.toHaveBeenCalled();
+  });
+
+  test('the card says which permissions the key needs, when the provider has something to say', async () => {
+    await mountTicketsSettings(root, { api: makeApi({ providers: [SIGNED_IN] }) });
+    expect(card().querySelector('.tickets-provider-hint').textContent).toBe(t('tickets.settings.hintGithub'));
+    expect(t('tickets.settings.hintGithub')).toMatch(/repo/);
+    await mountTicketsSettings(root, { api: makeApi() });
+    expect(card().querySelector('.tickets-provider-hint')).toBeNull();
+  });
 });
 
 test('the help link opens the provider page outside the app', async () => {

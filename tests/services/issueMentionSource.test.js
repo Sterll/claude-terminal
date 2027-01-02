@@ -82,6 +82,22 @@ describe('@tickets with no tracker connected', () => {
 });
 
 describe('@tickets with a tracker connected', () => {
+  test('a key that names its repository makes a chip, and is asked for whole when it is sent', async () => {
+    const issue = { ref: 'github:acme/api.server#12', key: 'acme/api.server#12', title: 'Rate limit', state: { name: 'Open' } };
+    const api = { ...bridge({ ok: true, connections: [{ id: 'c2', available: true }] }), getIssue: jest.fn(async () => ({ ok: true, issue })) };
+    api.listIssues.mockResolvedValueOnce({ ok: true, issues: [issue] });
+    window.electron_api = { ...previousApi, issueTrackers: api };
+    const [item] = await issueSource.getData();
+    const chip = issueSource.getChipData(item);
+    expect(chip.label).toBe('@acme/api.server#12');
+    const linkTicket = jest.fn();
+    const text = await issueSource.resolve(chip.data, { linkTicket });
+    expect(api.getIssue).toHaveBeenCalledWith('c2', 'acme/api.server#12');
+    expect(linkTicket).toHaveBeenCalledWith({ ref: issue.ref, connectionId: 'c2', title: 'Rate limit' }, 'mention');
+    expect(text).toContain('<ticket key="acme/api.server#12">');
+    expect(text).toContain('# acme/api.server#12: Rate limit');
+  });
+
   test('an empty list keeps the generic text', async () => {
     window.electron_api = { ...previousApi, issueTrackers: bridge({ ok: true, connections: [{ id: 'c1', available: true }] }) };
     expect(await issueSource.getData()).toEqual([]);

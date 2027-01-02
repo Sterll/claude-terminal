@@ -64,6 +64,8 @@ describe('topics (pure)', () => {
     expect(topics.ticketTopic('conn-1', issue).id).toBe(topics.ticketTopic('conn-1', { ...issue, title: 'Renamed' }).id);
     expect(topics.ticketTopic('conn-1', { key: 'ENG-12' }).name).toBe('ENG-12');
     expect(topics.ticketTopic('conn-1', {})).toBeNull();
+    // A key that names its repository: whole in the id, short in the name.
+    expect(topics.ticketTopic('conn-1', { key: 'acme/app#12', title: 'Fix the export' })).toEqual({ id: 'ticket:conn-1:acme/app#12', name: 'app#12 Fix the export' });
   });
 
   test('a Claude session or a plain terminal can be in a topic; only a Claude session is one', () => {

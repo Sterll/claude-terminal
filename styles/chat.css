@@ -7040,6 +7040,14 @@ body.chat-side-collapsed .chat-side-rail { display: flex; }
   color: var(--text-muted);
 }
 
+/* A key that names its repository: the number stays, the repository is cut. */
+.chat-side-ticket-key:has(.issue-key-scope) {
+  display: inline-flex;
+  flex-shrink: 1;
+  max-width: 55%;
+  white-space: nowrap;
+}
+
 .chat-side-ticket-title {
   min-width: 0;
   overflow: hidden;

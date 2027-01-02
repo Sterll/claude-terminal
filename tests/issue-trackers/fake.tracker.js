@@ -175,7 +175,7 @@ module.exports = {
   id: 'fake',
   name: 'Fake Tracker',
   auth: { type: 'apiKey', helpUrl: 'https://example.com/settings/tokens' },
-  capabilities: { priority: false, labels: true, estimate: false, comments: true, write: ['state', 'comment', 'create'] },
+  capabilities: { priority: false, labels: true, estimate: false, comments: true, dueDate: false, write: ['state', 'comment', 'create'] },
   createClient,
   refs: {
     // knownKeys is empty for this tracker: its references carry no prefix.

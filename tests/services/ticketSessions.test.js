@@ -15,6 +15,7 @@ jest.mock('../../src/renderer/ui/components/TerminalManager', () => ({
 }));
 
 const path = require('path');
+const { execFileSync } = require('child_process');
 const TicketSessions = require('../../src/renderer/services/TicketSessions');
 const TM = require('../../src/renderer/ui/components/TerminalManager');
 const { terminalsState, getTerminal } = require('../../src/renderer/state/terminals.state');
@@ -57,6 +58,26 @@ describe('a ticket\'s branch and worktree', () => {
     expect(TicketSessions.branchFor(issue({ branchName: 'ada/demo-101-login' }))).toBe('ada/demo-101-login');
     expect(TicketSessions.branchFor(issue())).toBe('demo-101-fix-the-login-form');
     expect(TicketSessions.branchFor({ key: 'DEMO-7', title: '' })).toBe('demo-7');
+  });
+
+  test('a key that names its repository gives its number: the branch is in a repository already', () => {
+    expect(TicketSessions.branchFor({ key: 'acme/api.server#123', title: 'Rate limit: the /public endpoints' })).toBe('123-rate-limit-the-public-endpoints');
+    // Digits alone would read as a commit.
+    expect(TicketSessions.branchFor({ key: 'acme/app#123', title: '' })).toBe('ticket-123');
+    expect(TicketSessions.branchFor({ key: 'acme/app#123', title: '修复崩溃' })).toBe('ticket-123');
+    expect(TicketSessions.branchFor({ key: '#7', title: 'Crash' })).toBe('7-crash');
+    expect(TicketSessions.branchFor({})).toBe('ticket');
+  });
+
+  test('git takes every branch name made from a key', () => {
+    const keys = ['DEMO-7', 'acme/api.server#123', '#7', 'a/b.lock#1', 'acme/-app-#9', ''];
+    const titles = ['Fix the lógin: form!', '', '..', '@{u} ~ ^ : ? * [', 'ends with .lock', '-dash first', 'x'.repeat(300)];
+    for (const key of keys) {
+      for (const title of titles) {
+        const branch = TicketSessions.branchFor({ key, title });
+        expect(execFileSync('git', ['check-ref-format', '--branch', branch], { encoding: 'utf8' }).trim()).toBe(branch);
+      }
+    }
   });
 
   test('beside the project, as the "New worktree" modal puts it', () => {
@@ -116,6 +137,22 @@ describe('launching a ticket\'s session', () => {
     expect(opts.draftPrompt).not.toContain('pilot_report');
     // The ticket it works on, and the tracker it came from, recorded on the tab.
     expect(getTerminal(42)).toMatchObject({ ticketRef: 'fake:DEMO-101', ticketConnectionId: 'c1' });
+  });
+
+  test('a key that names its repository: the tab says it short, the brief and the link in full', async () => {
+    const github = issue({ key: 'acme/api.server#12', ref: 'github:acme/api.server#12', title: 'Rate limit the public endpoints' });
+    const res = await TicketSessions.launch({ project, connectionId: 'c2', ref: github.ref, issue: github });
+    expect(res).toMatchObject({ branch: '12-rate-limit-the-public-endpoints', dir: beside('demo-app-12-rate-limit-the-public-endpoints') });
+    const opts = TM.createTerminal.mock.calls[0][1];
+    expect(opts.name).toBe('api.server#12 Rate limit the public endpoints'.slice(0, 48));
+    expect(opts.initialTickets[0].ref).toBe('github:acme/api.server#12');
+    expect(opts.draftPrompt).toContain('This session works on ticket acme/api.server#12 alone.');
+    expect(getTerminal(42)).toMatchObject({ ticketRef: 'github:acme/api.server#12', ticketConnectionId: 'c2' });
+  });
+
+  test('a ticket read by its ref is asked for by its whole key', async () => {
+    await TicketSessions.launch({ project, connectionId: 'c2', ref: 'github:acme/api.server#12' });
+    expect(api.issueTrackers.getIssue).toHaveBeenCalledWith('c2', 'acme/api.server#12');
   });
 
   test('in the topic it is given', async () => {

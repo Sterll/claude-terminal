@@ -74,7 +74,9 @@ const LIMITS = Object.freeze({
   maxPageSize: 100,
   queryText: 200,
   listFilter: 50,
-  key: 64,
+  // A key may name its repository (`owner/repo#123`), and GitHub allows 39
+  // characters for the one and 100 for the other.
+  key: 200,
   title: 500,
   name: 200,
   branchName: 250,
@@ -173,6 +175,16 @@ function formatRef(provider, key) {
   return `${provider}:${key}`;
 }
 
+/**
+ * A key as a tab or a topic is named after it: `owner/repo#123` without its
+ * owner. Such a name has room for some forty characters, and the title is what
+ * tells two tabs apart. Any other key is short already and stays whole.
+ */
+function shortKey(key) {
+  const s = String(key ?? '');
+  return s.slice(s.lastIndexOf('/') + 1);
+}
+
 /** @returns {{ provider: string, key: string } | null} */
 function parseRef(ref) {
   if (typeof ref !== 'string') return null;
@@ -221,7 +233,7 @@ const TICKET_BLOCK = /<ticket\b[^>]*>[\s\S]*?<\/ticket>/gi;
 
 /** `body` fenced as tracker data. A fence inside the body is defused so it cannot close this one. */
 function ticketBlock(key, body) {
-  const safeKey = String(key ?? '').replace(/["<>\r\n]/g, '').slice(0, 100);
+  const safeKey = String(key ?? '').replace(/["<>\r\n]/g, '').slice(0, LIMITS.key);
   const safeBody = String(body ?? '').replace(/<(\/?)ticket\b/gi, '&lt;$1ticket');
   return `<ticket key="${safeKey}">\n${TICKET_NOTE}\n\n${safeBody}\n</ticket>`;
 }
@@ -607,6 +619,7 @@ module.exports = {
   LIMITS,
   isProviderId,
   formatRef,
+  shortKey,
   parseRef,
   extractKeyedRefs,
   TICKET_NOTE,

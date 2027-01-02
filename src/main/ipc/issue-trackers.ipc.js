@@ -5,7 +5,9 @@
  * and which tickets each Claude session is linked to.
  *
  * Keys go one way. The renderer hands a key over once, to `connect`; nothing
- * here ever sends one back, only a masked form. Errors keep their tracker
+ * here ever sends one back, only a masked form. The account the app is already
+ * signed in to is connected without one: the renderer names the provider, and
+ * main reads the credential itself. Errors keep their tracker
  * `code`, because Electron drops custom properties from a thrown error and the
  * UI words AUTH, RATE_LIMITED and NETWORK differently.
  */
@@ -42,6 +44,22 @@ function registerIssueTrackerHandlers() {
   ipcMain.handle('issue-trackers:connect', async (_event, provider, secret) => {
     try {
       return { ok: true, connection: await issueTrackers.connect(provider, secret) };
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle('issue-trackers:app-account', async (_event, provider) => {
+    try {
+      return { ok: true, available: await issueTrackers.hasAppAccount(provider) };
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle('issue-trackers:connect-app-account', async (_event, provider) => {
+    try {
+      return { ok: true, connection: await issueTrackers.connectAppAccount(provider) };
     } catch (err) {
       return fail(err);
     }

@@ -61,6 +61,16 @@ describe('createSideTickets', () => {
     expect(started.querySelector('.issue-avatar').textContent).toBe('AM');
   });
 
+  test('a key that names its repository: the whole of it on the row, the number in a part that is never cut', () => {
+    const ref = 'fake:acme/api.server#12';
+    side.render([link(ref)], () => ({ issue: issue('acme/api.server#12', 'todo') }));
+    const key = rowOf(ref).querySelector('.chat-side-ticket-key');
+    expect(key.textContent).toBe('acme/api.server#12');
+    expect(key.querySelector('.issue-key-number').textContent).toBe('#12');
+    rowOf(ref).querySelector('.chat-side-ticket-title').click();
+    expect(deps.onOpen).toHaveBeenCalledWith(ref);
+  });
+
   test('a ticket that failed to read says so; one not read yet says it is loading', () => {
     side.render([link('fake:A-3'), link('fake:A-4')], getIssue);
     expect(rowOf('fake:A-3').querySelector('.chat-side-ticket-meta').textContent.trim()).toBe(t('chat.tickets.loadFailed'));

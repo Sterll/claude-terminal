@@ -40,6 +40,7 @@
 'use strict';
 
 const { isDue: isWaitDue } = require('../../../../shared/session-wait');
+const { shortKey } = require('../../../../shared/issue-trackers');
 
 const NAME_MAX = 80;
 // Chrome's tab-group palette, as keys: base.css maps each to --topic-<key>.
@@ -89,7 +90,7 @@ function newTopic(name, color) {
  */
 function ticketTopic(connectionId, issue) {
   if (!issue || typeof issue.key !== 'string' || !issue.key) return null;
-  const name = issue.title ? `${issue.key} ${issue.title}` : issue.key;
+  const name = issue.title ? `${shortKey(issue.key)} ${issue.title}` : shortKey(issue.key);
   return normalizeTopic({ id: `ticket:${connectionId || ''}:${issue.key}`, name });
 }
 

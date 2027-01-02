@@ -801,12 +801,15 @@ contextBridge.exposeInMainWorld('electron_api', {
   },
 
   // ==================== ISSUE TRACKERS ====================
-  // Ticket providers (Linear, ...). A key crosses the bridge once, into
+  // Ticket providers (Linear, GitHub...). A key crosses the bridge once, into
   // `connect`; nothing on this side ever receives one back, only a masked form.
   issueTrackers: {
     providers: () => ipcRenderer.invoke('issue-trackers:providers'),
     connections: () => ipcRenderer.invoke('issue-trackers:connections'),
     connect: (provider, secret) => ipcRenderer.invoke('issue-trackers:connect', provider, secret),
+    // The account the app is already signed in to: whether there is one, and connecting with it.
+    appAccount: (provider) => ipcRenderer.invoke('issue-trackers:app-account', provider),
+    connectAppAccount: (provider) => ipcRenderer.invoke('issue-trackers:connect-app-account', provider),
     disconnect: (connectionId) => ipcRenderer.invoke('issue-trackers:disconnect', connectionId),
     test: (connectionId) => ipcRenderer.invoke('issue-trackers:test', connectionId),
     metadata: (connectionId, opts) => ipcRenderer.invoke('issue-trackers:metadata', connectionId, opts),

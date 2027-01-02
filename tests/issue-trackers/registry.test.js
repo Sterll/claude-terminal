@@ -103,10 +103,22 @@ describe('validateTracker', () => {
     ['no createClient', (d) => { delete d.createClient; }, /^createClient/],
     ['no refs.fromText', (d) => { d.refs = {}; }, /^refs\.fromText/],
     ['fromToolCall that is not a function', (d) => { d.refs.fromToolCall = 'yes'; }, /fromToolCall/],
+    ['a hint that is text rather than an i18n key', (d) => { d.auth.hintKey = 'Needs the repo scope'; }, /hintKey/],
+    ['an app account that is not a function', (d) => { d.auth.appAccount = true; }, /appAccount/],
+    ['a server that is not a function', (d) => { d.server = 'https://acme.test'; }, /^server/],
+    ['a due date flag that is not a boolean', (d) => { d.capabilities.dueDate = 'no'; }, /capabilities\.dueDate/],
   ])('rejects %s', (_label, mutate, expected) => {
     const def = valid();
     mutate(def);
     expect(validateTracker(def).join('\n')).toMatch(expected);
+  });
+
+  test('accepts the optional parts: a server of its own, a computed help URL, a hint, an account of the app', () => {
+    const def = valid();
+    Object.assign(def.auth, { helpUrl: () => 'https://acme.test/keys', hintKey: 'tickets.settings.hintAcme', appAccount: async () => null });
+    def.server = () => null;
+    def.capabilities.dueDate = false;
+    expect(validateTracker(def)).toEqual([]);
   });
 
   test('rejects something that is not a module object', () => {
@@ -150,10 +162,30 @@ describe('describeTrackers', () => {
     expect(desc).toEqual({
       id: 'fake',
       name: 'Fake Tracker',
-      auth: { type: 'apiKey', helpUrl: 'https://example.com/settings/tokens' },
-      capabilities: { priority: false, labels: true, estimate: false, comments: true, write: ['state', 'comment', 'create'] },
+      auth: { type: 'apiKey', helpUrl: 'https://example.com/settings/tokens', hintKey: null, appAccount: false },
+      capabilities: { priority: false, labels: true, estimate: false, comments: true, dueDate: false, write: ['state', 'comment', 'create'] },
     });
     expect(JSON.parse(JSON.stringify(desc))).toEqual(desc);
+  });
+
+  test('a help URL is worked out here, and one that fails or is not https costs the link only', () => {
+    const withHelp = (helpUrl) => describeTrackers([{ ...fake, auth: { type: 'apiKey', helpUrl } }])[0].auth.helpUrl;
+    expect(withHelp(() => 'https://git.acme.test/settings/tokens')).toBe('https://git.acme.test/settings/tokens');
+    expect(withHelp(() => 'http://git.acme.test')).toBeNull();
+    expect(withHelp(() => { throw new Error('no settings'); })).toBeNull();
+  });
+
+  test('says an app account can exist without asking for it: that reads the credential store', () => {
+    const appAccount = jest.fn();
+    const [desc] = describeTrackers([{ ...fake, auth: { type: 'apiKey', hintKey: 'tickets.settings.hintAcme', appAccount } }]);
+    expect(desc.auth).toEqual({ type: 'apiKey', helpUrl: null, hintKey: 'tickets.settings.hintAcme', appAccount: true });
+    expect(appAccount).not.toHaveBeenCalled();
+  });
+
+  test('an adapter that says nothing of due dates has them', () => {
+    const { dueDate, ...capabilities } = fake.capabilities;
+    expect(dueDate).toBe(false);
+    expect(describeTrackers([{ ...fake, capabilities }])[0].capabilities.dueDate).toBe(true);
   });
 
   test('is a copy: the renderer cannot mutate an adapter through it', () => {

@@ -343,6 +343,7 @@ function menuItems(id) {
   if (id === 'sort') {
     return ['updated', 'created', 'priority', 'due']
       .filter((s) => s !== 'priority' || state.provider?.capabilities?.priority)
+      .filter((s) => s !== 'due' || state.provider?.capabilities?.dueDate !== false)
       .map((s) => ({ value: s, label: sortLabel(s) }));
   }
   if (id.startsWith('facet:')) {

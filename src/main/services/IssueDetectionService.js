@@ -68,20 +68,24 @@ function createIssueDetectionService({
 
   /**
    * Suggest one ticket, or link it when `link`, once it is known to exist;
-   * skipped when the session already has it.
+   * skipped when the session already has it. Recorded under the key the
+   * tracker answers with, not the one that was read: `acme/App#7` typed
+   * `Acme/app#7` is one ticket, and two refs would link it twice.
+   * @returns {Promise<string|null>} the ref recorded, or null
    */
   async function recordOne(sessionKey, conn, key, source, evidence, { link = false } = {}) {
     const ref = formatRef(conn.provider, key);
     try {
       const known = await links.get(sessionKey);
-      if (known.some((l) => l.ref === ref)) return false;
+      if (known.some((l) => l.ref === ref)) return null;
       const issue = await trackers.getIssue(conn.id, key);
-      const raw = { ref, connectionId: conn.id, title: issue.title, source, evidence };
-      if (!link) return await links.suggest(sessionKey, raw);
+      const raw = { ref: issue.ref, connectionId: conn.id, title: issue.title, source, evidence };
+      if (!link) return (await links.suggest(sessionKey, raw)) ? issue.ref : null;
+      if (known.some((l) => l.ref === issue.ref)) return null;
       await links.link(sessionKey, raw);
-      return true;
+      return issue.ref;
     } catch {
-      return false; // unknown key, other workspace, tracker unreachable: nothing to suggest
+      return null; // unknown key, other workspace, tracker unreachable: nothing to suggest
     }
   }
 
@@ -96,7 +100,8 @@ function createIssueDetectionService({
       const tool = name.split('__').pop();
       for (const { key, action } of refs) {
         const link = action === 'create';
-        if (await recordOne(sessionKey, conn, key, 'tool', `${tool} (${action})`, { link })) found.push(formatRef(conn.provider, key));
+        const ref = await recordOne(sessionKey, conn, key, 'tool', `${tool} (${action})`, { link });
+        if (ref) found.push(ref);
       }
     }
     return found;
@@ -113,9 +118,10 @@ function createIssueDetectionService({
       const def = registry.get(conn.provider);
       if (!def) continue;
       const metadata = await trackers.metadata(conn.id).catch(() => null);
-      const keys = metadata ? safely(() => def.refs.fromText(scanned, metadata.keys)) : [];
+      const keys = metadata ? safely(() => def.refs.fromText(scanned, metadata.keys, { server: conn.server || null })) : [];
       for (const key of keys) {
-        if (await recordOne(sessionKey, conn, key, source, evidence)) suggested.push(formatRef(conn.provider, key));
+        const ref = await recordOne(sessionKey, conn, key, source, evidence);
+        if (ref) suggested.push(ref);
       }
     }
     return suggested;

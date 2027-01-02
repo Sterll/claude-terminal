@@ -1251,6 +1251,8 @@
       "testOk": "La clé fonctionne.",
       "disconnect": "Déconnecter",
       "helpLink": "Créer une clé API personnelle dans {provider}",
+      "useAppAccount": "Utiliser le compte {provider} déjà connecté",
+      "hintGithub": "Le jeton a besoin du droit « repo », qui couvre tous les dépôts où vous pouvez écrire. Un jeton à droits précis (fine-grained) convient aussi, pour les dépôts d'un seul propriétaire : donnez-lui la permission Issues, en lecture et écriture.",
       "unavailable": "N'est plus pris en charge par cette version",
       "noProviders": "Aucun outil de tickets n'est disponible dans cette version.",
       "loadFailed": "Impossible de lire les connexions : {message}",

@@ -315,7 +315,7 @@ function createTicketsTab(deps) {
     return `
       <li class="session-tickets-row" data-ref="${escapeHtml(l.ref)}"${issueView.depthAttrs(depth, last)}>
         ${issue ? issueView.priorityIcon(issue.priority) : '<span class="issue-priority"></span>'}
-        <span class="issue-key">${escapeHtml(key)}</span>
+        <span class="issue-key">${issueView.keyHtml(key)}</span>
         <span class="session-tickets-title">
           <span class="session-tickets-name">${escapeHtml(issue?.title || l.title || key)}</span>
           <span class="session-tickets-source">${escapeHtml(sourceLabel(l.source))}${l.evidence ? ` · ${escapeHtml(l.evidence)}` : ''}</span>
@@ -344,7 +344,7 @@ function createTicketsTab(deps) {
     return `
       <li class="session-tickets-row context" data-ref="${escapeHtml(parent.ref)}" title="${escapeHtml(t('tickets.subIssues.contextParent'))}"${issueView.depthAttrs(depth, last)}>
         <span class="issue-priority"></span>
-        <span class="issue-key">${escapeHtml(parent.key)}</span>
+        <span class="issue-key">${issueView.keyHtml(parent.key)}</span>
         <span class="session-tickets-title"><span class="session-tickets-name">${escapeHtml(parent.title)}</span></span>
         ${issueView.progressHtml(parent.subIssues)}
         ${parent.state ? `<span class="session-tickets-state">${issueView.stateDot(parent.state)} ${escapeHtml(parent.state.name)}</span>` : ''}
@@ -410,7 +410,7 @@ function createTicketsTab(deps) {
       <h5 class="session-tickets-subheading">${escapeHtml(t('chat.tickets.suggestions'))} <span class="session-tickets-count">${list.length}</span></h5>
       <ul class="session-tickets-list">${list.map((l) => `
         <li class="session-tickets-row suggested" data-ref="${escapeHtml(l.ref)}">
-          <span class="issue-key">${escapeHtml(keyOf(l.ref))}</span>
+          <span class="issue-key">${issueView.keyHtml(keyOf(l.ref))}</span>
           <span class="session-tickets-title">
             <span class="session-tickets-name">${escapeHtml(l.title || keyOf(l.ref))}</span>
             <span class="session-tickets-source">${escapeHtml(sourceLabel(l.source))}${l.evidence ? ` · ${escapeHtml(l.evidence)}` : ''}</span>
@@ -444,7 +444,7 @@ function createTicketsTab(deps) {
         return `
         <li><button type="button" class="session-tickets-result" data-action="pick" data-index="${i}" ${i === first ? 'data-first="1"' : ''} ${already ? 'disabled aria-disabled="true"' : ''}>
           ${issueView.stateDot(r.issue.state)}
-          <span class="issue-key">${escapeHtml(r.issue.key)}</span>
+          <span class="issue-key">${issueView.keyHtml(r.issue.key)}</span>
           <span class="session-tickets-name">${escapeHtml(r.issue.title)}</span>
           ${already ? `<span class="session-tickets-linked-tag">${escapeHtml(t('chat.tickets.alreadyLinked'))}</span>` : ''}
         </button></li>`;

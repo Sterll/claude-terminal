@@ -309,6 +309,37 @@
   font-size: var(--font-xs);
 }
 
+/* A key that names its repository (owner/repo#123): the repository gives way,
+   the number never does (issueView.keyHtml). */
+.issue-key:has(.issue-key-scope) {
+  display: inline-flex;
+  flex: 0 1 auto;
+  max-width: 45%;
+  white-space: nowrap;
+}
+
+/* In a list, one width for every row: the state dots stay in a column, and a
+   long repository takes nothing from the title. A share of the row, since the
+   title is what is left: a fixed width would leave it none in a narrow list. */
+.issue-row > .issue-key:has(.issue-key-scope) {
+  flex: 0 1 clamp(64px, 18%, 150px);
+}
+
+.issue-key-scope {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.issue-key-number {
+  flex: none;
+}
+
+.issue-card-top .issue-key:has(.issue-key-scope),
+.issue-detail-head .issue-key:has(.issue-key-scope) {
+  max-width: calc(100% - 34px);
+}
+
 /* A state dot reads its category: dashed for backlog, ring for to do, half
    for in progress, full for done, dimmed full for canceled. */
 .issue-state {

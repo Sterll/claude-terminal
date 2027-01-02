@@ -175,6 +175,17 @@ function createIssueTrackerService({
     }
   }
 
+  /**
+   * The server the app is set to use for a provider, for one that can be
+   * self-hosted. Anything but https is refused rather than dropped: without
+   * it the key would go to the provider's public server instead.
+   */
+  function serverOf(def) {
+    const server = def.server ? def.server() : null;
+    if (server != null && !httpsUrl(server)) throw trackerError('PROVIDER', `${def.name}: the server address in the settings is not an https URL`);
+    return server || null;
+  }
+
   async function publicConnection(entry) {
     const maskedKey = await maskFor(entry.id);
     const def = trackers.get(entry.provider);
@@ -185,14 +196,15 @@ function createIssueTrackerService({
       workspace: entry.workspace,
       user: entry.user,
       connectedAt: entry.connectedAt,
+      server: entry.server || null,
       maskedKey,
       available: !!def,
     };
   }
 
   /** Ask the provider who the key belongs to: the only proof that it works. */
-  async function identify(def, secret) {
-    const me = await def.createClient({ secret, fetch }).whoAmI();
+  async function identify(def, secret, server) {
+    const me = await def.createClient({ secret, fetch, server }).whoAmI();
     const user = sanitizePerson(me?.user);
     const workspace = cleanWorkspace(me?.workspace);
     if (!user || !workspace) throw trackerError('PROVIDER', `${def.name} did not say which account this key belongs to`);
@@ -213,7 +225,7 @@ function createIssueTrackerService({
     if (!clients.has(connectionId)) {
       const secret = await secrets.get(keychainAccount(connectionId));
       if (!secret) throw trackerError('AUTH', 'No API key is stored for this connection');
-      clients.set(connectionId, providerOf(entry.provider).createClient({ secret, fetch }));
+      clients.set(connectionId, providerOf(entry.provider).createClient({ secret, fetch, server: entry.server || null }));
     }
     return { entry, client: clients.get(connectionId) };
   }
@@ -223,6 +235,53 @@ function createIssueTrackerService({
     if (problems.length) {
       console.warn(`[IssueTrackers] ${connectionId} ${what}: ${problems.length} problem(s), first: ${problems[0]}`);
     }
+  }
+
+  /**
+   * Check a key with the provider, then store it. Connecting a workspace
+   * that is already connected replaces its key instead of adding a twin.
+   * The provider is asked before the store is taken, so a slow one holds
+   * no other write behind it.
+   */
+  async function connect(providerId, secret) {
+    const def = providerOf(providerId);
+    const key = String(secret || '').trim();
+    if (!key) throw trackerError('AUTH', 'The API key is empty');
+    const server = serverOf(def);
+    const { user, workspace } = await identify(def, key, server);
+
+    return exclusive(async () => {
+      const store = await readStore();
+      const existing = store.connections.find((c) => c.provider === def.id && c.workspace?.id === workspace.id);
+      const entry = {
+        id: existing ? existing.id : `${def.id}-${crypto.randomBytes(6).toString('hex')}`,
+        provider: def.id,
+        workspace,
+        user,
+        connectedAt: existing ? existing.connectedAt : now(),
+        ...(server ? { server } : {}),
+      };
+
+      await secrets.set(keychainAccount(entry.id), key);
+      store.version = STORE_VERSION;
+      store.connections = existing
+        ? store.connections.map((c) => (c.id === entry.id ? entry : c))
+        : [...store.connections, entry];
+      try {
+        await writeStore(store);
+      } catch (err) {
+        if (!existing) await secrets.delete(keychainAccount(entry.id)).catch(() => {});
+        throw err;
+      }
+      forget(entry.id);
+      return publicConnection(entry);
+    });
+  }
+
+  /** The credential the app already holds for a provider, or null. Never leaves this process. */
+  async function appCredential(def) {
+    const secret = def.auth.appAccount ? await def.auth.appAccount() : null;
+    return typeof secret === 'string' && secret ? secret : null;
   }
 
   return {
@@ -235,43 +294,23 @@ function createIssueTrackerService({
       return Promise.all(store.connections.map(publicConnection));
     },
 
+    connect,
+
+    /** Whether `connectAppAccount` has something to connect with. A yes or no, nothing about the account. */
+    async hasAppAccount(providerId) {
+      return !!(await appCredential(providerOf(providerId)));
+    },
+
     /**
-     * Check a key with the provider, then store it. Connecting a workspace
-     * that is already connected replaces its key instead of adding a twin.
-     * The provider is asked before the store is taken, so a slow one holds
-     * no other write behind it.
+     * Connect with the account the app is already signed in to: its
+     * credential is read here, checked and stored like a typed key. The
+     * renderer only says "use it", and gets a connection back.
      */
-    async connect(providerId, secret) {
+    async connectAppAccount(providerId) {
       const def = providerOf(providerId);
-      const key = String(secret || '').trim();
-      if (!key) throw trackerError('AUTH', 'The API key is empty');
-      const { user, workspace } = await identify(def, key);
-
-      return exclusive(async () => {
-        const store = await readStore();
-        const existing = store.connections.find((c) => c.provider === def.id && c.workspace?.id === workspace.id);
-        const entry = {
-          id: existing ? existing.id : `${def.id}-${crypto.randomBytes(6).toString('hex')}`,
-          provider: def.id,
-          workspace,
-          user,
-          connectedAt: existing ? existing.connectedAt : now(),
-        };
-
-        await secrets.set(keychainAccount(entry.id), key);
-        store.version = STORE_VERSION;
-        store.connections = existing
-          ? store.connections.map((c) => (c.id === entry.id ? entry : c))
-          : [...store.connections, entry];
-        try {
-          await writeStore(store);
-        } catch (err) {
-          if (!existing) await secrets.delete(keychainAccount(entry.id)).catch(() => {});
-          throw err;
-        }
-        forget(entry.id);
-        return publicConnection(entry);
-      });
+      const secret = await appCredential(def);
+      if (!secret) throw trackerError('PROVIDER', `no ${def.name} account is connected in the app`);
+      return connect(def.id, secret);
     },
 
     disconnect(connectionId) {
@@ -293,7 +332,7 @@ function createIssueTrackerService({
       if (!before) throw noConnection(connectionId);
       const secret = await secrets.get(keychainAccount(connectionId));
       if (!secret) throw trackerError('AUTH', 'No API key is stored for this connection');
-      const { user, workspace } = await identify(providerOf(before.provider), secret);
+      const { user, workspace } = await identify(providerOf(before.provider), secret, before.server || null);
       if (workspace.id !== before.workspace.id) {
         throw trackerError('AUTH', `This key now belongs to ${workspace.name}, not ${before.workspace.name}`);
       }

@@ -38,8 +38,20 @@ function memorySecrets() {
   };
 }
 
+// One that can be self-hosted, and that the app is already signed in to.
+const hosted = {
+  ...fake,
+  id: 'fake-hosted',
+  name: 'Fake Hosted',
+  auth: { type: 'apiKey', appAccount: async () => hosted.account },
+  server: () => hosted.address,
+  account: null,
+  address: null,
+  createClient: jest.fn((opts) => fake.createClient(opts)),
+};
+
 const registry = {
-  get: (id) => ({ fake, 'fake-two': other })[id] || null,
+  get: (id) => ({ fake, 'fake-two': other, 'fake-hosted': hosted })[id] || null,
   describe: () => describeTrackers([fake, other]),
 };
 
@@ -125,6 +137,72 @@ describe('connect', () => {
   (process.platform === 'win32' ? test.skip : test)('a failed write takes the new key back out of the credential store', async () => {
     fs.chmodSync(dir, 0o500);
     await expect(service.connect('fake', fixture.secret)).rejects.toThrow();
+    expect(secrets.map.size).toBe(0);
+  });
+});
+
+describe('a provider that can be self-hosted', () => {
+  const servers = () => hosted.createClient.mock.calls.map(([opts]) => opts.server);
+
+  beforeEach(() => {
+    hosted.createClient.mockClear();
+    hosted.address = 'https://git.acme.test';
+  });
+
+  test('the connection keeps the server its key was checked on, whatever the setting becomes', async () => {
+    const conn = await service.connect('fake-hosted', fixture.secret);
+    expect(conn.server).toBe('https://git.acme.test');
+    expect(readStore().connections[0].server).toBe('https://git.acme.test');
+
+    hosted.address = null; // the setting goes back to the public server
+    const fresh = createIssueTrackerService({ storePath, secrets, registry, fetch });
+    await fresh.client(conn.id);
+    await fresh.test(conn.id);
+    expect(servers()).toEqual(Array(3).fill('https://git.acme.test'));
+    expect((await fresh.listConnections())[0].server).toBe('https://git.acme.test');
+  });
+
+  test('on the provider\'s own server, nothing is recorded', async () => {
+    hosted.address = null;
+    const conn = await service.connect('fake-hosted', fixture.secret);
+    expect(conn.server).toBeNull();
+    expect(readStore().connections[0]).not.toHaveProperty('server');
+    expect((await service.connect('fake', fixture.secret)).server).toBeNull();
+  });
+
+  test('an address that is not https is refused before the key goes anywhere, and not to the public server instead', async () => {
+    hosted.address = 'http://git.acme.test';
+    await expect(service.connect('fake-hosted', fixture.secret)).rejects.toMatchObject({ code: 'PROVIDER' });
+    expect(hosted.createClient).not.toHaveBeenCalled();
+    expect(secrets.map.size).toBe(0);
+  });
+});
+
+describe('the account the app is already signed in to', () => {
+  beforeEach(() => { hosted.account = null; hosted.address = null; });
+
+  test('is checked and stored like a typed key, and never handed back', async () => {
+    hosted.account = fixture.secret;
+    const available = await service.hasAppAccount('fake-hosted');
+    const conn = await service.connectAppAccount('fake-hosted');
+    expect(available).toBe(true);
+    expect(conn).toMatchObject({ provider: 'fake-hosted', user: { name: 'Ada Lovelace' } });
+    expect(secrets.map.get(`issue-tracker:${conn.id}`)).toBe(fixture.secret);
+    expect(JSON.stringify([conn, await service.listConnections()])).not.toContain(fixture.secret);
+    expect(fs.readFileSync(storePath, 'utf8')).not.toContain(fixture.secret);
+  });
+
+  test('not signed in, or a provider without such a sign-in: nothing to connect with', async () => {
+    for (const id of ['fake-hosted', 'fake']) {
+      expect(await service.hasAppAccount(id)).toBe(false);
+      await expect(service.connectAppAccount(id)).rejects.toMatchObject({ code: 'PROVIDER', message: expect.stringMatching(/^no Fake (Hosted|Tracker) account/) });
+    }
+    expect(fs.existsSync(storePath)).toBe(false);
+  });
+
+  test('an account the provider no longer accepts is AUTH, and stores nothing', async () => {
+    hosted.account = 'revoked';
+    await expect(service.connectAppAccount('fake-hosted')).rejects.toMatchObject({ code: 'AUTH' });
     expect(secrets.map.size).toBe(0);
   });
 });
