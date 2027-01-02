@@ -835,6 +835,13 @@ contextBridge.exposeInMainWorld('electron_api', {
   // The renderer captures the microphone and sends raw PCM16 @ 16 kHz. The Groq
   // key stays in main and in the OS credential store: nothing here ever returns
   // it, only a masked form.
+  // A region of the screen, drawn by the user (windows/CaptureWindow.js)
+  capture: {
+    region: (opts) => ipcRenderer.invoke('capture-region', opts),
+    copy: (args) => ipcRenderer.invoke('capture-copy', args),
+    onShortcut: createListener('capture:shortcut'),
+  },
+
   voice: {
     transcribe: (pcmBuffer, opts) => ipcRenderer.invoke('voice:transcribe', pcmBuffer, opts),
     hasKey: () => ipcRenderer.invoke('voice:has-key'),

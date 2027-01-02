@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; img-src data:; style-src 'unsafe-inline'">
+  <title>Capture</title>
+  <style>
+    /* One display's frozen image under a shade, and the region being drawn
+       left clear. A standalone window: the app's stylesheet is out of reach, and
+       the accent comes in with the frame. */
+    :root { --accent: #d97706; }
+    * { box-sizing: border-box; margin: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #000; cursor: crosshair; user-select: none; }
+    #frozen { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+    #shade { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.38); pointer-events: none; }
+    #region {
+      position: fixed; display: none; pointer-events: none;
+      outline: 2px solid var(--accent);
+      box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.38);
+    }
+    body.drawing #region { display: block; }
+    body.drawing #shade { display: none; }
+    #size, #hint {
+      position: fixed; pointer-events: none; white-space: nowrap;
+      font: 500 12px/1 system-ui, "Segoe UI", sans-serif; color: #f2f2f2;
+      background: rgba(18, 18, 18, 0.86); border-radius: 6px; padding: 7px 10px;
+    }
+    #size { display: none; font-variant-numeric: tabular-nums; padding: 5px 7px; }
+    body.drawing #size { display: block; }
+    #hint { top: 24px; left: 50%; transform: translateX(-50%); font-size: 13px; padding: 10px 14px; }
+    #hint:empty, body.drawing #hint { display: none; }
+  </style>
+</head>
+<body>
+  <img id="frozen" alt="">
+  <div id="shade"></div>
+  <div id="region"></div>
+  <div id="size"></div>
+  <div id="hint"></div>
+  <script>
+    (async () => {
+      const $ = (id) => document.getElementById(id);
+      const viewport = () => ({ width: innerWidth, height: innerHeight });
+      const frame = await captureAPI.frame();
+      if (!frame) { captureAPI.cancel(); return; }
+      if (frame.accent) document.documentElement.style.setProperty('--accent', frame.accent);
+      $('hint').textContent = frame.hint || '';
+      const img = $('frozen');
+      img.src = frame.image;
+      // Decoded before the window shows, or the screen would flash black first
+      img.decode().then(() => captureAPI.ready(), () => captureAPI.cancel());
+
+      let from = null;
+      let to = null;
+      // The same as shared/capture-rect.js rectBetween, which this page cannot
+      // load; what it sends is checked again there.
+      const rect = () => {
+        const clamp = (v, max) => Math.max(0, Math.min(max, v));
+        const v = viewport();
+        const ax = clamp(from.x, v.width), bx = clamp(to.x, v.width);
+        const ay = clamp(from.y, v.height), by = clamp(to.y, v.height);
+        return { x: Math.min(ax, bx), y: Math.min(ay, by), width: Math.abs(ax - bx), height: Math.abs(ay - by) };
+      };
+      const draw = () => {
+        const r = rect();
+        Object.assign($('region').style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` });
+        const scale = img.naturalWidth / innerWidth || 1;
+        $('size').textContent = `${Math.round(r.width * scale)} × ${Math.round(r.height * scale)}`;
+        const below = r.y + r.height + 30 < innerHeight;
+        Object.assign($('size').style, { left: `${r.x}px`, top: `${below ? r.y + r.height + 6 : Math.max(4, r.y + r.height - 28)}px` });
+        document.body.classList.toggle('drawing', r.width > 0 || r.height > 0);
+      };
+      const drop = () => { from = to = null; document.body.classList.remove('drawing'); };
+
+      addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) { if (from) drop(); else captureAPI.cancel(); return; }
+        document.body.setPointerCapture(e.pointerId);
+        from = to = { x: e.clientX, y: e.clientY };
+      });
+      addEventListener('pointermove', (e) => {
+        if (!from) return;
+        to = { x: e.clientX, y: e.clientY };
+        draw();
+      });
+      addEventListener('pointerup', (e) => {
+        if (!from || e.button !== 0) return;
+        to = { x: e.clientX, y: e.clientY };
+        const r = rect();
+        // A click that never became a region leaves the overlay up: the hint
+        // says to drag, and closing on it would read as a failed capture.
+        if (r.width < 6 || r.height < 6) { drop(); return; }
+        captureAPI.done({ rect: r, viewport: viewport() });
+      });
+      addEventListener('contextmenu', (e) => e.preventDefault());
+      addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') captureAPI.cancel();
+        else if (e.key === 'Enter') captureAPI.done({ rect: null, viewport: viewport() });
+      });
+    })();
+  </script>
+</body>
+</html>

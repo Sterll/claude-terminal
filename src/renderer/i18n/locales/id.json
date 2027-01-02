@@ -101,6 +101,15 @@
     "notifTitle": "Kiriman terjadwal: {name}",
     "notifNoProject": "Proyeknya tidak ada lagi di Claude Terminal: kiriman terjadwal dihapus."
   },
+  "capture": {
+    "button": "Tangkap area layar",
+    "hint": "Seret untuk memilih · Enter untuk seluruh layar · Esc untuk membatalkan",
+    "name": "Tangkapan layar",
+    "copied": "Tab ini tidak menerima gambar: tangkapan ada di papan klip.",
+    "failed": "Layar tidak dapat ditangkap.",
+    "unsupported": "Tangkapan layar tidak tersedia di Wayland. Gunakan alat tangkapan sistem, lalu tempel gambarnya di sini.",
+    "permission": "Claude Terminal memerlukan izin Perekaman Layar: Pengaturan Sistem, Privasi & Keamanan, Perekaman Layar."
+  },
   "common": {
     "nothingMatches": "Tidak ada yang cocok",
     "close": "Tutup",
@@ -838,6 +847,7 @@
     "globalNewTerminal": "Terminal baru",
     "globalNewWorktree": "Worktree baru",
     "globalPushToTalk": "Dikte suara (tekan untuk bicara)",
+    "globalCaptureScreen": "Tangkap area layar ke dalam chat",
     "notSet": "Belum diatur",
     "terminalShortcutsTitle": "Pintasan terminal",
     "terminalCopy": "Salin pilihan (Ctrl+C)",

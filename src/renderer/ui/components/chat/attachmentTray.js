@@ -314,6 +314,15 @@ function createAttachmentTray({
     render: renderImagePreview,
     /** The composer's images, handed over and cleared — send owns them now. */
     take() { const images = pendingImages.splice(0); renderImagePreview(); return images; },
+    /** An image already read (a screen capture), under the same cap as a dropped one. */
+    addReadyImage({ base64, mediaType, name }) {
+      if (pendingImages.length + inflightImages >= MAX_PENDING_IMAGES) {
+        attachmentToast(t('chat.attachTooMany', { max: MAX_PENDING_IMAGES }));
+        return;
+      }
+      pendingImages.push({ base64, mediaType, name, dataUrl: `data:${mediaType};base64,${base64}` });
+      renderImagePreview();
+    },
     /** Used by the remote-control and visual paths, which build blocks directly. */
     push(img) { pendingImages.push(img); },
     count() { return pendingImages.length; },

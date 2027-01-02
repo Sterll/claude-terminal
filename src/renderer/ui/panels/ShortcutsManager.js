@@ -35,7 +35,9 @@ const GLOBAL_SHORTCUTS = {
   globalNewWorktree: { key: 'Ctrl+Shift+W', labelKey: 'shortcuts.globalNewWorktree' },
   // Voice dictation into the active tab. Unbound by default, like in main
   // (src/shared/global-shortcuts.js): a global grab is opt-in.
-  globalPushToTalk: { key: '', labelKey: 'shortcuts.globalPushToTalk' }
+  globalPushToTalk: { key: '', labelKey: 'shortcuts.globalPushToTalk' },
+  // A region of the screen into the active chat. Unbound for the same reason.
+  globalCaptureScreen: { key: '', labelKey: 'shortcuts.globalCaptureScreen' }
 };
 
 const TERMINAL_SHORTCUTS = {

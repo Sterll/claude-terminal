@@ -94,7 +94,7 @@ const UNBUNDLED_JS_FILES = [
   ...collectJsFiles(path.join(ROOT, 'resources'))
 ];
 
-const HTML_PAGES = ['index.html', 'quick-picker.html', 'setup-wizard.html', 'notification.html'];
+const HTML_PAGES = ['index.html', 'quick-picker.html', 'setup-wizard.html', 'notification.html', 'capture.html'];
 
 // ── CHECK 1 - the phone page ─────────────────────────────────────────────────
 //
@@ -165,6 +165,7 @@ describe('CHECK 3 - inline scripts in HTML pages parse', () => {
     expect(counts['quick-picker.html']).toBeGreaterThan(0);
     expect(counts['setup-wizard.html']).toBeGreaterThan(0);
     expect(counts['notification.html']).toBeGreaterThan(0);
+    expect(counts['capture.html']).toBeGreaterThan(0);
   });
 
   test.each(HTML_PAGES)('%s inline scripts have no syntax error', (page) => {

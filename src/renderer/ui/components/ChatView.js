@@ -576,6 +576,10 @@ class ChatView extends BaseComponent {
           <div class="chat-input-actions">
             <!-- Ghost buttons first, the two filled ones (stop, send) last and
                  side by side, so the turn's controls never sit apart. -->
+            <!-- A region of the screen into this message (services/ScreenCapture.js). -->
+            <button class="chat-capture-btn" type="button" title="${escapeHtml(t('capture.button'))}" aria-label="${escapeHtml(t('capture.button'))}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M20 16v2a2 2 0 0 1-2 2h-2"/><path d="M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
             <!-- Voice dictation into this composer (chat/voiceButton.js). -->
             <button class="chat-voice-btn" type="button" aria-pressed="false" title="${escapeHtml(t('voice.buttonStart'))}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg>
@@ -2228,6 +2232,9 @@ class ChatView extends BaseComponent {
   // ── Turn elapsed time (the footer's wall clock) ──
   const elapsedTimer = createElapsedTimer(statusElapsedEl);
   const voiceButton = createVoiceButton({ buttonEl: chatView.querySelector('.chat-voice-btn'), terminalId });
+  chatView.querySelector('.chat-capture-btn').addEventListener('click', () => {
+    require('../../services/ScreenCapture').captureToChat({ targetId: terminalId, hideApp: true });
+  });
 
   attachBtn.addEventListener('click', () => fileInput.click());
 
@@ -11651,6 +11658,18 @@ class ChatView extends BaseComponent {
       if (destroyed) return false;
       addMentionChip(type, data);
       inputEl?.focus({ preventScroll: true });
+      return true;
+    },
+    /**
+     * An image for the message being written (services/ScreenCapture.js). True
+     * once it is this composer's business, a full tray included: that one says
+     * so itself, and the picture is not looked for elsewhere.
+     */
+    attachImage(image) {
+      if (destroyed) return false;
+      if (activeChatTab !== 'conversation') switchChatTab('conversation');
+      attachments.addReadyImage(image);
+      inputEl.focus();
       return true;
     },
     /**

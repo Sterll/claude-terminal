@@ -101,6 +101,15 @@
     "notifTitle": "Envoi programmé : {name}",
     "notifNoProject": "Son projet n’est plus dans Claude Terminal : l’envoi programmé a été supprimé."
   },
+  "capture": {
+    "button": "Capturer une zone de l’écran",
+    "hint": "Glisse pour sélectionner · Entrée pour tout l’écran · Échap pour annuler",
+    "name": "Capture d’écran",
+    "copied": "Cet onglet ne prend pas d’image : la capture est dans le presse-papiers.",
+    "failed": "L’écran n’a pas pu être capturé.",
+    "unsupported": "La capture d’écran n’est pas disponible sous Wayland. Utilise l’outil de capture du système, puis colle l’image ici.",
+    "permission": "Claude Terminal a besoin de l’autorisation d’enregistrer l’écran : Réglages Système, Confidentialité et sécurité, Enregistrement de l’écran."
+  },
   "common": {
     "nothingMatches": "Aucun résultat",
     "close": "Fermer",
@@ -933,6 +942,7 @@
     "globalNewTerminal": "Nouveau terminal",
     "globalNewWorktree": "Nouveau worktree",
     "globalPushToTalk": "Dictée vocale (push-to-talk)",
+    "globalCaptureScreen": "Capturer une zone de l'écran dans le chat",
     "notSet": "Non défini",
     "terminalShortcutsTitle": "Raccourcis terminal",
     "terminalCopy": "Copier la sélection (Ctrl+C)",

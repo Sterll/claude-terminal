@@ -6,7 +6,8 @@
 
 /* ── Composer mic button ─────────────────────────────────────────────────── */
 
-.chat-voice-btn {
+.chat-voice-btn,
+.chat-capture-btn {
   position: relative;
   display: flex;
   align-items: center;
@@ -23,9 +24,11 @@
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.chat-voice-btn svg { width: 16px; height: 16px; position: relative; }
+.chat-voice-btn svg,
+.chat-capture-btn svg { width: 16px; height: 16px; position: relative; }
 
-.chat-voice-btn:hover {
+.chat-voice-btn:hover,
+.chat-capture-btn:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
 }

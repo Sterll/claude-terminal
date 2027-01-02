@@ -101,6 +101,15 @@
     "notifTitle": "计划任务：{name}",
     "notifNoProject": "其项目已不在 Claude Terminal 中：该计划任务已删除。"
   },
+  "capture": {
+    "button": "截取屏幕区域",
+    "hint": "拖动以选择 · Enter 截取整个屏幕 · Esc 取消",
+    "name": "屏幕截图",
+    "copied": "此标签页不接受图片：截图已放入剪贴板。",
+    "failed": "无法截取屏幕。",
+    "unsupported": "Wayland 下无法使用屏幕截图。请使用系统截图工具，然后将图片粘贴到此处。",
+    "permission": "Claude Terminal 需要屏幕录制权限：系统设置 → 隐私与安全性 → 屏幕录制。"
+  },
   "common": {
     "nothingMatches": "没有匹配项",
     "close": "关闭",
@@ -838,6 +847,7 @@
     "globalNewTerminal": "新航站楼",
     "globalNewWorktree": "新建工作树",
     "globalPushToTalk": "语音听写（按键说话）",
+    "globalCaptureScreen": "截取屏幕区域到对话",
     "notSet": "未设置",
     "terminalShortcutsTitle": "终端快捷键",
     "terminalCopy": "复制选择 (Ctrl+C)",

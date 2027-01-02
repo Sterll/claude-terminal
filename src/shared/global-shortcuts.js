@@ -17,13 +17,15 @@
  * `globalPushToTalk` is deliberately unbound. It shipped as `F13`, which froze
  * the keyboard system-wide on Linux (issue #166, see X11_UNSAFE_KEYS), and a
  * global grab has no business existing for a feature the user never configured:
- * binding a key is the opt-in.
+ * binding a key is the opt-in. `globalCaptureScreen` is unbound for the same
+ * reason: the composer's button does it without any key.
  */
 const GLOBAL_SHORTCUT_DEFAULTS = {
   globalQuickPicker: 'CommandOrControl+Shift+P',
   globalNewTerminal: 'CommandOrControl+Shift+T',
   globalNewWorktree: 'CommandOrControl+Shift+W',
-  globalPushToTalk: null
+  globalPushToTalk: null,
+  globalCaptureScreen: null
 };
 
 /**

@@ -101,6 +101,15 @@
     "notifTitle": "Scheduled job: {name}",
     "notifNoProject": "Its project is no longer in Claude Terminal: the job was deleted."
   },
+  "capture": {
+    "button": "Capture a region of the screen",
+    "hint": "Drag to select · Enter for the whole screen · Esc to cancel",
+    "name": "Screen capture",
+    "copied": "This tab takes no image: the capture is on your clipboard.",
+    "failed": "The screen could not be captured.",
+    "unsupported": "Screen capture is not available on Wayland. Use your system's capture tool, then paste the image here.",
+    "permission": "Claude Terminal needs the Screen Recording permission: System Settings, Privacy & Security, Screen Recording."
+  },
   "common": {
     "nothingMatches": "Nothing matches",
     "close": "Close",
@@ -838,6 +847,7 @@
     "globalNewTerminal": "New terminal",
     "globalNewWorktree": "New worktree",
     "globalPushToTalk": "Voice dictation (push-to-talk)",
+    "globalCaptureScreen": "Capture a region of the screen into the chat",
     "notSet": "Not set",
     "terminalShortcutsTitle": "Terminal shortcuts",
     "terminalCopy": "Copy selection (Ctrl+C)",

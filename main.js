@@ -110,7 +110,8 @@ function bootstrapApp() {
     '--new-terminal': 'globalNewTerminal',
     '--quick-picker': 'globalQuickPicker',
     '--new-worktree': 'globalNewWorktree',
-    '--push-to-talk': 'globalPushToTalk'
+    '--push-to-talk': 'globalPushToTalk',
+    '--capture-screen': 'globalCaptureScreen'
   };
   app.on('second-instance', (_event, argv) => {
     const flag = (argv || []).find(a => Object.prototype.hasOwnProperty.call(SECOND_INSTANCE_ACTIONS, a));
@@ -145,6 +146,7 @@ function bootstrapApp() {
     registerQuickPickerHandlers();
     registerTrayHandlers();
     registerNotificationHandlers();
+    require('./src/main/windows/CaptureWindow').registerCaptureHandlers();
     createTray(accentColor);
     registerGlobalShortcuts();
     attachInWindowShortcuts(mainWindow);
@@ -229,6 +231,16 @@ function bootstrapApp() {
       const mainWindow = getMainWindow();
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('voice:push-to-talk');
+      }
+    },
+    /**
+     * A region of the screen into the active chat. The window is left where it
+     * is until the region is drawn: raising it now would put it in the picture.
+     */
+    globalCaptureScreen: () => {
+      const mainWindow = getMainWindow();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('capture:shortcut');
       }
     },
     globalQuickPicker: () => {

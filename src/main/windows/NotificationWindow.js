@@ -255,5 +255,6 @@ function registerNotificationHandlers() {
 module.exports = {
   showNotification,
   dismissNotification,
+  isNativeWayland,
   registerNotificationHandlers
 };

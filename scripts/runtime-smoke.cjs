@@ -174,6 +174,7 @@ app.whenReady().then(async () => {
   for (const [htmlName, preload, apiName, read] of [
     ['quick-picker.html', 'preload-quickpicker.js', 'pickerAPI', 'readProjects'],
     ['notification.html', 'preload-notification.js', 'notifAPI', 'readSettingsAccentColor'],
+    ['capture.html', 'preload-capture.js', 'captureAPI', 'cancel'],
   ]) {
     const page = path.join(temporary, htmlName); fs.writeFileSync(page, '<p>Sandbox smoke</p>');
     window = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.resolve(__dirname, '../src/main', preload) } });

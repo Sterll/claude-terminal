@@ -6622,6 +6622,11 @@ api.voice.onPushToTalk(() => {
   require('./src/renderer/services/voice/VoiceDictation').getVoiceDictation().toggle();
 });
 
+// A region of the screen into the active chat (unbound until the user picks a key)
+api.capture.onShortcut(() => {
+  require('./src/renderer/services/ScreenCapture').captureToChat();
+});
+
 // The titlebar pill: the palette's only permanent affordance outside the
 // focus layout, which has its own in the focus bar. Mac types the chord with
 // Cmd, so the kbd text is written here rather than in index.html.

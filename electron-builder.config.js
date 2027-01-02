@@ -38,6 +38,7 @@ module.exports = {
     "quick-picker.html",
     "setup-wizard.html",
     "notification.html",
+    "capture.html",
     "styles/**/*",
     "dist/**/*",
     // Sourcemaps are a build artefact, not a shipped one: 51 files and 11 MB of
