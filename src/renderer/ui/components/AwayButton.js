@@ -89,6 +89,8 @@ function mountAwayButton({ anchor, api, getTerminals, nextWaiting, showToast, se
   btn.addEventListener('click', toggle);
   btn.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    // A right-click reaching the document closes the menu it just opened.
+    e.stopPropagation();
     const auto = settingsState.get().awayAuto === true;
     showContextMenu({
       x: e.clientX,
