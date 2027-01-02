@@ -136,6 +136,7 @@ const defaultSettings = {
   contextHandoffEnabled: false, // Past the threshold below, a chat writes a handoff summary and continues in a new session
   contextHandoffThreshold: 500000, // Context window occupancy (tokens) that triggers the handoff
   idleCompactEnabled: true, // An idle chat past 100k tokens is compacted before its prompt cache expires, or resumed on a summary after (chat/idleCompact.js)
+  chatAutoResume: true, // A turn cut off by a usage limit or an unreachable API is picked up again on its own (chat/autoResume.js)
   chatAutoCompactWindow: null, // Where the CLI compacts a chat on its own: null = the CLI's per-model default (near 400k on most 1M models), 1000000 = the full window, or tokens in 100k..1M. The handoff's window wins while it is on; read by ChatService at session start (shared/auto-compact.js)
   chatHibernateMinutes: 15, // A chat tab idle this long (and not the open tab) closes its CLI process; the next message resumes it. 0 = never
   chatSubagentEffort: '', // Effort subagents run at when nothing else names one ('' = the conversation's), also the default of workflow Claude steps; read by ChatService at session start

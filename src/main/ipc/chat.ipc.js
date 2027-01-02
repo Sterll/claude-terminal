@@ -11,6 +11,7 @@ const { sendFeaturePing } = require('../services/TelemetryService');
 const { isRemotePath } = require('../../shared/remote-path');
 const { prepareRemoteChat } = require('../utils/sshClaudeSpawn');
 const { permitted } = require('../utils/rendererSecurity');
+const { apiReachable } = require('../utils/apiReachable');
 
 function broadcast(channel, payload) {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -192,6 +193,8 @@ function registerChatHandlers() {
   // The models one account may run, for the rows the CLI's menu never lists
   // (Mythos). `models: null` when that cannot be told, and the picker then
   // adds nothing.
+  ipcMain.handle('chat-api-reachable', async () => ({ success: true, reachable: await apiReachable() }));
+
   ipcMain.handle('chat-model-access', async (_event, { accountId = null } = {}) => {
     try {
       return { success: true, models: await modelAccess.modelIdsFor(accountId) };

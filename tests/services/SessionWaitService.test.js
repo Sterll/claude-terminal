@@ -49,6 +49,15 @@ describe('setting a wait', () => {
     expect(fs.existsSync(storePath)).toBe(false);
   });
 
+  test('a usage limit\'s reset never takes the place of a date someone chose, and gives way to one', async () => {
+    const limit = { cliSessionId: 'c', until: '2026-12-09T20:00', kind: 'limit', auto: true, setBy: 'app' };
+    expect(await service.set(limit)).toMatchObject({ success: true, wait: { kind: 'limit', setBy: 'app', auto: true } });
+    // The session's own date next: the limit's "resume on its own" was not the user's choice
+    expect(await service.set({ cliSessionId: 'c', until: '2026-12-16', setBy: 'session' })).toMatchObject({ success: true, wait: { kind: null, auto: false } });
+    expect(await service.set(limit)).toEqual({ success: false, error: 'hasWait' });
+    expect(onDisk().waits.c).toMatchObject({ kind: null, setBy: 'session' });
+  });
+
   test('a session moving its own date keeps the user\'s choice to resume on its own', async () => {
     await service.set({ cliSessionId: 'c', until: '2026-12-16', setBy: 'user', auto: true });
     const moved = await service.set({ cliSessionId: 'c', until: '2026-12-18', setBy: 'session', auto: false });

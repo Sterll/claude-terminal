@@ -562,6 +562,7 @@ contextBridge.exposeInMainWorld('electron_api', {
     setPermissionMode: (params) => ipcRenderer.invoke('chat-set-permission-mode', params),
     modelCatalog: (params) => ipcRenderer.invoke('chat-model-catalog', params || {}),
     modelAccess: (params) => ipcRenderer.invoke('chat-model-access', params || {}),
+    apiReachable: () => ipcRenderer.invoke('chat-api-reachable'),
     onModelCatalogChanged: createListener('chat-model-catalog-changed'),
     onMessage: createListener('chat-message'),
     onError: createListener('chat-error'),

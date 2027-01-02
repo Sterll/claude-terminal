@@ -80,7 +80,7 @@ const isBusy = (td) => td?.status === 'working' || td?.status === 'loading';
 const sessionIdOf = (td) => (typeof td?.claudeSessionId === 'string' && td.claudeSessionId && !td.claudeSessionId.startsWith('chat-') ? td.claudeSessionId : null);
 const sameWait = (a, b) => (a || null) === (b || null)
   || (!!a && !!b && a.cliSessionId === b.cliSessionId && a.at === b.at && a.dueAt === b.dueAt && a.auto === b.auto
-    && a.reason === b.reason && a.prompt === b.prompt && a.title === b.title);
+    && a.kind === b.kind && a.reason === b.reason && a.prompt === b.prompt && a.title === b.title);
 
 /** @param {Object[]} list waits @param {Object[]} [cronList] jobs; left as they are when not given */
 function setWaits(list, cronList) {
@@ -427,4 +427,4 @@ function _resetForTests() {
   _cronRetryAt.clear();
 }
 
-module.exports = { init, ready, list, apply, bringBack, resumeNow, clearFor, setAuto, setWaits, deleteCron, _resetForTests };
+module.exports = { init, ready, list, apply, bringBack, resumeNow, sendWhenReady, clearFor, setAuto, setWaits, deleteCron, _resetForTests };

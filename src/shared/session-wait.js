@@ -111,10 +111,13 @@ function cleanWait(raw) {
     reason: clip(raw.reason, MAX_REASON),
     prompt: clip(raw.prompt, MAX_PROMPT),
     auto: raw.auto === true,
+    // 'limit': set by the app when a usage limit cut a turn off, until it lifts
+    // (renderer chat/autoResume.js). Anything else is a date someone chose.
+    kind: raw.kind === 'limit' ? 'limit' : null,
     projectId: typeof raw.projectId === 'string' ? raw.projectId : null,
     cwd: typeof raw.cwd === 'string' ? raw.cwd : null,
     title: clip(raw.title, 200),
-    setBy: raw.setBy === 'session' ? 'session' : 'user',
+    setBy: ['session', 'app'].includes(raw.setBy) ? raw.setBy : 'user',
     setAt: typeof raw.setAt === 'string' ? raw.setAt : null,
     dueAt: typeof raw.dueAt === 'string' ? raw.dueAt : null,
   };

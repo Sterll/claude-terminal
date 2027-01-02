@@ -1034,6 +1034,29 @@ mark.chat-search-hit.current {
   word-break: break-word;
 }
 
+/* What a notice offers to do about what it says: cancel an automatic resume,
+   or pick up a turn the app's quit cut off */
+.chat-notice-action {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  cursor: pointer;
+}
+
+.chat-notice-action:hover {
+  background: var(--bg-hover);
+}
+
+.chat-notice-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* /compact's hook reports: one summary line, the hooks folded under it */
 .chat-compact-hooks {
   align-items: flex-start;

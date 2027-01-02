@@ -85,6 +85,16 @@ describe('spend limit reported in-band', () => {
     });
   });
 
+  // What lets the tab resume on its own (renderer chat/autoResume.js)
+  test('carries when the limit lifts, and nothing for a cap that waiting does not lift', async () => {
+    const resetsAt = Math.round(Date.now() / 1000) + 7200;
+    const refusal = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day', resetsAt } };
+    const weekly = await drain([refusal, assistant("You've hit your weekly limit", { isApiErrorMessage: true }), okResult]);
+    expect(Date.parse(limits(weekly)[0].data.resetsAt)).toBe(resetsAt * 1000);
+    const spend = await drain([refusal, assistant(SPEND_LIMIT, { isApiErrorMessage: true }), okResult]);
+    expect(limits(spend)[0].data.resetsAt).toBeNull();
+  });
+
   test('offers it even unflagged, on the CLI phrasing alone', async () => {
     const sent = await drain([assistant(SPEND_LIMIT), okResult]);
     expect(limits(sent)).toHaveLength(1);

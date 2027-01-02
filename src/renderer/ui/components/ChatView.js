@@ -51,6 +51,8 @@ const { isCardFrame: isSubagentCardFrame, opensCard: opensOrphanCard, describeOr
 const { createContextSuggestions } = require('./chat/contextSuggestions');
 const { createFollowupChips } = require('./chat/followupChips');
 const { createWaitBanner } = require('./chat/waitBanner');
+const { waitDateLabel } = require('./terminal/sessionWait');
+const { createAutoResume, outageKind, RESUME_PROMPT: RESUME_TURN_PROMPT } = require('./chat/autoResume');
 const { createPilotReports } = require('./chat/pilotReports');
 const { makeHold } = require('./terminal/sessionHold');
 const { createGitTab, ciStatusText } = require('./chat/gitTab');
@@ -2162,6 +2164,37 @@ class ChatView extends BaseComponent {
   const followupChips = createFollowupChips(api, followupSuggestionsEl, inputAdapter, project, () => projectMentions.mayRead(project));
   // On hold until a date: until when, and Resume once it has come.
   const waitBanner = createWaitBanner({ hostEl: chatView.querySelector('.chat-wait-banner'), getTerminalId: () => terminalId });
+  // A turn a usage limit or the network cut off, picked up again on its own.
+  let limitOffer = null;
+  const autoResume = createAutoResume({
+    // Another computer's conversation is that computer's to resume, and a
+    // remote host has its own way back (chat/remoteSession.js).
+    enabled: () => !peer && !remoteChat.isRemote && terminalId != null
+      && getSetting('chatAutoResume') !== false && lastStartOpts?.persistSession !== false,
+    getConversationId: () => sdkSessionId || pendingResumeId || null,
+    getContext: () => ({
+      projectId: project?.id || null,
+      cwd: lastStartOpts?.cwd || project?.path || null,
+      title: getTerminal(terminalId)?.name || null,
+    }),
+    waits: api.sessionWait,
+    getWait: () => (terminalId != null && getTerminal(terminalId)?.wait) || null,
+    probe: async () => (await api.chat.apiReachable())?.reachable === true,
+    resume: (prompt) => require('../../services/SessionWaits').sendWhenReady(terminalId, prompt),
+    isIdle: () => !isStreaming && !sendLock && !switchingAccount && !pendingSwitch,
+    beforeResume: () => limitOffer?.abort(),
+    showPending: (kind, cancel) => {
+      const el = buildSystemNotice(t(kind === 'network' ? 'chat.resumeWhenOnline' : 'chat.resumeWhenServed'), 'info');
+      const btn = document.createElement('button');
+      btn.className = 'chat-notice-action';
+      btn.textContent = t('common.cancel');
+      btn.addEventListener('click', cancel);
+      el.appendChild(btn);
+      messagesEl.appendChild(el);
+      scrollToBottom();
+      return el;
+    },
+  });
   // On a topic's pilot: what its sessions reported (services/PilotReports.js).
   const pilotReports = createPilotReports({
     hostEl: chatView.querySelector('.chat-pilot-reports'),
@@ -3937,6 +3970,28 @@ class ChatView extends BaseComponent {
   // ── A question the app's quit cut off (chat/interruptedQuestion.js) ──
 
   /**
+   * The app quit under this turn and nothing was said since: a button on that
+   * line picks it up. Only offered, where a limit or the network resumes alone:
+   * closing the app is something the user did.
+   */
+  function offerCutTurn(msgs) {
+    const last = (msgs || []).filter((m) => m && m.role !== 'notice').pop();
+    if (terminalId == null || last?.role !== 'user' || !last.interruptedByShutdown) return;
+    const line = [...messagesEl.querySelectorAll('[data-cut-by-quit]')].pop();
+    if (!line) return;
+    const btn = document.createElement('button');
+    btn.className = 'chat-notice-action';
+    btn.textContent = t('chat.resumeCutTurn');
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const sent = await require('../../services/SessionWaits').sendWhenReady(terminalId, RESUME_TURN_PROMPT);
+      if (sent) btn.remove();
+      else btn.disabled = false;
+    });
+    line.appendChild(btn);
+  }
+
+  /**
    * Ask it again if the transcript ends on it: the card the user left, and the
    * tab waiting on them as it did before the quit (`pendingPermission`, which
    * the tab, the topic, the board and a pilot's held reports all read).
@@ -3946,7 +4001,7 @@ class ChatView extends BaseComponent {
     // the parent's, still asked there), or a message that already went out
     if (destroyed || forkSession || resumeSessionAt || (sessionId && !peer) || peer?.running) return;
     const found = findShutdownQuestion(msgs);
-    if (!found) return;
+    if (!found) { offerCutTurn(msgs); return; }
     const requestId = RESTORED_PREFIX + found.toolUseId;
     appendQuestionCard({ requestId, input: { questions: found.questions }, restored: true });
     if (terminalId != null) {
@@ -4217,6 +4272,8 @@ class ChatView extends BaseComponent {
     }
 
     sendLock = true;
+    // A turn is about to run: nothing left to pick up on its own
+    autoResume.cancel();
     // Past every early return: this message reaches the session. Before the
     // first await, while outsideHold still belongs to it.
     applyHold(outsideHold);
@@ -8451,7 +8508,9 @@ class ChatView extends BaseComponent {
       resumable: !!(sessionId && sdkSessionId)
         || (asleepAndResumable() && !remoteChat.isRemote && lastStartOpts?.persistSession !== false),
       busy: isStreaming || isAborting || sendLock || switchingAccount || !!pendingSwitch || !!idleCompaction
-        || !!remoteChat.isConnectionLost?.(),
+        || !!remoteChat.isConnectionLost?.()
+        // Its account would refuse the compaction too
+        || autoResume.isLimited(),
       waitingOnUser: !!messagesEl.querySelector(UNANSWERED_CARDS)
         || !!(terminalId != null && getTerminal(terminalId)?.pendingPermission),
       queued: !!(pendingModelPush || pendingEffortPush || pendingQueuedSends.length)
@@ -8592,7 +8651,10 @@ class ChatView extends BaseComponent {
     // Any frame of a reply or a result says the API answered
     if (message.type !== 'system') apiRetry.clear();
     // The main loop's calls are what keep its prompt cache alive
-    if (isMainApiCall(message)) warmCompaction?.noteApiCall();
+    if (isMainApiCall(message)) {
+      warmCompaction?.noteApiCall();
+      autoResume.onAnswered();
+    }
 
     // Route subagent messages to their card (messages with parent_tool_use_id)
     const parentId = message.parent_tool_use_id;
@@ -8837,6 +8899,7 @@ class ChatView extends BaseComponent {
             }
           }
           if (errorMsg) appendError(errorMsg);
+          if (!turnErrorShown && message.api_error_status >= 500) autoResume.onOutage('server');
         }
         isAborting = false;
         setStreaming(false);
@@ -9393,36 +9456,12 @@ class ChatView extends BaseComponent {
     logChatMessage(terminalId, { role: 'assistant', content: text, ...(tokens > 0 ? { tokensUsed: tokens } : {}) });
   }
 
-  function handleAssistantMessage(msg) {
-    // User messages carry tool_result blocks only — skip assistant-specific
-    // logic (fork button, text fallback) and jump straight to the block walker.
-    if (msg.type === 'user') {
-      const content = msg.message?.content;
-      if (!Array.isArray(content)) return;
-      handleToolResultBlocks(content);
-      return;
-    }
-
-    // SDK-level errors on the assistant message (rate_limit, billing_error, etc.)
-    if (msg.error) {
-      // The CLI puts the failure in the message body, and for a limit that
-      // body is the only thing that names which limit and when it resets.
-      const content = msg.message?.content;
-      const recorded = Array.isArray(content)
-        ? content.filter(b => b?.type === 'text' && b.text).map(b => b.text).join('\n')
-        : '';
-      const text = errorTextForCode(msg.error, recorded);
-      removeThinkingIndicator();
-      // Noted so a refused attempt's banner goes with it (chat/superseded.js)
-      superseded.noteEntry('error', appendError(text, msg.error === 'authentication_failed' ? reconnectErrorAction() : null));
-      turnErrorShown = true;
-      setStreaming(false);
-      return;
-    }
-
-    const content = msg.message?.content;
-    if (!content) return;
-
+  /**
+   * Learn the CLI's own id of this conversation from one of its frames: a
+   * refused turn's too, since a limit can hit the first message of a tab and the
+   * transcript is already there to resume.
+   */
+  function captureCliSession(msg) {
     // Capture real SDK session UUID (needed for fork/resume)
     if (msg.session_id && msg.session_id !== sdkSessionId) {
       sdkSessionId = msg.session_id;
@@ -9447,6 +9486,41 @@ class ChatView extends BaseComponent {
       saveTerminalSessions();
       if (onCliSessionId) onCliSessionId(msg.session_id, tabSessionId || null);
     }
+  }
+
+  function handleAssistantMessage(msg) {
+    // User messages carry tool_result blocks only — skip assistant-specific
+    // logic (fork button, text fallback) and jump straight to the block walker.
+    if (msg.type === 'user') {
+      const content = msg.message?.content;
+      if (!Array.isArray(content)) return;
+      handleToolResultBlocks(content);
+      return;
+    }
+
+    // SDK-level errors on the assistant message (rate_limit, billing_error, etc.)
+    if (msg.error) {
+      captureCliSession(msg);
+      // The CLI puts the failure in the message body, and for a limit that
+      // body is the only thing that names which limit and when it resets.
+      const content = msg.message?.content;
+      const recorded = Array.isArray(content)
+        ? content.filter(b => b?.type === 'text' && b.text).map(b => b.text).join('\n')
+        : '';
+      const text = errorTextForCode(msg.error, recorded);
+      removeThinkingIndicator();
+      // Noted so a refused attempt's banner goes with it (chat/superseded.js)
+      superseded.noteEntry('error', appendError(text, msg.error === 'authentication_failed' ? reconnectErrorAction() : null));
+      turnErrorShown = true;
+      setStreaming(false);
+      if (!msg.parent_tool_use_id) autoResume.onOutage(outageKind(msg.error, recorded));
+      return;
+    }
+
+    const content = msg.message?.content;
+    if (!content) return;
+
+    captureCliSession(msg);
 
     // Store message UUID on the assistant DOM element (used for fork)
     if (msg.uuid) {
@@ -9621,7 +9695,11 @@ class ChatView extends BaseComponent {
     // and replay the turn — suppress the generic error banner in that case.
     if (!isAborting && !switchingAccount && errorType !== 'usage_limit') {
       if (errorType === 'auth') appendError(t('chat.errorAuth'), reconnectErrorAction());
-      else appendError(error);
+      else {
+        appendError(error);
+        // A remote session has its own way back once its host answers
+        if (turnWasRunning && errorType !== 'connection_lost') autoResume.onOutage(outageKind('', error));
+      }
     }
     isAborting = false;
     setStreaming(false);
@@ -9631,14 +9709,6 @@ class ChatView extends BaseComponent {
   unsubscribers.push(unsubError);
 
   // ── Account switching (a limit was hit, or the account menu asked for it) ──
-
-  /**
-   * The prompt sent to pick a cut-off turn back up.
-   *
-   * The CLI's own words for the same thing, and English on purpose: this is a
-   * prompt to the model, not a line of UI.
-   */
-  const RESUME_TURN_PROMPT = 'Continue from where you left off.';
 
   /**
    * Re-launch this tab under `newId`, without the guard.
@@ -10034,6 +10104,8 @@ class ChatView extends BaseComponent {
         // What moving costs, and whether a summary can stand in for it
         contextTokens: inputTokens,
         canSummarize: canCarryOnSummary(),
+        autoResumeLabel: ctx.resumeAt ? waitDateLabel(ctx.resumeAt) : '',
+        signal: (limitOffer = new AbortController()).signal,
       });
       if (destroyed || !picked) return false;
       return await restartOnAccount(picked.accountId, true, { carry: picked.carry });
@@ -10044,7 +10116,7 @@ class ChatView extends BaseComponent {
 
   // ── IPC: Usage / rate limit reached → propose account switch ──
 
-  const unsubAccountLimit = api.chat.onAccountLimit(async ({ sessionId: sid, error, activeAccountId, projectId }) => {
+  const unsubAccountLimit = api.chat.onAccountLimit(async ({ sessionId: sid, error, activeAccountId, projectId, resetsAt = null }) => {
     if (sid !== sessionId) return;
     // A limit only ever lands mid-turn, so whatever was running was cut short:
     // a switch from here — or from the account menu right after — has to ask
@@ -10057,8 +10129,13 @@ class ChatView extends BaseComponent {
     // Same while the old account writes a switch's summary: if the limit stops
     // it, the switch falls back to a summary written by the new account.
     if (switchingAccount || pendingSwitch) return;
-    const ctx = { error, activeAccountId, projectId };
+    // Planned before the offer: nobody may be there to answer it.
+    const resumeAt = await autoResume.onLimit({ resetsAt, error });
+    if (destroyed || switchingAccount || pendingSwitch) return;
+    const ctx = { error, activeAccountId, projectId, resumeAt };
     if (await offerAccountSwitch(ctx)) return;
+    // Taken away because the limit lifted: the turn is on its way again
+    if (limitOffer?.signal.aborted) return;
     // Closing the offer used to be a dead end: the banner said what went wrong
     // and the only way back to the switch was to spend another turn hitting
     // the same wall.
@@ -11058,6 +11135,7 @@ class ChatView extends BaseComponent {
           // "[Request interrupted by user…]", written when the app quit under
           // the turn: the user stopped nothing
           const el = buildSystemNotice(t('chat.interruptedByShutdown'), 'info');
+          el.dataset.cutByQuit = '1';
           el.classList.add('history');
           fragment.appendChild(el);
 
@@ -11391,6 +11469,7 @@ class ChatView extends BaseComponent {
       warmCompaction?.destroy();
       abandonIdleCompaction();
       waitBanner.destroy();
+      autoResume.destroy();
       pilotReports.destroy();
       if (sessionId) api.chat.close({ sessionId });
       remoteChat.destroy();

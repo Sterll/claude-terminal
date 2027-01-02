@@ -21,6 +21,7 @@ const { createPilotGuard } = require('./PilotGuard');
 const { isUserActionTool } = require('../../shared/user-action');
 const { getSdkCliPath, getSdkCliVersion } = require('../utils/sdkCli');
 const { isCliFailureText } = require('../../shared/cli-failure-text');
+const { limitResetAt } = require('../../shared/limit-reset');
 const { isApiErrorMessage } = require('../../shared/api-error');
 const { isPermissionMode } = require('../../shared/permission-modes');
 const { normalizeSubagentEffort, withSubagentEffort } = require('../../shared/model-options');
@@ -2130,6 +2131,9 @@ class ChatService {
         if (message.type === 'rate_limit_event' && !session?.remote) {
           try {
             UsageService.applyRateLimitInfo(session?.accountId || null, message.rate_limit_info);
+            // Which limit refused this session, and until when: read when the
+            // turn it cut off ends (_emitAccountLimit).
+            if (session) session.refusedLimit = message.rate_limit_info?.status === 'rejected' ? message.rate_limit_info : null;
           } catch (err) {
             console.warn('[ChatService] Could not apply rate limit figures:', err.message);
           }
@@ -2463,7 +2467,10 @@ ${stderrLog || ''}`.toLowerCase();
       sessionId,
       error,
       activeAccountId,
-      projectId: session?.projectId || null
+      projectId: session?.projectId || null,
+      // When waiting is enough, which a spend cap is not: lets the tab resume
+      // on its own (renderer chat/autoResume.js).
+      resetsAt: limitResetAt({ text: error, info: session?.refusedLimit || null })
     });
   }
 

@@ -44,7 +44,10 @@ function waitDateLabel(at, { now = Date.now(), language = getCurrentLanguage() }
 function waitTitle(wait, due = S.isDue(wait)) {
   if (!wait) return '';
   const date = waitDateLabel(wait.at);
-  const head = due ? t('sessionWait.due', { date }) : t('sessionWait.until', { date });
+  const limit = wait.kind === 'limit';
+  const head = due
+    ? t(limit ? 'sessionWait.limitDue' : 'sessionWait.due', { date })
+    : t(limit ? 'sessionWait.limitUntil' : 'sessionWait.until', { date });
   return wait.reason ? `${head} · ${wait.reason}` : head;
 }
 

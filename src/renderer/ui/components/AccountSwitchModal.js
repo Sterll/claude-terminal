@@ -99,9 +99,13 @@ function markUnavailable(row, bucket) {
  *                                          it adds the carry choice.
  * @param {boolean} [opts.canSummarize]     Whether the conversation can carry
  *                                          on from a summary at all.
+ * @param {string} [opts.autoResumeLabel]   When the conversation resumes on its
+ *                                          own if nothing is picked.
+ * @param {AbortSignal} [opts.signal]       Takes the offer away: the limit
+ *                                          lifted while it was on screen.
  * @returns {Promise<{accountId: string, carry: 'full'|'summary'}|null>}
  */
-async function showAccountSwitchModal({ reason, activeAccountId, projectId = null, projectName = '', model = null, contextTokens = 0, canSummarize = false } = {}) {
+async function showAccountSwitchModal({ reason, activeAccountId, projectId = null, projectName = '', model = null, contextTokens = 0, canSummarize = false, autoResumeLabel = '', signal = null } = {}) {
   const api = window.electron_api;
   const list = await api.accounts.list();
   if (!list.success) {
@@ -117,6 +121,9 @@ async function showAccountSwitchModal({ reason, activeAccountId, projectId = nul
 
   const reasonHtml = reason
     ? `<div class="account-switch-reason">${escapeHtml(reason)}</div>`
+    : '';
+  const resumeHtml = autoResumeLabel
+    ? `<div class="account-switch-scope">${escapeHtml(t('accounts.limitAutoResume', { date: autoResumeLabel }))}</div>`
     : '';
 
   const emptyHint = `
@@ -157,6 +164,7 @@ async function showAccountSwitchModal({ reason, activeAccountId, projectId = nul
       size: 'small',
       content: `
         ${reasonHtml}
+        ${resumeHtml}
         ${scopeHtml}
         ${carryHtml}
         ${listHtml}
@@ -238,6 +246,9 @@ async function showAccountSwitchModal({ reason, activeAccountId, projectId = nul
     }
 
     showModal(modal);
+    const withdraw = () => { if (!resolved) { closeModal(modal); finish(null); } };
+    if (signal?.aborted) withdraw();
+    else signal?.addEventListener('abort', withdraw, { once: true });
 
     // Figures come after the list rather than before it: the sweep waits on
     // every account's API call, up to five seconds each, and the offer is what

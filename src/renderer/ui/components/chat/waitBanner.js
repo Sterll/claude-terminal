@@ -4,7 +4,9 @@
  * While it waits: until when, why, whether it will resume on its own (a
  * switch: the user decides that per wait, even for one the session set), and
  * Change / Lift. Once the date has come: the same line says so, and Resume
- * sends the prompt the wait was left with.
+ * sends the prompt the wait was left with. A wait the app set because a usage
+ * limit cut the turn off (chat/autoResume.js) says that instead of a date
+ * someone chose, and is otherwise the same wait.
  *
  * Above it, a hold (terminal/sessionHold.js): which session put this one on
  * hold, since when and why, and Show to go to that session. Nothing to lift:
@@ -76,7 +78,10 @@ function createWaitBanner({ hostEl, getTerminalId }) {
   function html(wait) {
     const due = S.isDue(wait);
     const date = waitDateLabel(wait.at);
-    const head = due ? t('sessionWait.due', { date }) : t('sessionWait.until', { date });
+    const limit = wait.kind === 'limit';
+    const head = due
+      ? t(limit ? 'sessionWait.limitDue' : 'sessionWait.due', { date })
+      : t(limit ? 'sessionWait.limitUntil' : 'sessionWait.until', { date });
     const by = wait.setBy === 'session' ? `<span class="chat-wait-by">${escapeHtml(t('sessionWait.setBySession'))}</span>` : '';
     const reason = wait.reason ? `<div class="chat-wait-reason">${escapeHtml(wait.reason)}</div>` : '';
     const actions = due
@@ -143,7 +148,7 @@ function createWaitBanner({ hostEl, getTerminalId }) {
     // renamed or closed holder changes the card without this tab changing.
     const all = held ? terminals().terminalsState.get().terminals : null;
     const key = (held ? `hold:${held.at}|${held.reason}|${H.holderName(held, all)}|${!!H.holderOf(held, all)}|` : '')
-      + (wait ? `${wait.at}|${wait.dueAt || ''}|${wait.auto}|${wait.reason}|${wait.setBy}|${S.isDue(wait)}` : '')
+      + (wait ? `${wait.at}|${wait.kind || ''}|${wait.dueAt || ''}|${wait.auto}|${wait.reason}|${wait.setBy}|${S.isDue(wait)}` : '')
       + crons.map((j) => `#${j.id}|${j.nextAt}|${j.dueAt || ''}`).join('');
     if (key === last) return;
     last = key;

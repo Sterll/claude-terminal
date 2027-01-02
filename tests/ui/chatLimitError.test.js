@@ -106,3 +106,85 @@ describe('chat limit error', () => {
     expect(mockSwitchModal).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('a turn cut off is picked up again on its own (chat/autoResume.js)', () => {
+  let listeners, calls, view, sessionId, terminals;
+
+  const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 0)); };
+  const made = (method) => calls.filter(c => c.method === method && c.namespace === 'sessionWait').map(c => c.args[0]);
+  const answer = (usage) => listeners.onMessage({
+    sessionId,
+    message: { type: 'assistant', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage } },
+  });
+  const RESET = new Date(Date.now() + 3 * 3600 * 1000).toISOString();
+
+  beforeEach(async () => {
+    jest.resetModules();
+    mockSwitchModal.mockReset();
+    mockSwitchModal.mockImplementation(async () => null);
+    listeners = {};
+    calls = [];
+    window.electron_api = makeApiMock(listeners, calls);
+    document.body.innerHTML = '<div id="w"></div>';
+    terminals = require('../../src/renderer/state/terminals.state');
+    terminals.addTerminal(7, { mode: 'chat', name: 'My tab', project: { id: 'p1', path: '/tmp/test' } });
+    const { createChatView } = require('../../src/renderer/ui/components/ChatView');
+    view = createChatView(document.getElementById('w'), { id: 'p1', name: 'Test', path: '/tmp/test' }, { terminalId: 7 });
+    view.sendMessage('go');
+    await flush();
+    sessionId = view.getSessionId();
+    // Refused on its very first message: the error frame is what names the conversation
+    listeners.onMessage({ sessionId, message: { type: 'assistant', session_id: 'cli-1', error: 'rate_limit', message: { role: 'assistant', content: [] } } });
+    await flush();
+  });
+
+  afterEach(() => {
+    try { view?.destroy?.(); } catch (_) { /* teardown is best effort */ }
+  });
+
+  it('plans the resume before offering another account, and says so in the offer', async () => {
+    listeners.onAccountLimit({ sessionId, error: 'weekly limit', activeAccountId: 'a', projectId: 'p1', resetsAt: RESET });
+    await flush();
+    expect(made('set')).toEqual([expect.objectContaining({ cliSessionId: 'cli-1', kind: 'limit', auto: true, title: 'My tab', projectId: 'p1' })]);
+    expect(Date.parse(made('set')[0].until)).toBeGreaterThan(Date.parse(RESET));
+    expect(mockSwitchModal.mock.calls[0][0].autoResumeLabel).toBeTruthy();
+  });
+
+  it('plans nothing for a limit that waiting does not lift, or with the setting off', async () => {
+    listeners.onAccountLimit({ sessionId, error: SPEND_CAP, activeAccountId: 'a', projectId: 'p1', resetsAt: null });
+    await flush();
+    require('../../src/renderer/state/settings.state').setSetting('chatAutoResume', false);
+    listeners.onAccountLimit({ sessionId, error: 'weekly limit', activeAccountId: 'a', projectId: 'p1', resetsAt: RESET });
+    await flush();
+    expect(made('set')).toEqual([]);
+    expect(mockSwitchModal).toHaveBeenCalledTimes(2);
+    expect(mockSwitchModal.mock.calls[1][0].autoResumeLabel).toBe('');
+  });
+
+  it('lifts the plan once the API answers, which a local command does not', async () => {
+    listeners.onAccountLimit({ sessionId, error: 'weekly limit', activeAccountId: 'a', projectId: 'p1', resetsAt: RESET });
+    await flush();
+    terminals.updateTerminal(7, { wait: { cliSessionId: 'cli-1', kind: 'limit', at: RESET, dueAt: null, auto: true } });
+    answer({ input_tokens: 0, output_tokens: 0 });
+    await flush();
+    expect(calls.some(c => c.namespace === 'sessionWait' && c.method === 'clear')).toBe(false);
+    answer({ input_tokens: 12, output_tokens: 3 });
+    await flush();
+    expect(made('clear')).toEqual(['cli-1']);
+  });
+
+  it('says it waits for the network, with a way to call it off', async () => {
+    listeners.onMessage({
+      sessionId,
+      message: {
+        type: 'assistant', error: 'server_error',
+        message: { role: 'assistant', content: [{ type: 'text', text: "API Error: Can't reach the API server (ENOTFOUND)" }] },
+      },
+    });
+    await flush();
+    const button = document.querySelector('.chat-system-notice .chat-notice-action');
+    expect(button).toBeTruthy();
+    button.click();
+    expect(document.querySelector('.chat-system-notice .chat-notice-action')).toBeNull();
+  });
+});

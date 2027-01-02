@@ -1778,6 +1778,16 @@ class SettingsPanel extends BasePanel {
                     <span class="settings-toggle-slider"></span>
                   </label>
                 </div>
+                <div class="settings-toggle-row">
+                  <div class="settings-toggle-label">
+                    <div>${t('settings.chatAutoResume')}</div>
+                    <div class="settings-toggle-desc">${t('settings.chatAutoResumeDesc')}</div>
+                  </div>
+                  <label class="settings-toggle">
+                    <input type="checkbox" id="chat-auto-resume-toggle" ${settings.chatAutoResume !== false ? 'checked' : ''}>
+                    <span class="settings-toggle-slider"></span>
+                  </label>
+                </div>
                 <div class="settings-row">
                   <div class="settings-label">
                     <div>${t('settings.chatAutoCompactWindow')}</div>
@@ -2717,6 +2727,8 @@ class SettingsPanel extends BasePanel {
       const newContextHandoffEnabled = contextHandoffToggle ? contextHandoffToggle.checked : settings.contextHandoffEnabled === true;
       const idleCompactToggle = document.getElementById('idle-compact-toggle');
       const newIdleCompactEnabled = idleCompactToggle ? idleCompactToggle.checked : settings.idleCompactEnabled !== false;
+      const autoResumeToggle = document.getElementById('chat-auto-resume-toggle');
+      const newChatAutoResume = autoResumeToggle ? autoResumeToggle.checked : settings.chatAutoResume !== false;
       // Typed in thousands of tokens, stored in tokens.
       const handoffThresholdInput = document.getElementById('context-handoff-threshold-input');
       const parsedHandoffThreshold = handoffThresholdInput ? parseFloat(handoffThresholdInput.value) : NaN;
@@ -2854,6 +2866,7 @@ class SettingsPanel extends BasePanel {
         contextHandoffEnabled: newContextHandoffEnabled,
         contextHandoffThreshold: newContextHandoffThreshold,
         idleCompactEnabled: newIdleCompactEnabled,
+        chatAutoResume: newChatAutoResume,
         chatAutoCompactWindow: newChatAutoCompactWindow,
         chatHibernateMinutes: newChatHibernateMinutes,
         chatSubagentEffort: newChatSubagentEffort,

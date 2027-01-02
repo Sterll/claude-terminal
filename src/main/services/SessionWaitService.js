@@ -159,11 +159,13 @@ function createSessionWaitService({ storePath, now = () => Date.now(), broadcast
      * accepted forms), replacing any wait it had.
      * @returns {Promise<{ success: true, wait: Object } | { success: false, error: string }>}
      */
-    async set({ cliSessionId, until, reason, prompt, auto, projectId, cwd, title, setBy }) {
+    async set({ cliSessionId, until, reason, prompt, auto, kind, projectId, cwd, title, setBy }) {
       const date = checkWaitDate(until, now());
       if (!date.ok) return { success: false, error: date.error };
       return mutate((map) => {
         const previous = map.get(cliSessionId);
+        // A limit's reset never takes the place of a date someone chose.
+        if (kind === 'limit' && previous && previous.kind !== 'limit') return { result: { success: false, error: 'hasWait' }, dirty: false };
         const wait = cleanWait({
           cliSessionId,
           at: date.at,
@@ -171,7 +173,9 @@ function createSessionWaitService({ storePath, now = () => Date.now(), broadcast
           prompt,
           // The session sets the date; whether the app resumes on its own is
           // the user's call, so a session's new wait keeps theirs.
-          auto: setBy === 'session' ? previous?.auto === true : auto === true,
+          // Not the one a limit set, which was the app's.
+          auto: setBy === 'session' ? previous?.auto === true && previous.kind !== 'limit' : auto === true,
+          kind,
           projectId: projectId ?? previous?.projectId,
           cwd: cwd ?? previous?.cwd,
           title: title || previous?.title,
